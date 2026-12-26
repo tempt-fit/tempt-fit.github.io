@@ -575,7 +575,7 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .up-fast{color:var(--ok)}.up-slow{color:var(--warn-fg)}
 .ublock{display:block;margin-top:0}
 .ulabel{margin:0 0 6px}
-/* 강사 찾기 · 채팅 (2026-11-30) */
+/* 강사 찾기 (2026-11-30) */
 .svc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .svc .chip.tog{display:block;text-align:center;border-radius:8px;padding:8px 6px;font-size:13px;overflow:hidden;text-overflow:ellipsis}
 .regsel{gap:8px}.regsel select{min-width:0;width:100%}
@@ -583,18 +583,6 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .findset .clist{margin:4px 0 6px}
 .check{gap:8px;align-items:center;cursor:pointer}.check input{width:18px;height:18px;flex:none;accent-color:var(--accent)}
 .vlist{list-style:none;margin:2px 0 0;padding:0;display:grid;gap:2px}.vlist li::before{content:"· ";color:var(--gold)}
-.cbadge{font-style:normal;font-size:11px;font-weight:700;min-width:18px;height:18px;line-height:18px;padding:0 5px;border-radius:9px;background:var(--accent);color:#14110A;text-align:center}
-#chat-list .mlrow{padding-right:4px}#chat-list .nw{flex:none}
-.chat{display:flex;flex-direction:column;gap:8px;max-height:min(58vh,520px);min-height:180px;overflow-y:auto;padding:4px 2px 8px;overscroll-behavior:contain}
-.msg{align-self:flex-start;max-width:82%;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
-.msg p{margin:0;padding:8px 11px;border-radius:14px 14px 14px 4px;background:var(--sunk);white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:1.45}
-.msg.me{align-self:flex-end;align-items:flex-end}.msg.me p{background:var(--accent-soft);border:1px solid var(--gold-lo);border-radius:14px 14px 4px 14px}
-.msg time{font-size:10.5px;color:var(--muted);font-family:var(--f-num)}
-.cday{align-self:center;margin:4px 0;font-size:11px;color:var(--muted)}
-.chatin{display:flex;gap:8px;align-items:flex-end;border-top:1px solid var(--line);padding-top:10px}
-.chatin textarea{flex:1;min-width:0;resize:none;min-height:40px;max-height:120px}.chatin .btn{flex:none}
-.inv-ask{gap:8px;margin-bottom:10px;padding:10px;border:1px solid var(--line);border-radius:10px}
-#consult-list li p{overflow-wrap:anywhere}
 @media (max-width:359px){.mev.k-task{padding:0;letter-spacing:-.08em}}
 /* 강사 구독 결제 (2026-11-29) */
 .legal a{color:var(--muted);text-decoration:underline;text-underline-offset:2px}
@@ -660,7 +648,6 @@ body{margin:0}
 .shell .tour{left:calc(var(--side) + 12px)}.shell .tour:not(.ask){bottom:28px}.shell .toast{bottom:28px;left:calc(50% + 108px)}
 .shell .aslist,.shell .ulist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
 .shell .aslist li:nth-child(2){border-top:0}
-.shell .chat{max-height:calc(100vh - 320px)}
 *{scrollbar-width:thin;scrollbar-color:rgba(212,175,95,.3) transparent}
 }
 @media (min-width:1024px) and (hover:hover){
@@ -1842,12 +1829,6 @@ function errMsg(e) {
   if (/already_done/.test(s)) return "\uC774\uBBF8 \uC81C\uCD9C\uD55C \uACFC\uC81C\uC608\uC694.";
   if (/need_time/.test(s)) return "\uC2DC\uAC01\uC744 \uC815\uD574 \uC8FC\uC138\uC694.";
   if (/member_only/.test(s)) return "\uD68C\uC6D0 \uACC4\uC815\uB9CC \uD560 \uC218 \uC788\uC5B4\uC694.";
-  if (/consult_daily/.test(s)) return "\uC0C1\uB2F4 \uC694\uCCAD\uC740 \uD558\uB8E8\uC5D0 \uD55C \uBC88 \uBCF4\uB0BC \uC218 \uC788\uC5B4\uC694. \uB0B4\uC77C \uB2E4\uC2DC \uBCF4\uB0B4 \uC8FC\uC138\uC694.";
-  if (/region_required/.test(s)) return "\uBC1B\uACE0 \uC2F6\uC740 \uC9C0\uC5ED\uC744 \uACE8\uB77C \uC8FC\uC138\uC694.";
-  if (/trainer_not_found/.test(s)) return "\uC9C0\uAE08\uC740 \uBB38\uC758\uD560 \uC218 \uC5C6\uB294 \uAC15\uC0AC\uC608\uC694.";
-  if (/not_in_room/.test(s)) return "\uC774 \uCC44\uD305\uBC29\uC5D0 \uB4E4\uC5B4\uAC08 \uC218 \uC5C6\uC5B4\uC694.";
-  if (/empty_message/.test(s)) return "\uBA54\uC2DC\uC9C0\uB97C \uC785\uB825\uD558\uC138\uC694.";
-  if (/trainer_inactive/.test(s)) return "\uAD6C\uB3C5 \uC911\uC778 \uAC15\uC0AC\uB9CC \uC0C1\uB2F4\uC744 \uC2DC\uC791\uD560 \uC218 \uC788\uC5B4\uC694.";
   if (/member_limit/.test(s)) return "\uAD6C\uB3C5 \uB4F1\uAE09\uC758 \uD68C\uC6D0 \uC218 \uD55C\uB3C4\uB97C \uB118\uC5C8\uC5B4\uC694." + UPGRADE_HINT;
   if (/master_cannot_delete/.test(s)) return "\uB9C8\uC2A4\uD130 \uACC4\uC815\uC740 \uC571\uC5D0\uC11C \uC9C0\uC6B8 \uC218 \uC5C6\uC5B4\uC694.";
   if (/not_linked/.test(s)) return "\uC5F0\uACB0\uB41C \uD68C\uC6D0\xB7\uAC15\uC0AC\uB9CC \uD560 \uC218 \uC788\uC5B4\uC694.";
@@ -2290,7 +2271,7 @@ function DeleteAccountCard({ srv, deleted }) {
     }
     deleted && deleted();
   };
-  return /* @__PURE__ */ React.createElement(Card, { title: "\uACC4\uC815 \uC0AD\uC81C" }, !open ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uACC4\uC815\uACFC \uAC1C\uC778 \uAE30\uB85D\uC744 \uC9C0\uC6B0\uACE0 TEMPT PT\uB97C \uADF8\uB9CC \uC368\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "acct-del", onClick: () => setOpen(true) }, "\uACC4\uC815 \uC0AD\uC81C\uD558\uAE30")) : /* @__PURE__ */ React.createElement("div", { className: "stack", id: "acct-del-ask" }, /* @__PURE__ */ React.createElement("ul", { className: "small dellist" }, /* @__PURE__ */ React.createElement("li", null, "\uB85C\uADF8\uC778 \uACC4\uC815, \uD504\uB85C\uD544, \uC54C\uB9BC, \uCC44\uD305\uBC29\uC774 \uC9C0\uC6CC\uC838\uC694."), trainer ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("li", null, "\uC5F0\uACB0\uB41C \uD68C\uC6D0\uC5D0\uAC8C \uC54C\uB9BC\uC774 \uAC00\uACE0, \uC55E\uC73C\uB85C \uC7A1\uD78C \uC218\uC5C5\uACFC \uB300\uAE30 \uC911\uC778 \uC694\uCCAD\uC774 \uC9C0\uC6CC\uC838\uC694."), /* @__PURE__ */ React.createElement("li", null, srv.covered ? "\uC13C\uD130 \uD68C\uC6D0 \uAE30\uB85D\uC740 \uC13C\uD130\uC5D0 \uADF8\uB300\uB85C \uB0A8\uC544\uC694." : "\uC571 \uACC4\uC815\uC774 \uC5C6\uB294 \uD68C\uC6D0 \uAE30\uB85D\uC740 \uD568\uAED8 \uC9C0\uC6CC\uC838\uC694.", " \uD68C\uC6D0 \uBCF8\uC778 \uACC4\uC815\uC774 \uC788\uB294 \uAE30\uB85D\uC740 \uD68C\uC6D0\uC5D0\uAC8C \uB0A8\uC544\uC694."), /* @__PURE__ */ React.createElement("li", null, "\uAD6C\uB3C5 \uC911\uC774\uBA74 \uC790\uB3D9 \uACB0\uC81C\uAC00 \uBA48\uCD94\uACE0 \uB0A8\uC740 \uAE30\uAC04\uB3C4 \uD568\uAED8 \uC0AC\uB77C\uC838\uC694. \uACB0\uC81C \uAE30\uB85D\uB9CC \uBC95\uC5D0 \uB530\uB77C 5\uB144 \uBCF4\uAD00\uD574\uC694.")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("li", null, "\uC5F0\uACB0\uB41C \uC13C\uD130\xB7\uAC15\uC0AC\uAC00 \uC5C6\uC73C\uBA74 \uC778\uBC14\uB514\xB7\uC6B4\uB3D9 \uAE30\uB85D\uC774 \uBAA8\uB450 \uC9C0\uC6CC\uC838\uC694."), /* @__PURE__ */ React.createElement("li", null, "\uC5F0\uACB0\uB41C \uC13C\uD130\xB7\uAC15\uC0AC\uAC00 \uC788\uC73C\uBA74 \uADF8\uACF3\uC758 \uD68C\uC6D0 \uAE30\uB85D\uC73C\uB85C\uB9CC \uB0A8\uACE0, \uB0B4 \uACC4\uC815\uACFC\uB294 \uB04A\uC5B4\uC838\uC694.")), usesApple(srv.user) && /* @__PURE__ */ React.createElement("li", null, "Apple \uB85C\uADF8\uC778 \uC5F0\uACB0\uB3C4 \uD568\uAED8 \uB04A\uC5B4\uC694. \uC544\uC774\uD3F0 \uC124\uC815\uC758 \u2018Apple\uB85C \uB85C\uADF8\uC778\u2019 \uBAA9\uB85D\uC5D0 \uB0A8\uC544 \uC788\uC73C\uBA74 \uAC70\uAE30\uC11C \uC9C0\uC6CC \uC8FC\uC138\uC694."), /* @__PURE__ */ React.createElement("li", null, "\uC9C0\uC6B4 \uACC4\uC815\uC740 \uB418\uC0B4\uB9B4 \uC218 \uC5C6\uC5B4\uC694.")), /* @__PURE__ */ React.createElement("label", { className: "small", htmlFor: "acct-del-word" }, "\uACC4\uC18D\uD558\uB824\uBA74 ", /* @__PURE__ */ React.createElement("b", null, "\uC0AD\uC81C"), "\uB77C\uACE0 \uC801\uC5B4 \uC8FC\uC138\uC694."), /* @__PURE__ */ React.createElement("input", { id: "acct-del-word", value: word, onChange: (e) => setWord(e.target.value), autoComplete: "off" }), /* @__PURE__ */ React.createElement("div", { className: "row wrap" }, /* @__PURE__ */ React.createElement("button", { className: "btn danger small", id: "acct-del-ok", disabled: busy || word.trim() !== "\uC0AD\uC81C", onClick: go }, busy ? "\uC9C0\uC6B0\uB294 \uC911\u2026" : "\uACC4\uC815 \uC601\uAD6C \uC0AD\uC81C"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", disabled: busy, onClick: () => {
+  return /* @__PURE__ */ React.createElement(Card, { title: "\uACC4\uC815 \uC0AD\uC81C" }, !open ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uACC4\uC815\uACFC \uAC1C\uC778 \uAE30\uB85D\uC744 \uC9C0\uC6B0\uACE0 TEMPT PT\uB97C \uADF8\uB9CC \uC368\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "acct-del", onClick: () => setOpen(true) }, "\uACC4\uC815 \uC0AD\uC81C\uD558\uAE30")) : /* @__PURE__ */ React.createElement("div", { className: "stack", id: "acct-del-ask" }, /* @__PURE__ */ React.createElement("ul", { className: "small dellist" }, /* @__PURE__ */ React.createElement("li", null, "\uB85C\uADF8\uC778 \uACC4\uC815, \uD504\uB85C\uD544, \uC54C\uB9BC, \uC608\uC804 \uBB38\uC758\xB7\uCC44\uD305 \uAE30\uB85D\uC774 \uC9C0\uC6CC\uC838\uC694."), trainer ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("li", null, "\uC5F0\uACB0\uB41C \uD68C\uC6D0\uC5D0\uAC8C \uC54C\uB9BC\uC774 \uAC00\uACE0, \uC55E\uC73C\uB85C \uC7A1\uD78C \uC218\uC5C5\uACFC \uB300\uAE30 \uC911\uC778 \uC694\uCCAD\uC774 \uC9C0\uC6CC\uC838\uC694."), /* @__PURE__ */ React.createElement("li", null, srv.covered ? "\uC13C\uD130 \uD68C\uC6D0 \uAE30\uB85D\uC740 \uC13C\uD130\uC5D0 \uADF8\uB300\uB85C \uB0A8\uC544\uC694." : "\uC571 \uACC4\uC815\uC774 \uC5C6\uB294 \uD68C\uC6D0 \uAE30\uB85D\uC740 \uD568\uAED8 \uC9C0\uC6CC\uC838\uC694.", " \uD68C\uC6D0 \uBCF8\uC778 \uACC4\uC815\uC774 \uC788\uB294 \uAE30\uB85D\uC740 \uD68C\uC6D0\uC5D0\uAC8C \uB0A8\uC544\uC694."), /* @__PURE__ */ React.createElement("li", null, "\uAD6C\uB3C5 \uC911\uC774\uBA74 \uC790\uB3D9 \uACB0\uC81C\uAC00 \uBA48\uCD94\uACE0 \uB0A8\uC740 \uAE30\uAC04\uB3C4 \uD568\uAED8 \uC0AC\uB77C\uC838\uC694. \uACB0\uC81C \uAE30\uB85D\uB9CC \uBC95\uC5D0 \uB530\uB77C 5\uB144 \uBCF4\uAD00\uD574\uC694.")) : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("li", null, "\uC5F0\uACB0\uB41C \uC13C\uD130\xB7\uAC15\uC0AC\uAC00 \uC5C6\uC73C\uBA74 \uC778\uBC14\uB514\xB7\uC6B4\uB3D9 \uAE30\uB85D\uC774 \uBAA8\uB450 \uC9C0\uC6CC\uC838\uC694."), /* @__PURE__ */ React.createElement("li", null, "\uC5F0\uACB0\uB41C \uC13C\uD130\xB7\uAC15\uC0AC\uAC00 \uC788\uC73C\uBA74 \uADF8\uACF3\uC758 \uD68C\uC6D0 \uAE30\uB85D\uC73C\uB85C\uB9CC \uB0A8\uACE0, \uB0B4 \uACC4\uC815\uACFC\uB294 \uB04A\uC5B4\uC838\uC694.")), usesApple(srv.user) && /* @__PURE__ */ React.createElement("li", null, "Apple \uB85C\uADF8\uC778 \uC5F0\uACB0\uB3C4 \uD568\uAED8 \uB04A\uC5B4\uC694. \uC544\uC774\uD3F0 \uC124\uC815\uC758 \u2018Apple\uB85C \uB85C\uADF8\uC778\u2019 \uBAA9\uB85D\uC5D0 \uB0A8\uC544 \uC788\uC73C\uBA74 \uAC70\uAE30\uC11C \uC9C0\uC6CC \uC8FC\uC138\uC694."), /* @__PURE__ */ React.createElement("li", null, "\uC9C0\uC6B4 \uACC4\uC815\uC740 \uB418\uC0B4\uB9B4 \uC218 \uC5C6\uC5B4\uC694.")), /* @__PURE__ */ React.createElement("label", { className: "small", htmlFor: "acct-del-word" }, "\uACC4\uC18D\uD558\uB824\uBA74 ", /* @__PURE__ */ React.createElement("b", null, "\uC0AD\uC81C"), "\uB77C\uACE0 \uC801\uC5B4 \uC8FC\uC138\uC694."), /* @__PURE__ */ React.createElement("input", { id: "acct-del-word", value: word, onChange: (e) => setWord(e.target.value), autoComplete: "off" }), /* @__PURE__ */ React.createElement("div", { className: "row wrap" }, /* @__PURE__ */ React.createElement("button", { className: "btn danger small", id: "acct-del-ok", disabled: busy || word.trim() !== "\uC0AD\uC81C", onClick: go }, busy ? "\uC9C0\uC6B0\uB294 \uC911\u2026" : "\uACC4\uC815 \uC601\uAD6C \uC0AD\uC81C"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", disabled: busy, onClick: () => {
     setOpen(false);
     setWord("");
   } }, "\uCDE8\uC18C")), msg && /* @__PURE__ */ React.createElement("p", { className: "small errtxt", role: "status" }, msg)));
@@ -2342,7 +2323,6 @@ const TERMS = {
   pace: { t: "\uC18C\uC9C4 \uC18D\uB3C4", d: "\uCD5C\uADFC 4\uC8FC \uB3D9\uC548 \uB05D\uB09C \uC218\uC5C5 \uC218\uB97C \uC8FC \uB2E8\uC704\uB85C \uBC14\uAFBC \uAC12\uC774\uC5D0\uC694. \uAC1C\uC124\uD55C \uC9C0 4\uC8FC\uAC00 \uC548 \uB410\uC73C\uBA74 \uAC1C\uC124\uC77C\uBD80\uD130 \uACC4\uC0B0\uD574\uC694. \uACC4\uD68D \uC18D\uB3C4\uB294 7 \xF7 1\uD68C\uB2F9 \uC18C\uC9C4 \uAE30\uD55C(\uC77C)\uC774\uC5D0\uC694." },
   finish: { t: "\uC608\uC0C1 \uC18C\uC9C4\uC77C", d: "\uB0A8\uC740 \uC138\uC158\uC744 \uB2E4 \uC4F8 \uAC83\uC73C\uB85C \uBCF4\uC774\uB294 \uB0A0\uC774\uC5D0\uC694. \uC7A1\uC544 \uB454 \uC218\uC5C5\uC73C\uB85C \uBA3C\uC800 \uCC44\uC6B0\uACE0, \uBAA8\uC790\uB77C\uBA74 \uB9C8\uC9C0\uB9C9 \uC218\uC5C5 \uB4A4\uB85C \uC18C\uC9C4 \uC18D\uB3C4\uB300\uB85C \uC774\uC5B4\uC11C \uACC4\uC0B0\uD574\uC694." },
   renew: { t: "\uC7AC\uB4F1\uB85D \uC608\uC815", d: "\uC608\uC0C1 \uC18C\uC9C4\uC77C\uACFC \uC18C\uC9C4 \uAE30\uD55C \uC911 \uBE60\uB978 \uB0A0\uC774 \uC774\uBC88 \uB2EC\uC774\uBA74 \u2018\uC774\uBC88 \uB2EC\u2019, \uB2E4\uC74C \uB2EC\uC774\uBA74 \u2018\uB2E4\uC74C \uB2EC\u2019\uC774\uC5D0\uC694. \uC138\uC158\uC744 \uB2E4 \uC37C\uAC70\uB098 \uAE30\uD55C\uC774 \uC9C0\uB0AC\uC73C\uBA74 \u2018\uC9C0\uAE08 \uD544\uC694\u2019\uC608\uC694." },
-  consult: { t: "\uC0C1\uB2F4 \uC694\uCCAD\uC11C", d: "\uC6D0\uD558\uB294 \uC9C0\uC5ED\xB7\uC11C\uBE44\uC2A4\uB97C \uC801\uC5B4 \uC870\uAC74\uC774 \uB9DE\uB294 \uAC15\uC0AC\uB4E4\uC5D0\uAC8C \uD55C\uAEBC\uBC88\uC5D0 \uBCF4\uB0B4\uB294 \uC694\uCCAD\uC774\uC5D0\uC694. \uAC15\uC0AC \uB4F1\uAE09\uB9C8\uB2E4 1\uC8FC\uC5D0 \uBC1B\uC744 \uC218 \uC788\uB294 \uC218\uAC00 \uC815\uD574\uC838 \uC788\uC5B4\uC694(\uBCA0\uC774\uC9C1 5\uAC74, \uC2A4\uD0E0\uB2E4\uB4DC 10\uAC74, \uD504\uB85C \uBB34\uC81C\uD55C)." },
   mu_chest: { t: "\uAC00\uC2B4 (\uB300\uD749\uADFC)", d: "\uAC00\uC2B4 \uC55E\uCABD\uC744 \uB36E\uB294 \uB113\uC740 \uADFC\uC721\uC774\uC5D0\uC694. \uD314\uC744 \uC55E\uC73C\uB85C \uBBF8\uB294 \uB3D9\uC791(\uBCA4\uCE58\uD504\uB808\uC2A4\xB7\uD478\uC2DC\uC5C5)\uC5D0 \uC368\uC694." },
   mu_back: { t: "\uB4F1 (\uAD11\uBC30\uADFC\xB7\uC2B9\uBAA8\uADFC \uB4F1)", d: "\uACA8\uB4DC\uB791\uC774 \uC544\uB798\uBD80\uD130 \uD5C8\uB9AC \uC704\uAE4C\uC9C0 \uBAB8 \uB4A4\uCABD\uC744 \uB36E\uB294 \uADFC\uC721\uC774\uC5D0\uC694. \uB2F9\uAE30\uB294 \uB3D9\uC791(\uD480\uC5C5\xB7\uB7AB\uD480\uB2E4\uC6B4\xB7\uB85C\uC6B0)\uC5D0 \uC368\uC694." },
   mu_shoulders: { t: "\uC5B4\uAE68 (\uC0BC\uAC01\uADFC)", d: "\uC5B4\uAE68\uB97C \uB465\uAE00\uAC8C \uAC10\uC2FC \uADFC\uC721\uC774\uC5D0\uC694. \uD314\uC744 \uC55E\xB7\uC606\xB7\uB4A4\uB85C \uB4E4\uC5B4 \uC62C\uB9B4 \uB54C \uC368\uC694(\uC624\uBC84\uD5E4\uB4DC\uD504\uB808\uC2A4\xB7\uB808\uD130\uB7F4 \uB808\uC774\uC988)." },
@@ -2404,8 +2384,6 @@ const TERM_TOKENS = [
   ["\uBC8C\uD06C\uC5C5", "bulk"],
   ["\uB300\uD1F4\uC0AC\uB450", "mu_quads"],
   ["\uD584\uC2A4\uD2B8\uB9C1", "mu_hamstrings"],
-  ["\uC0C1\uB2F4 \uC694\uCCAD\uC11C", "consult"],
-  ["\uC0C1\uB2F4 \uC694\uCCAD", "consult"],
   ["\uBCFC\uB968", "volume"],
   ["\uC2EC\uBC15 \uC874", "zone"],
   ["\uC778\uBC14\uB514", "inbody"],
@@ -4163,32 +4141,16 @@ function AssignSheet({ a, onClose, onEdit }) {
   };
   return /* @__PURE__ */ React.createElement(Modal, { title: a.title || (a.self ? "\uC790\uC728\uD559\uC2B5" : "\uC6B4\uB3D9 \uACFC\uC81C"), onClose, id: "as-sheet", wide: true }, /* @__PURE__ */ React.createElement("div", { className: "as-top" }, /* @__PURE__ */ React.createElement("p", { className: "small" }, /* @__PURE__ */ React.createElement(AsWho, { a, isMem, db }), " \xB7 \uAE30\uD55C ", /* @__PURE__ */ React.createElement("b", null, mdText(a.dueOn), " ", wdOf(a.dueOn)), a.doneAt ? ` \xB7 \uC81C\uCD9C ${mdText(dayOf(a.doneAt))} ${hm(a.doneAt)}` : ""), /* @__PURE__ */ React.createElement(Stamp, { key: stampKey, k })), a.note && /* @__PURE__ */ React.createElement("p", { className: "note" }, a.note), /* @__PURE__ */ React.createElement("ul", { className: "as-items", id: "as-items" }, a.items.map((en, i) => /* @__PURE__ */ React.createElement("li", { key: en.id || i }, /* @__PURE__ */ React.createElement("label", { className: "check" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", disabled: !isMem || !!a.doneAt, checked: checks[i], onChange: () => setChecks(checks.map((c, j) => j === i ? !c : c)) }), /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, exName(en)), " ", /* @__PURE__ */ React.createElement("span", { className: "small muted" }, en.sets.length, "\uC138\uD2B8 \xB7 ", en.sets.map((s) => `${s.w !== "" && s.w != null ? s.w + (en.cat === "pilates" ? "" : "kg") + "\xD7" : ""}${s.r}\uD68C`).join(", "), " \xB7 RIR ", en.sets.map((s) => s.rir).join("/"))))))), a.doneAt ? /* @__PURE__ */ React.createElement(React.Fragment, null, a.memberNote && /* @__PURE__ */ React.createElement("p", { className: "note" }, "\uD68C\uC6D0 \uBA54\uBAA8: ", a.memberNote), /* @__PURE__ */ React.createElement(MediaThumbs, { items: a.photos }), isMem && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC81C\uCD9C\uD55C ", a.self ? "\uC790\uC728\uD559\uC2B5\uC740" : "\uACFC\uC81C\uB294", " \uC6B4\uB3D9 \uAE30\uB85D\uC5D0\uB3C4 \uB4E4\uC5B4\uAC14\uC5B4\uC694.")) : isMem ? /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uC778\uC99D \uC0AC\uC9C4"), /* @__PURE__ */ React.createElement(MediaThumbs, { items: pics, onRemove: (i) => setPics(pics.filter((_, j) => j !== i)) }), /* @__PURE__ */ React.createElement(MediaPicker, { memberId: a.memberId, onAdd: (it) => setPics([...pics, it]), label: "\uC0AC\uC9C4 \uCCA8\uBD80" })), /* @__PURE__ */ React.createElement(Field, { label: "\uD55C \uC904 \uBA54\uBAA8 (\uC120\uD0DD)" }, /* @__PURE__ */ React.createElement("input", { id: "as-memo", value: memo, maxLength: 100, onChange: (e) => setMemo(e.target.value), placeholder: "\uC608: \uB9C8\uC9C0\uB9C9 \uC138\uD2B8 \uD798\uB4E4\uC5C8\uC5B4\uC694" })), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "as-submit", disabled: busy || !allDone, onClick: submit }, busy ? "\uC81C\uCD9C \uC911\u2026" : allDone ? "\uC644\uB8CC \xB7 \uC81C\uCD9C\uD558\uAE30" : "\uC6B4\uB3D9\uC744 \uBAA8\uB450 \uCCB4\uD06C\uD558\uBA74 \uC81C\uCD9C\uD560 \uC218 \uC788\uC5B4\uC694"), todayISO() > a.dueOn && /* @__PURE__ */ React.createElement("p", { className: "small warn" }, "\uAE30\uD55C\uC774 \uC9C0\uB0AC\uC5B4\uC694. \uC9C0\uAE08 \uC81C\uCD9C\uD558\uBA74 \u2018\uC9C0\uC5F0 \uC81C\uCD9C\u2019 \uB3C4\uC7A5\uC774 \uCC0D\uD600\uC694.")) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, a.self ? "\uD68C\uC6D0\uC774 \uC2A4\uC2A4\uB85C \uB9CC\uB4E0 \uC790\uC728\uD559\uC2B5\uC774\uC5D0\uC694. \uB9C8\uCE58\uBA74 \uC54C\uB9BC\uC774 \uC640\uC694." : "\uD68C\uC6D0\uC774 \uC81C\uCD9C\uD558\uBA74 \uC54C\uB9BC\uC774 \uC640\uC694."), (a.self ? isMem : !isMem && a.trainerId === srv.user.id) && /* @__PURE__ */ React.createElement("div", { className: "row wrap sch-acts" }, !a.doneAt && /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "as-edit", onClick: onEdit }, "\uACE0\uCE58\uAE30"), !ask ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "as-del", onClick: () => setAsk(true) }, "\uC0AD\uC81C") : /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { className: "small" }, a.self ? "\uC790\uC728\uD559\uC2B5\uC744 \uC9C0\uC6CC\uC694." : "\uACFC\uC81C\uB97C \uC9C0\uC6CC\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn danger small", disabled: busy, onClick: del }, "\uC0AD\uC81C"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(false) }, "\uCDE8\uC18C"))));
 }
-const TR_VIEWS = [["mine", "\uB0B4 \uAC15\uC0AC"], ["find", "\uAC15\uC0AC \uCC3E\uAE30"], ["chat", "\uCC44\uD305"]];
+const TR_VIEWS = [["mine", "\uB0B4 \uAC15\uC0AC"], ["find", "\uAC15\uC0AC \uCC3E\uAE30"]];
 function TrainersTab() {
-  const [view, setView] = useState(() => {
-    const x = window["__tempt-trainers"];
-    return x && x.chat ? "chat" : lsGet(KEY + ".trv") || "mine";
-  });
-  const [chat, setChat] = useState(() => (window["__tempt-trainers"] || {}).chat || null);
-  useTabCmd("tempt-trainers", (x) => {
-    if (x.chat) {
-      setView("chat");
-      setChat(x.chat);
-    }
-  });
+  const [view, setView] = useState(() => lsGet(KEY + ".trv") === "find" ? "find" : "mine");
   const pick = (v) => {
     setView(v);
-    setChat(null);
     lsSet(KEY + ".trv", v);
   };
-  const openChat = (rid) => {
-    setView("chat");
-    lsSet(KEY + ".trv", "chat");
-    setChat(rid);
-  };
-  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "trainers" }, /* @__PURE__ */ React.createElement(Seg, { value: view, options: TR_VIEWS, onChange: pick, small: true }), view === "find" ? /* @__PURE__ */ React.createElement(FindTrainers, { onChat: openChat }) : view === "chat" ? chat ? /* @__PURE__ */ React.createElement(ChatRoom, { rid: chat, onBack: () => setChat(null) }) : /* @__PURE__ */ React.createElement(Card, { title: "\uCC44\uD305" }, /* @__PURE__ */ React.createElement(ChatList, { onOpen: setChat, empty: "\uC544\uC9C1 \uCC44\uD305\uC774 \uC5C6\uC5B4\uC694. \uAC15\uC0AC \uCC3E\uAE30\uC5D0\uC11C \uBB38\uC758\uD558\uAC70\uB098 \uC0C1\uB2F4 \uC694\uCCAD\uC11C\uB97C \uBCF4\uB0B4 \uBCF4\uC138\uC694." })) : /* @__PURE__ */ React.createElement(MyTrainers, { onChat: openChat }));
+  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "trainers" }, /* @__PURE__ */ React.createElement(Seg, { value: view, options: TR_VIEWS, onChange: pick, small: true }), view === "find" ? /* @__PURE__ */ React.createElement(FindTrainers, null) : /* @__PURE__ */ React.createElement(MyTrainers, null));
 }
-function MyTrainers({ onChat }) {
+function MyTrainers() {
   const { db, srv } = useStore();
   const me = db.members.find((m) => m.mine);
   const [open, setOpen] = useState(null), [req, setReq] = useState(null);
@@ -4199,9 +4161,9 @@ function MyTrainers({ onChat }) {
   const now = /* @__PURE__ */ new Date();
   const next = (tid) => (db.schedules || []).filter((s) => s.trainerId === tid && me && s.memberId === me.id && s.status === "planned" && s.at > now).sort((a, b) => a.at - b.at)[0];
   const t0 = open && ts.find((t) => t.id === open);
-  if (t0 && ts.length > 1) return /* @__PURE__ */ React.createElement(TrainerProfile, { t: t0, me, onBack: () => setOpen(null), onChat });
+  if (t0 && ts.length > 1) return /* @__PURE__ */ React.createElement(TrainerProfile, { t: t0, me, onBack: () => setOpen(null) });
   const more = /* @__PURE__ */ React.createElement(React.Fragment, null, me && (me.centers || []).length > 0 && /* @__PURE__ */ React.createElement(CenterCard, { m: me }), /* @__PURE__ */ React.createElement(ClaimCard, null));
-  if (ts.length === 1) return /* @__PURE__ */ React.createElement("div", { className: "stack" }, /* @__PURE__ */ React.createElement(TrainerProfile, { key: ts[0].id, t: ts[0], me, onChat }), more);
+  if (ts.length === 1) return /* @__PURE__ */ React.createElement("div", { className: "stack" }, /* @__PURE__ */ React.createElement(TrainerProfile, { key: ts[0].id, t: ts[0], me }), more);
   return /* @__PURE__ */ React.createElement("div", { className: "stack" }, /* @__PURE__ */ React.createElement(Card, { title: `\uB0B4 \uAC15\uC0AC \xB7 ${ts.length}\uBA85` }, ts.length ? /* @__PURE__ */ React.createElement("ul", { className: "mlist", id: "tr-list" }, ts.map((t) => {
     const st = pairStats(db, t.id, me.id), nx = next(t.id);
     return /* @__PURE__ */ React.createElement("li", { key: t.id, className: "mlrow", "data-trainer": t.name }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "minfo", onClick: () => setOpen(t.id) }, /* @__PURE__ */ React.createElement("span", { className: "mname" }, /* @__PURE__ */ React.createElement(TrainerPhoto, { path: (t.p.tprofile || {}).photo, name: t.name }), t.name), /* @__PURE__ */ React.createElement("span", { className: "muted small ml1" }, st.list.length ? `\uB0A8\uC740 \uC138\uC158 ${st.remain}\uD68C` : "\uAC1C\uC124\uB41C \uC218\uC5C5 \uC5C6\uC74C"), /* @__PURE__ */ React.createElement("span", { className: "muted small ml1" }, nx ? `\uB2E4\uC74C \uC218\uC5C5 ${mdText(dayOf(nx.at))} ${hm(nx.at)}` : "\uC7A1\uD78C \uC218\uC5C5 \uC5C6\uC74C")), /* @__PURE__ */ React.createElement("div", { className: "mbtns" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small", onClick: () => setOpen(t.id) }, "\uD504\uB85C\uD544"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", onClick: () => setReq(t.id) }, "\uC218\uC5C5 \uC694\uCCAD")));
@@ -4211,30 +4173,20 @@ const BackHook = ({ fn }) => {
   useBack(fn);
   return null;
 };
-function TrainerProfile({ t, me, onBack, onChat }) {
+function TrainerProfile({ t, me, onBack }) {
   const { db, srv } = useStore();
   const tp = t.p.tprofile || {};
   const st = pairStats(db, t.id, me.id);
   const [req, setReq] = useState(false), [ask, setAsk] = useState(false), [busy, setBusy] = useState(false);
   const now = /* @__PURE__ */ new Date();
   const upcoming = (db.schedules || []).filter((s) => s.trainerId === t.id && s.memberId === me.id && s.status === "planned" && s.at > now).sort((a, b) => a.at - b.at).slice(0, 5);
-  const ask1 = async () => {
-    setBusy(true);
-    const { data, error } = await srv.sb.rpc("open_chat", { tid: t.id });
-    setBusy(false);
-    if (error) {
-      alertMsg(errMsg(error));
-      return;
-    }
-    onChat(data);
-  };
   const unlink = async () => {
     setBusy(true);
     const ok = await runSrv(srv, () => srv.sb.rpc("unlink_trainer", { mid: me.id, tid: t.id }));
     setBusy(false);
     if (ok && onBack) onBack();
   };
-  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "tr-profile", "data-trainer": t.name }, onBack && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(BackHook, { fn: onBack }), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small back", onClick: onBack }, "\u2039 \uAC15\uC0AC \uBAA9\uB85D")), /* @__PURE__ */ React.createElement(Card, { title: "\uB2F4\uB2F9 \uAC15\uC0AC", tone: "feature" }, /* @__PURE__ */ React.createElement(ProfileBody, { name: t.name, realName: t.p.realName, tp }), /* @__PURE__ */ React.createElement("button", { className: "btn ghost wide", id: "tp-chat", disabled: busy, onClick: ask1 }, "\uCC44\uD305\uD558\uAE30")), /* @__PURE__ */ React.createElement(Card, { title: "\uC774 \uAC15\uC0AC\uC640\uC758 \uC218\uC5C5", right: /* @__PURE__ */ React.createElement("button", { className: "btn small", id: "tp-req", onClick: () => setReq(true) }, "\uC218\uC5C5 \uC77C\uC815 \uC694\uCCAD") }, st.list.length ? /* @__PURE__ */ React.createElement("div", { className: "kv3" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("b", null, st.remain), /* @__PURE__ */ React.createElement("span", null, "\uB0A8\uC740 \uC138\uC158")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("b", null, st.future), /* @__PURE__ */ React.createElement("span", null, "\uC608\uC815 \uC218\uC5C5")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("b", null, st.expiresOn ? mdText(st.expiresOn) : "\u2014"), /* @__PURE__ */ React.createElement("span", null, "\uC18C\uC9C4 \uAE30\uD55C"))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC544\uC9C1 \uAC1C\uC124\uB41C \uC218\uC5C5\uC774 \uC5C6\uC5B4\uC694."), upcoming.length > 0 && /* @__PURE__ */ React.createElement("ul", { className: "clist" }, upcoming.map((s) => /* @__PURE__ */ React.createElement("li", { key: s.id }, /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, mdText(dayOf(s.at)), " ", wdOf(dayOf(s.at)), " ", hm(s.at)), " ", /* @__PURE__ */ React.createElement("span", { className: "small" }, SCH_KIND[s.kind], " \xB7 ", s.minutes, "\uBD84")))))), /* @__PURE__ */ React.createElement("div", { className: "danger-zone" }, !ask ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(true) }, "\uC774 \uAC15\uC0AC\uC640 \uC5F0\uACB0 \uD574\uC81C") : /* @__PURE__ */ React.createElement("div", { className: "row wrap" }, /* @__PURE__ */ React.createElement("span", { className: "small" }, "\uC5F0\uACB0\uC744 \uB04A\uC73C\uBA74 \uC774 \uAC15\uC0AC\uB294 \uB0B4 \uAE30\uB85D\uC744 \uBCFC \uC218 \uC5C6\uACE0 \uC55E\uC73C\uB85C\uC758 \uC77C\uC815\uB3C4 \uC9C0\uC6CC\uC838\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn danger small", disabled: busy, onClick: unlink }, "\uD574\uC81C"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(false) }, "\uCDE8\uC18C"))), req && /* @__PURE__ */ React.createElement(RequestBook, { trainerId: t.id, onClose: () => setReq(false) }));
+  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "tr-profile", "data-trainer": t.name }, onBack && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement(BackHook, { fn: onBack }), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small back", onClick: onBack }, "\u2039 \uAC15\uC0AC \uBAA9\uB85D")), /* @__PURE__ */ React.createElement(Card, { title: "\uB2F4\uB2F9 \uAC15\uC0AC", tone: "feature" }, /* @__PURE__ */ React.createElement(ProfileBody, { name: t.name, realName: t.p.realName, tp })), /* @__PURE__ */ React.createElement(Card, { title: "\uC774 \uAC15\uC0AC\uC640\uC758 \uC218\uC5C5", right: /* @__PURE__ */ React.createElement("button", { className: "btn small", id: "tp-req", onClick: () => setReq(true) }, "\uC218\uC5C5 \uC77C\uC815 \uC694\uCCAD") }, st.list.length ? /* @__PURE__ */ React.createElement("div", { className: "kv3" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("b", null, st.remain), /* @__PURE__ */ React.createElement("span", null, "\uB0A8\uC740 \uC138\uC158")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("b", null, st.future), /* @__PURE__ */ React.createElement("span", null, "\uC608\uC815 \uC218\uC5C5")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("b", null, st.expiresOn ? mdText(st.expiresOn) : "\u2014"), /* @__PURE__ */ React.createElement("span", null, "\uC18C\uC9C4 \uAE30\uD55C"))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC544\uC9C1 \uAC1C\uC124\uB41C \uC218\uC5C5\uC774 \uC5C6\uC5B4\uC694."), upcoming.length > 0 && /* @__PURE__ */ React.createElement("ul", { className: "clist" }, upcoming.map((s) => /* @__PURE__ */ React.createElement("li", { key: s.id }, /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, mdText(dayOf(s.at)), " ", wdOf(dayOf(s.at)), " ", hm(s.at)), " ", /* @__PURE__ */ React.createElement("span", { className: "small" }, SCH_KIND[s.kind], " \xB7 ", s.minutes, "\uBD84")))))), /* @__PURE__ */ React.createElement("div", { className: "danger-zone" }, !ask ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(true) }, "\uC774 \uAC15\uC0AC\uC640 \uC5F0\uACB0 \uD574\uC81C") : /* @__PURE__ */ React.createElement("div", { className: "row wrap" }, /* @__PURE__ */ React.createElement("span", { className: "small" }, "\uC5F0\uACB0\uC744 \uB04A\uC73C\uBA74 \uC774 \uAC15\uC0AC\uB294 \uB0B4 \uAE30\uB85D\uC744 \uBCFC \uC218 \uC5C6\uACE0 \uC55E\uC73C\uB85C\uC758 \uC77C\uC815\uB3C4 \uC9C0\uC6CC\uC838\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn danger small", disabled: busy, onClick: unlink }, "\uD574\uC81C"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(false) }, "\uCDE8\uC18C"))), req && /* @__PURE__ */ React.createElement(RequestBook, { trainerId: t.id, onClose: () => setReq(false) }));
 }
 const REGIONS = {
   \uC11C\uC6B8: "\uAC15\uB0A8\uAD6C \uAC15\uB3D9\uAD6C \uAC15\uBD81\uAD6C \uAC15\uC11C\uAD6C \uAD00\uC545\uAD6C \uAD11\uC9C4\uAD6C \uAD6C\uB85C\uAD6C \uAE08\uCC9C\uAD6C \uB178\uC6D0\uAD6C \uB3C4\uBD09\uAD6C \uB3D9\uB300\uBB38\uAD6C \uB3D9\uC791\uAD6C \uB9C8\uD3EC\uAD6C \uC11C\uB300\uBB38\uAD6C \uC11C\uCD08\uAD6C \uC131\uB3D9\uAD6C \uC131\uBD81\uAD6C \uC1A1\uD30C\uAD6C \uC591\uCC9C\uAD6C \uC601\uB4F1\uD3EC\uAD6C \uC6A9\uC0B0\uAD6C \uC740\uD3C9\uAD6C \uC885\uB85C\uAD6C \uC911\uAD6C \uC911\uB791\uAD6C",
@@ -4262,8 +4214,6 @@ const SERVICES = [["diet", "\uB2E4\uC774\uC5B4\uD2B8"], ["muscle", "\uADFC\uB825
 const SVC = Object.fromEntries(SERVICES);
 const REGION_MAX = 3;
 const moreText = (list, unit = "\uAC1C") => list.length <= 2 ? list.join(" \xB7 ") : `${list.slice(0, 2).join(" \xB7 ")} \uC678 ${list.length - 2}${unit}`;
-const CHAT_POLL = 4e3;
-const INVITE_RE = /초대 코드\s*[:：]\s*([A-Z0-9]{6})/;
 function RegionSelect({ sido, sgg, onChange, idp, all = true, need }) {
   const list = sggOf(sido);
   return /* @__PURE__ */ React.createElement("div", { className: "grid2 regsel" }, /* @__PURE__ */ React.createElement(Field, { label: "\uC2DC\xB7\uB3C4" }, /* @__PURE__ */ React.createElement("select", { id: idp + "-sido", value: sido, onChange: (e) => onChange(e.target.value, "") }, !need && /* @__PURE__ */ React.createElement("option", { value: "" }, all ? "\uC804\uAD6D" : "\uC120\uD0DD"), need && !sido && /* @__PURE__ */ React.createElement("option", { value: "" }, "\uC120\uD0DD"), SIDOS.map((s) => /* @__PURE__ */ React.createElement("option", { key: s, value: s }, s)))), /* @__PURE__ */ React.createElement(Field, { label: "\uC2DC\xB7\uAD70\xB7\uAD6C" }, /* @__PURE__ */ React.createElement("select", { id: idp + "-sgg", value: sgg, disabled: !sido || !list.length, onChange: (e) => onChange(sido, e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, sido ? sido + " \uC804\uCCB4" : "\u2014"), list.map((s) => /* @__PURE__ */ React.createElement("option", { key: s, value: s }, s)))));
@@ -4286,7 +4236,7 @@ function FindSettings({ f, setF }) {
     setSgg(b);
   } }), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", id: "tp-reg-add", disabled: !sido, onClick: add }, "\uC9C0\uC5ED \uCD94\uAC00"))), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uC804\uBB38 \uC11C\uBE44\uC2A4"), /* @__PURE__ */ React.createElement(ServiceTiles, { value: f.services || [], onChange: (v) => setF({ ...f, services: v }), id: "tp-svc" })), /* @__PURE__ */ React.createElement("label", { className: "row nowrap check", id: "tp-listed-row" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", id: "tp-listed", checked: !!f.listed, onChange: (e) => setF({ ...f, listed: e.target.checked }) }), /* @__PURE__ */ React.createElement("span", { className: "small" }, "\uAC15\uC0AC \uCC3E\uAE30\uC5D0 \uB0B4 \uD504\uB85C\uD544 \uBCF4\uC774\uAE30")), f.listed && !regions.length && /* @__PURE__ */ React.createElement("p", { className: "small warn" }, "\uD65C\uB3D9 \uC9C0\uC5ED\uC744 \uB123\uC5B4\uC57C \uD68C\uC6D0 \uAC80\uC0C9\uC5D0 \uB098\uC640\uC694."));
 }
-function FindTrainers({ onChat }) {
+function FindTrainers() {
   const { srv } = useStore();
   const [q, setQ] = useState(() => {
     try {
@@ -4295,7 +4245,7 @@ function FindTrainers({ onChat }) {
       return { sido: "", sgg: "", svc: "" };
     }
   });
-  const [list, setList] = useState(null), [busy, setBusy] = useState(false), [open, setOpen] = useState(null), [consult, setConsult] = useState(false), [sentMsg, setSentMsg] = useState("");
+  const [list, setList] = useState(null), [busy, setBusy] = useState(false), [open, setOpen] = useState(null);
   const search = async (x = q) => {
     setBusy(true);
     lsSet(KEY + ".find", JSON.stringify(x));
@@ -4311,200 +4261,17 @@ function FindTrainers({ onChat }) {
     search();
   }, []);
   const t0 = open && (list || []).find((t) => t.id === open);
-  if (t0) return /* @__PURE__ */ React.createElement(PublicTrainer, { t: t0, onBack: () => setOpen(null), onChat });
+  if (t0) return /* @__PURE__ */ React.createElement(PublicTrainer, { t: t0, onBack: () => setOpen(null) });
   const where = q.sido ? q.sgg ? q.sido + " " + q.sgg : q.sido + " \uC804\uCCB4" : "\uC804\uAD6D";
-  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "find" }, /* @__PURE__ */ React.createElement(Card, { title: "\uC0C1\uB2F4 \uC694\uCCAD \uBCF4\uB0B4\uAE30", tone: "feature", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uD558\uB8E8 1\uBC88") }, /* @__PURE__ */ React.createElement("p", { className: "small" }, "\uC6D0\uD558\uB294 \uC9C0\uC5ED\uACFC \uC11C\uBE44\uC2A4\uB97C \uC801\uC5B4 \uBCF4\uB0B4\uBA74 \uC870\uAC74\uC774 \uB9DE\uB294 \uAC15\uC0AC\uB4E4\uC5D0\uAC8C \uD55C\uAEBC\uBC88\uC5D0 \uC694\uCCAD\uC11C\uAC00 \uAC00\uC694. \uB2F5\uD55C \uAC15\uC0AC\uC640\uB294 \uCC44\uD305\uC73C\uB85C \uC774\uC57C\uAE30\uD574\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "consult-open", onClick: () => setConsult(true) }, "\uC0C1\uB2F4 \uC694\uCCAD\uC11C \uC4F0\uAE30"), sentMsg && /* @__PURE__ */ React.createElement("p", { className: "small", id: "consult-msg" }, sentMsg), /* @__PURE__ */ React.createElement(MyConsults, { key: sentMsg })), /* @__PURE__ */ React.createElement(Card, { title: "\uAC15\uC0AC \uCC3E\uAE30" }, /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(RegionSelect, { sido: q.sido, sgg: q.sgg, idp: "f", onChange: (a, b) => setQ({ ...q, sido: a, sgg: b }) }), /* @__PURE__ */ React.createElement(Field, { label: "\uC804\uBB38 \uC11C\uBE44\uC2A4" }, /* @__PURE__ */ React.createElement("select", { id: "f-svc", value: q.svc, onChange: (e) => setQ({ ...q, svc: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "\uBAA8\uB4E0 \uC11C\uBE44\uC2A4"), SERVICES.map(([k, l]) => /* @__PURE__ */ React.createElement("option", { key: k, value: k }, l)))), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "f-go", disabled: busy, onClick: () => search() }, busy ? "\uCC3E\uB294 \uC911\u2026" : "\uAC80\uC0C9"))), list && /* @__PURE__ */ React.createElement(Card, { title: `${where} \xB7 ${list.length}\uBA85` }, list.length ? /* @__PURE__ */ React.createElement("ul", { className: "mlist", id: "find-list" }, list.map((t) => {
+  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "find" }, /* @__PURE__ */ React.createElement(Card, { title: "\uAC15\uC0AC \uCC3E\uAE30" }, /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(RegionSelect, { sido: q.sido, sgg: q.sgg, idp: "f", onChange: (a, b) => setQ({ ...q, sido: a, sgg: b }) }), /* @__PURE__ */ React.createElement(Field, { label: "\uC804\uBB38 \uC11C\uBE44\uC2A4" }, /* @__PURE__ */ React.createElement("select", { id: "f-svc", value: q.svc, onChange: (e) => setQ({ ...q, svc: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "\uBAA8\uB4E0 \uC11C\uBE44\uC2A4"), SERVICES.map(([k, l]) => /* @__PURE__ */ React.createElement("option", { key: k, value: k }, l)))), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "f-go", disabled: busy, onClick: () => search() }, busy ? "\uCC3E\uB294 \uC911\u2026" : "\uAC80\uC0C9"))), list && /* @__PURE__ */ React.createElement(Card, { title: `${where} \xB7 ${list.length}\uBA85` }, list.length ? /* @__PURE__ */ React.createElement("ul", { className: "mlist", id: "find-list" }, list.map((t) => {
     const rg = (t.regions || []).map(regionLabel), sv = (t.services || []).map((k) => SVC[k]).filter(Boolean);
     return /* @__PURE__ */ React.createElement("li", { key: t.id, className: "mlrow", "data-trainer": t.name }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "minfo", onClick: () => setOpen(t.id) }, /* @__PURE__ */ React.createElement("span", { className: "mname" }, t.name), /* @__PURE__ */ React.createElement("span", { className: "muted small ml1" }, rg.length ? moreText(rg, "\uACF3") : "\uC9C0\uC5ED \uBBF8\uC785\uB825"), /* @__PURE__ */ React.createElement("span", { className: "muted small ml1" }, sv.length ? moreText(sv) : "\uC11C\uBE44\uC2A4 \uBBF8\uC785\uB825")), /* @__PURE__ */ React.createElement("div", { className: "mbtns" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", onClick: () => setOpen(t.id) }, "\uD504\uB85C\uD544")));
-  })) : /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "find-empty" }, "\uC774 \uC870\uAC74\uC5D0 \uB9DE\uB294 \uAC15\uC0AC\uAC00 \uC544\uC9C1 \uC5C6\uC5B4\uC694. \uC9C0\uC5ED\uC744 \uB113\uD788\uAC70\uB098 \uC0C1\uB2F4 \uC694\uCCAD\uC11C\uB97C \uBCF4\uB0B4 \uBCF4\uC138\uC694.")), consult && /* @__PURE__ */ React.createElement(ConsultForm, { init: q, onClose: () => setConsult(false), onSent: (m) => {
-    setConsult(false);
-    setSentMsg(m);
-  } }));
+  })) : /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "find-empty" }, "\uC774 \uC870\uAC74\uC5D0 \uB9DE\uB294 \uAC15\uC0AC\uAC00 \uC544\uC9C1 \uC5C6\uC5B4\uC694. \uC9C0\uC5ED\uC774\uB098 \uC11C\uBE44\uC2A4\uB97C \uB113\uD600 \uBCF4\uC138\uC694.")));
 }
-function PublicTrainer({ t, onBack, onChat }) {
+function PublicTrainer({ t, onBack }) {
   useBack(onBack);
-  const { srv } = useStore();
-  const [busy, setBusy] = useState(false);
   const sec = (label, v, id) => v ? /* @__PURE__ */ React.createElement("div", { className: "tp-sec", id }, /* @__PURE__ */ React.createElement("span", null, label), /* @__PURE__ */ React.createElement("p", null, v)) : null;
-  const ask = async () => {
-    setBusy(true);
-    const { data, error } = await srv.sb.rpc("open_chat", { tid: t.id });
-    setBusy(false);
-    if (error) {
-      alertMsg(errMsg(error));
-      return;
-    }
-    onChat(data);
-  };
-  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "pub-profile" }, /* @__PURE__ */ React.createElement("button", { className: "btn ghost small back", onClick: onBack }, "\u2039 \uAC80\uC0C9 \uACB0\uACFC"), /* @__PURE__ */ React.createElement(Card, { title: t.name, tone: "feature", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uAC15\uC0AC") }, /* @__PURE__ */ React.createElement("div", { className: "tp-sec", id: "pub-regions" }, /* @__PURE__ */ React.createElement("span", null, "\uD65C\uB3D9 \uC9C0\uC5ED"), /* @__PURE__ */ React.createElement("ul", { className: "vlist" }, (t.regions || []).map((r) => /* @__PURE__ */ React.createElement("li", { key: r }, regionLabel(r))))), (t.services || []).length > 0 && /* @__PURE__ */ React.createElement("div", { className: "tp-sec", id: "pub-svc" }, /* @__PURE__ */ React.createElement("span", null, "\uC804\uBB38 \uC11C\uBE44\uC2A4"), /* @__PURE__ */ React.createElement("ul", { className: "vlist" }, t.services.map((k) => SVC[k] && /* @__PURE__ */ React.createElement("li", { key: k }, SVC[k])))), sec("\uAC15\uC0AC\uB85C\uC11C \uCCA0\uD559", t.philosophy, "pub-philo"), sec("\uACBD\uB825", t.career, "pub-career"), sec("\uC790\uACA9", t.certs, "pub-certs"), /* @__PURE__ */ React.createElement("button", { className: "btn wide", id: "pub-ask", disabled: busy, onClick: ask }, busy ? "\uC5EC\uB294 \uC911\u2026" : "\uBB38\uC758\uD558\uAE30"), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uBB38\uC758\uD558\uBA74 \uC774 \uAC15\uC0AC\uC640 1:1 \uCC44\uD305\uBC29\uC774 \uC5F4\uB824\uC694. \uC804\uD654\uBC88\uD638\uB294 \uC11C\uB85C \uBCF4\uC774\uC9C0 \uC54A\uC544\uC694.")));
-}
-function ConsultForm({ init, onClose, onSent }) {
-  const { srv } = useStore();
-  const [f, setF] = useState({ sido: init.sido || "", sgg: init.sgg || "", services: init.svc ? [init.svc] : [], memo: "" });
-  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
-  const send = async () => {
-    setBusy(true);
-    setErr("");
-    const { data, error } = await srv.sb.rpc("send_consult", { sido: f.sido, sigungu: f.sgg, services: f.services, memo: f.memo.trim() });
-    setBusy(false);
-    if (error) {
-      setErr(errMsg(error));
-      return;
-    }
-    if (!data || !data.sent) {
-      setErr(data && data.matched ? "\uC870\uAC74\uC5D0 \uB9DE\uB294 \uAC15\uC0AC\uB4E4\uC774 \uC774\uBC88 \uC8FC\uC5D0 \uBC1B\uC744 \uC218 \uC788\uB294 \uC694\uCCAD\uC744 \uBAA8\uB450 \uCC44\uC6E0\uC5B4\uC694. \uC9C0\uC5ED\uC744 \uB113\uD788\uAC70\uB098 \uB2E4\uC74C \uC8FC\uC5D0 \uB2E4\uC2DC \uBCF4\uB0B4 \uC8FC\uC138\uC694." : "\uC774 \uC870\uAC74\uC5D0 \uB9DE\uB294 \uAC15\uC0AC\uAC00 \uC544\uC9C1 \uC5C6\uC5B4\uC694. \uC9C0\uC5ED\uC774\uB098 \uC11C\uBE44\uC2A4\uB97C \uB113\uD600 \uBCF4\uC138\uC694.");
-      return;
-    }
-    onSent(`\uAC15\uC0AC ${data.sent}\uBA85\uC5D0\uAC8C \uC0C1\uB2F4 \uC694\uCCAD\uC744 \uBCF4\uB0C8\uC5B4\uC694. \uAC15\uC0AC\uAC00 \uB2F5\uD558\uBA74 \uCC44\uD305\uC774 \uC5F4\uB9AC\uACE0 \uC54C\uB9BC\uC774 \uC640\uC694.`);
-  };
-  return /* @__PURE__ */ React.createElement(Modal, { title: "\uC0C1\uB2F4 \uC694\uCCAD\uC11C", onClose, id: "consult" }, /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(RegionSelect, { sido: f.sido, sgg: f.sgg, idp: "c", need: true, onChange: (a, b) => setF({ ...f, sido: a, sgg: b }) }), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uBC1B\uACE0 \uC2F6\uC740 \uC11C\uBE44\uC2A4 (\uC5EC\uB7EC \uAC1C)"), /* @__PURE__ */ React.createElement(ServiceTiles, { value: f.services, onChange: (v) => setF({ ...f, services: v }), id: "c-svc" })), /* @__PURE__ */ React.createElement(Field, { label: "\uBAA9\uD45C \xB7 \uAC00\uB2A5\uD55C \uC2DC\uAC04 (\uC120\uD0DD)" }, /* @__PURE__ */ React.createElement("textarea", { id: "c-memo", rows: "3", maxLength: 500, value: f.memo, onChange: (e) => setF({ ...f, memo: e.target.value }), placeholder: "\uC608: 3\uAC1C\uC6D4 5kg \uAC10\uB7C9, \uD3C9\uC77C \uC800\uB141 7\uC2DC \uC774\uD6C4" })), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "c-send", disabled: busy || !f.sido, onClick: send }, busy ? "\uBCF4\uB0B4\uB294 \uC911\u2026" : f.sido ? "\uC870\uAC74 \uB9DE\uB294 \uAC15\uC0AC\uB4E4\uC5D0\uAC8C \uBCF4\uB0B4\uAE30" : "\uC9C0\uC5ED\uC744 \uBA3C\uC800 \uACE0\uB974\uC138\uC694"), err && /* @__PURE__ */ React.createElement("p", { className: "small errtxt", id: "c-err" }, err)));
-}
-function MyConsults() {
-  const { srv } = useStore();
-  const [list, setList] = useState([]);
-  useEffect(() => {
-    srv.sb.rpc("my_consults").then(({ data }) => setList(data || []));
-  }, []);
-  if (!list.length) return null;
-  return /* @__PURE__ */ React.createElement("ul", { className: "clist", id: "my-consults" }, list.slice(0, 3).map((c) => /* @__PURE__ */ React.createElement("li", { key: c.id }, /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, mdText(dayOf(new Date(c.created_at)))), " ", /* @__PURE__ */ React.createElement("span", { className: "small" }, c.sigungu ? c.sido + " " + c.sigungu : c.sido + " \uC804\uCCB4")), /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uBCF4\uB0C4 ", c.sent, " \xB7 \uB2F5\uD568 ", c.accepted))));
-}
-function ChatList({ onOpen, empty }) {
-  const { srv } = useStore();
-  const [list, setList] = useState(null);
-  const load = () => srv.sb.rpc("my_chats").then(({ data, error }) => {
-    if (!error) setList(data || []);
-  });
-  useEffect(() => {
-    load();
-    const t = setInterval(() => document.visibilityState === "visible" && load(), 15e3);
-    return () => clearInterval(t);
-  }, []);
-  if (!list) return /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uBD88\uB7EC\uC624\uB294 \uC911\u2026");
-  if (!list.length) return /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "chat-empty" }, empty);
-  return /* @__PURE__ */ React.createElement("ul", { className: "mlist", id: "chat-list" }, list.map((c) => /* @__PURE__ */ React.createElement("li", { key: c.id, className: "mlrow", "data-chat": c.other_name }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "minfo", onClick: () => onOpen(c.id) }, /* @__PURE__ */ React.createElement("span", { className: "mname" }, c.other_name, c.unread > 0 && /* @__PURE__ */ React.createElement("i", { className: "cbadge" }, c.unread > 9 ? "9+" : c.unread), c.from_consult && /* @__PURE__ */ React.createElement("span", { className: "chip" }, "\uC0C1\uB2F4 \uC694\uCCAD")), /* @__PURE__ */ React.createElement("span", { className: "muted small ml1" }, c.last_body ? c.last_body.replace(/\n/g, " ") : "\uC544\uC9C1 \uBA54\uC2DC\uC9C0\uAC00 \uC5C6\uC5B4\uC694")), /* @__PURE__ */ React.createElement("span", { className: "muted small nw" }, chatWhen(new Date(c.last_at))))));
-}
-const chatWhen = (d) => dayOf(d) === todayISO() ? hm(d) : mdText(dayOf(d));
-function ChatRoom({ rid, onBack }) {
-  useBack(onBack);
-  const { srv, db } = useStore();
-  const me = srv.user.id, isTrainer = srv.profile.role === "trainer";
-  const [msgs, setMsgs] = useState([]), [room, setRoom] = useState(null), [text, setText] = useState(""), [busy, setBusy] = useState(false), [inv, setInv] = useState(false);
-  const box = useRef(null), last = useRef(0);
-  const load = async () => {
-    const { data, error } = await srv.sb.from("chat_messages").select("*").eq("room_id", rid).order("id");
-    if (error) return;
-    const top = data.length ? data[data.length - 1].id : 0;
-    if (top !== last.current) {
-      last.current = top;
-      setMsgs(data);
-      srv.sb.rpc("read_chat", { rid }).then(() => srv.markRead("chat", rid));
-    }
-  };
-  useEffect(() => {
-    srv.sb.rpc("my_chats").then(({ data }) => setRoom((data || []).find((c) => c.id === rid) || {}));
-    load();
-    const t = setInterval(() => document.visibilityState === "visible" && load(), CHAT_POLL);
-    return () => clearInterval(t);
-  }, [rid]);
-  useEffect(() => {
-    const el = box.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [msgs.length]);
-  const send = async (body = text) => {
-    if (!body.trim()) return;
-    setBusy(true);
-    const { error } = await srv.sb.rpc("send_chat", { rid, msg: body.trim() });
-    setBusy(false);
-    if (error) {
-      alertMsg(errMsg(error));
-      return false;
-    }
-    if (body === text) setText("");
-    await load();
-    return true;
-  };
-  const linked = room && room.member_uid && (db.members.some((m) => m.userId === room.member_uid) || msgs.some((m) => m.sender === me && INVITE_RE.test(m.body)));
-  const invite = async () => {
-    setBusy(true);
-    await srv.flush();
-    const id = uid(), name = room.other_name || "\uD68C\uC6D0";
-    const row = memberRow({ id, name, sex: "M", birth: "1995-01-01", phone: "", goal: "maintain", restingHR: "", hrFormula: "tanaka", zoneMethod: "karvonen", activityMode: "auto", activityManual: 1.55, meals: 4, memo: "\uCC44\uD305 \uBB38\uC758\uB85C \uB4F1\uB85D" });
-    const { data, error } = await srv.sb.from("members").insert({ ...row, trainer_id: me }).select("invite_code");
-    if (error) {
-      setBusy(false);
-      alertMsg(errMsg(error));
-      return;
-    }
-    const code = data && data[0] && data[0].invite_code;
-    await send(`${name} \uB2D8\uC744 \uD68C\uC6D0\uC73C\uB85C \uB4F1\uB85D\uD588\uC5B4\uC694. \uCD08\uB300 \uCF54\uB4DC: ${code}
-\uC544\uB798 "\uC774 \uCF54\uB4DC\uB85C \uC5F0\uACB0"\uC744 \uB204\uB974\uAC70\uB098 \uB0B4 \uAC15\uC0AC \uD654\uBA74\uC5D0 \uCF54\uB4DC\uB97C \uB123\uC73C\uBA74 \uC5F0\uACB0\uB3FC\uC694.`);
-    setBusy(false);
-    setInv(false);
-    srv.reload();
-  };
-  const claim = async (code) => {
-    setBusy(true);
-    await srv.flush();
-    const { error } = await srv.sb.rpc("claim_member", { code });
-    setBusy(false);
-    if (error) {
-      alertMsg(errMsg(error));
-      return;
-    }
-    alertMsg("\uAC15\uC0AC\uC640 \uC5F0\uACB0\uD588\uC5B4\uC694. \uC77C\uC815\xB7\uACFC\uC81C\uB97C \uD568\uAED8 \uC4F8 \uC218 \uC788\uC5B4\uC694.");
-    srv.reload();
-  };
-  const mine = new Set(db.members.filter((m) => m.mine).map((m) => m.inviteCode));
-  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "chat-room" }, /* @__PURE__ */ React.createElement("button", { className: "btn ghost small back", onClick: onBack }, "\u2039 \uCC44\uD305 \uBAA9\uB85D"), /* @__PURE__ */ React.createElement(Card, { title: room ? room.other_name || "\uCC44\uD305" : "\uCC44\uD305", right: isTrainer && room && room.member_uid && !linked ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "chat-invite", onClick: () => setInv(true) }, "\uD68C\uC6D0 \uB4F1\uB85D") : null }, inv && /* @__PURE__ */ React.createElement("div", { className: "row wrap inv-ask", id: "chat-invite-ask" }, /* @__PURE__ */ React.createElement("span", { className: "small" }, room.other_name, " \uB2D8\uC744 \uB0B4 \uD68C\uC6D0\uC73C\uB85C \uB4F1\uB85D\uD558\uACE0 \uCD08\uB300 \uCF54\uB4DC\uB97C \uCC44\uD305\uC73C\uB85C \uBCF4\uB0BC\uAE4C\uC694? \uD68C\uC6D0 \uC218 \uD55C\uB3C4\uC5D0 1\uBA85\uC774 \uB354\uD574\uC838\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn small", id: "chat-invite-go", disabled: busy, onClick: invite }, "\uB4F1\uB85D\uD558\uACE0 \uCF54\uB4DC \uBCF4\uB0B4\uAE30"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setInv(false) }, "\uCDE8\uC18C")), /* @__PURE__ */ React.createElement("div", { className: "chat", ref: box, id: "chat-msgs", "aria-live": "polite" }, !msgs.length && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uCCAB \uBA54\uC2DC\uC9C0\uB97C \uBCF4\uB0B4 \uBCF4\uC138\uC694. \uC6D0\uD558\uB294 \uC6B4\uB3D9 \uBAA9\uD45C\uB098 \uAC00\uB2A5\uD55C \uC2DC\uAC04\uC744 \uC801\uC73C\uBA74 \uC88B\uC544\uC694."), msgs.map((m, i) => {
-    const d = new Date(m.created_at), code = !isTrainer && m.sender !== me && (m.body.match(INVITE_RE) || [])[1];
-    const day = i === 0 || dayOf(new Date(msgs[i - 1].created_at)) !== dayOf(d);
-    return /* @__PURE__ */ React.createElement(React.Fragment, { key: m.id }, day && /* @__PURE__ */ React.createElement("p", { className: "cday" }, mdText(dayOf(d)), " ", wdOf(dayOf(d))), /* @__PURE__ */ React.createElement("div", { className: "msg" + (m.sender === me ? " me" : "") }, /* @__PURE__ */ React.createElement("p", null, m.body), code && !mine.has(code) && /* @__PURE__ */ React.createElement("button", { className: "btn small", "data-code": code, disabled: busy, onClick: () => claim(code) }, "\uC774 \uCF54\uB4DC\uB85C \uC5F0\uACB0"), /* @__PURE__ */ React.createElement("time", null, hm(d))));
-  })), /* @__PURE__ */ React.createElement("div", { className: "chatin" }, /* @__PURE__ */ React.createElement("textarea", { id: "chat-text", rows: "1", maxLength: 1e3, value: text, placeholder: "\uBA54\uC2DC\uC9C0 \uC785\uB825", onChange: (e) => setText(e.target.value), onKeyDown: (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
-      e.preventDefault();
-      send();
-    }
-  } }), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "chat-send", disabled: busy || !text.trim(), onClick: () => send() }, "\uBCF4\uB0B4\uAE30"))));
-}
-const consultLimitOf = (planId) => {
-  const p = planOf(planId);
-  return p ? p.consult : 0;
-};
-function InboxTab() {
-  const { srv } = useStore();
-  const [chat, setChat] = useState(() => (window["__tempt-inbox"] || {}).chat || null);
-  const [list, setList] = useState(null), [quota, setQuota] = useState(null), [busy, setBusy] = useState(false), [k, setK] = useState(0);
-  useTabCmd("tempt-inbox", (x) => {
-    if (x.chat) setChat(x.chat);
-  });
-  const load = async () => {
-    const [a, b] = await Promise.all([srv.sb.rpc("consult_inbox"), srv.sb.rpc("consult_quota")]);
-    if (!a.error) setList(a.data || []);
-    if (!b.error) setQuota(b.data);
-  };
-  useEffect(() => {
-    load();
-  }, [k]);
-  if (chat) return /* @__PURE__ */ React.createElement(ChatRoom, { rid: chat, onBack: () => {
-    setChat(null);
-    setK(k + 1);
-  } });
-  const decide = async (c, ok) => {
-    setBusy(true);
-    const { data, error } = await srv.sb.rpc("decide_consult", { cid: c.consult_id, ok });
-    setBusy(false);
-    if (error) {
-      alertMsg(errMsg(error));
-      return;
-    }
-    if (ok && data) setChat(data);
-    else load();
-  };
-  const tp = srv.profile.tprofile || {};
-  const pending = (list || []).filter((c) => c.status === "pending"), done = (list || []).filter((c) => c.status !== "pending");
-  const lim = quota ? quota.limit : null, used = quota ? quota.used : 0;
-  const row = (c) => /* @__PURE__ */ React.createElement("li", { key: c.consult_id, "data-consult": c.member_name, className: c.status !== "pending" ? "used" : "" }, /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, c.member_name), " ", /* @__PURE__ */ React.createElement("span", { className: "small" }, c.sigungu ? c.sido + " " + c.sigungu : c.sido + " \uC804\uCCB4")), /* @__PURE__ */ React.createElement("span", { className: "small muted nw" }, mdText(dayOf(new Date(c.created_at)))), (c.services || []).length > 0 && /* @__PURE__ */ React.createElement("p", { className: "small" }, moreText(c.services.map((s) => SVC[s]).filter(Boolean))), c.memo && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, c.memo), c.status === "pending" ? /* @__PURE__ */ React.createElement("div", { className: "row wrap" }, /* @__PURE__ */ React.createElement("button", { className: "btn small", disabled: busy, "data-act": "accept", onClick: () => decide(c, true) }, "\uC0C1\uB2F4 \uC2DC\uC791"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", disabled: busy, "data-act": "decline", onClick: () => decide(c, false) }, "\uAC70\uC808")) : c.status === "accepted" ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => c.room_id ? setChat(c.room_id) : decide(c, true) }, "\uCC44\uD305 \uC5F4\uAE30") : /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uAC70\uC808\uD568"));
-  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "inbox" }, !tp.listed && /* @__PURE__ */ React.createElement(Card, { title: "\uAC15\uC0AC \uCC3E\uAE30\uC5D0 \uC544\uC9C1 \uC548 \uBCF4\uC5EC\uC694" }, /* @__PURE__ */ React.createElement("p", { className: "small" }, '\uAC15\uC0AC \uD0ED\uC758 \uB0B4 \uD504\uB85C\uD544\uC5D0\uC11C \uD65C\uB3D9 \uC9C0\uC5ED\xB7\uC804\uBB38 \uC11C\uBE44\uC2A4\uB97C \uB123\uACE0 "\uAC15\uC0AC \uCC3E\uAE30\uC5D0 \uB0B4 \uD504\uB85C\uD544 \uBCF4\uC774\uAE30"\uB97C \uCF1C\uBA74 \uD68C\uC6D0 \uAC80\uC0C9\uACFC \uC0C1\uB2F4 \uC694\uCCAD\uC11C\uB97C \uBC1B\uC744 \uC218 \uC788\uC5B4\uC694.')), /* @__PURE__ */ React.createElement("div", { className: "pcols" }, /* @__PURE__ */ React.createElement("div", { className: "pcol" }, /* @__PURE__ */ React.createElement(Card, { title: "\uBC1B\uC740 \uC0C1\uB2F4 \uC694\uCCAD", right: quota && /* @__PURE__ */ React.createElement("span", { className: "small nw", id: "consult-quota" }, "\uC774\uBC88 \uC8FC ", /* @__PURE__ */ React.createElement("b", null, used), lim == null ? "\uAC74 (\uBB34\uC81C\uD55C)" : ` / ${lim}\uAC74`) }, lim != null && used >= lim && /* @__PURE__ */ React.createElement("p", { className: "small warn", id: "consult-full" }, "\uC774\uBC88 \uC8FC\uC5D0 \uBC1B\uC744 \uC218 \uC788\uB294 \uC0C1\uB2F4 \uC694\uCCAD\uC744 \uB2E4 \uBC1B\uC558\uC5B4\uC694. \uB2E4\uC74C \uC8FC \uC6D4\uC694\uC77C\uC5D0 \uB2E4\uC2DC \uBC1B\uC744 \uC218 \uC788\uC5B4\uC694.", STORE_APP ? "" : " \uB0B4 \uAD6C\uB3C5\uC5D0\uC11C \uB4F1\uAE09\uC744 \uC62C\uB9AC\uBA74 \uB354 \uBC1B\uC744 \uC218 \uC788\uC5B4\uC694."), !list ? /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uBD88\uB7EC\uC624\uB294 \uC911\u2026") : !list.length ? /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC544\uC9C1 \uBC1B\uC740 \uC0C1\uB2F4 \uC694\uCCAD\uC774 \uC5C6\uC5B4\uC694. \uD68C\uC6D0\uC774 \uB0B4 \uC9C0\uC5ED\xB7\uC11C\uBE44\uC2A4\uB85C \uC694\uCCAD\uC11C\uB97C \uBCF4\uB0B4\uBA74 \uC5EC\uAE30\uC5D0 \uC640\uC694.") : /* @__PURE__ */ React.createElement("ul", { className: "clist", id: "consult-list" }, pending.map(row), done.slice(0, 10).map(row)))), /* @__PURE__ */ React.createElement("div", { className: "pcol" }, /* @__PURE__ */ React.createElement(Card, { title: "\uCC44\uD305" }, /* @__PURE__ */ React.createElement(ChatList, { key: k, onOpen: setChat, empty: "\uC544\uC9C1 \uBB38\uC758 \uCC44\uD305\uC774 \uC5C6\uC5B4\uC694." })))));
+  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "pub-profile" }, /* @__PURE__ */ React.createElement("button", { className: "btn ghost small back", onClick: onBack }, "\u2039 \uAC80\uC0C9 \uACB0\uACFC"), /* @__PURE__ */ React.createElement(Card, { title: t.name, tone: "feature", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uAC15\uC0AC") }, /* @__PURE__ */ React.createElement("div", { className: "tp-sec", id: "pub-regions" }, /* @__PURE__ */ React.createElement("span", null, "\uD65C\uB3D9 \uC9C0\uC5ED"), /* @__PURE__ */ React.createElement("ul", { className: "vlist" }, (t.regions || []).map((r) => /* @__PURE__ */ React.createElement("li", { key: r }, regionLabel(r))))), (t.services || []).length > 0 && /* @__PURE__ */ React.createElement("div", { className: "tp-sec", id: "pub-svc" }, /* @__PURE__ */ React.createElement("span", null, "\uC804\uBB38 \uC11C\uBE44\uC2A4"), /* @__PURE__ */ React.createElement("ul", { className: "vlist" }, t.services.map((k) => SVC[k] && /* @__PURE__ */ React.createElement("li", { key: k }, SVC[k])))), sec("\uAC15\uC0AC\uB85C\uC11C \uCCA0\uD559", t.philosophy, "pub-philo"), sec("\uACBD\uB825", t.career, "pub-career"), sec("\uC790\uACA9", t.certs, "pub-certs")));
 }
 function TrainerProfileForm({ tid, locked, preview }) {
   const { srv } = useStore();
@@ -4927,9 +4694,9 @@ function TodayCard({ go }) {
   return /* @__PURE__ */ React.createElement(Card, { title: `\uC624\uB298 \uC77C\uC815 \xB7 ${todays.length}\uAC1C`, tone: "feature", right: /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => go("schedule") }, "\uC77C\uC815 \uBCF4\uAE30") }, todays.length ? /* @__PURE__ */ React.createElement("ul", { className: "clist", id: "today-list" }, todays.map((s) => /* @__PURE__ */ React.createElement("li", { key: s.id }, /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, hm(s.at)), " ", nm(s), " ", /* @__PURE__ */ React.createElement("span", { className: "small muted" }, SCH_KIND[s.kind], " \xB7 ", STATE_NAME[schState(s, now)]))))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, next ? `\uB2E4\uC74C \uC77C\uC815: ${mdText(dayOf(next.at))} ${wdOf(dayOf(next.at))} ${hm(next.at)} \xB7 ${nm(next)}` : "\uC7A1\uD78C \uC77C\uC815\uC774 \uC5C6\uC5B4\uC694."), (reqs > 0 || todo > 0) && /* @__PURE__ */ React.createElement("div", { className: "row wrap", style: { marginTop: 8 } }, reqs > 0 && /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: () => go("schedule") }, isMem ? `\uBCF4\uB0B8 \uC694\uCCAD ${reqs}\uAC74` : `\uD655\uC778\uD560 \uC694\uCCAD ${reqs}\uAC74`), todo > 0 && /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => go("assign") }, isMem ? `\uB0A8\uC740 \uACFC\uC81C ${todo}\uAC1C` : `\uCD5C\uADFC \uC81C\uCD9C\uD55C \uACFC\uC81C ${todo}\uAC1C`)));
 }
 const PLANS = [
-  { id: "basic", name: "\uBCA0\uC774\uC9C1", price: 9e3, limit: 15, consult: 5 },
-  { id: "standard", name: "\uC2A4\uD0E0\uB2E4\uB4DC", price: 15e3, limit: 30, consult: 10 },
-  { id: "pro", name: "\uD504\uB85C", price: 23800, limit: null, consult: null }
+  { id: "basic", name: "\uBCA0\uC774\uC9C1", price: 9e3, limit: 15 },
+  { id: "standard", name: "\uC2A4\uD0E0\uB2E4\uB4DC", price: 15e3, limit: 30 },
+  { id: "pro", name: "\uD504\uB85C", price: 23800, limit: null }
 ];
 const euro = (w) => {
   const c = w.charCodeAt(w.length - 1) - 44032;
@@ -4939,7 +4706,6 @@ const euro = (w) => {
 const planOf = (id) => PLANS.find((p) => p.id === id) || null;
 const won = (n) => n.toLocaleString("ko-KR") + "\uC6D0";
 const limitText = (p) => p.limit == null ? "\uD68C\uC6D0 \uBB34\uC81C\uD55C" : `\uD68C\uC6D0 ${p.limit}\uBA85`;
-const consultText = (p) => p.consult == null ? "\uC0C1\uB2F4 \uC694\uCCAD \uBB34\uC81C\uD55C" : `\uC0C1\uB2F4 \uC694\uCCAD \uC8FC ${p.consult}\uAC74`;
 function quotaOf(db, tid, planId, master) {
   const used = db.members.filter((m) => !m.mine && (m.trainerIds || []).includes(tid)).length;
   if (master) return { used, limit: null, plan: null, full: false };
@@ -4954,7 +4720,7 @@ function useMemberQuota() {
 }
 const QuotaText = ({ q }) => /* @__PURE__ */ React.createElement("span", { className: "nw" }, "\uD68C\uC6D0 ", /* @__PURE__ */ React.createElement("b", null, q.used), q.limit != null ? ` / ${q.limit}\uBA85` : "\uBA85 (\uBB34\uC81C\uD55C)");
 function PlanPicker({ value, onChange }) {
-  return /* @__PURE__ */ React.createElement("div", { className: "plans", id: "plan-pick", role: "radiogroup", "aria-label": "\uAC15\uC0AC \uAD6C\uB3C5 \uB4F1\uAE09" }, PLANS.map((p) => /* @__PURE__ */ React.createElement("button", { key: p.id, type: "button", role: "radio", "aria-checked": value === p.id, "data-plan": p.id, className: "plan" + (value === p.id ? " on" : "") + (p.id === "pro" ? " best" : ""), onClick: () => onChange(p.id) }, /* @__PURE__ */ React.createElement("span", { className: "pn" }, /* @__PURE__ */ React.createElement("b", null, p.name), /* @__PURE__ */ React.createElement("span", { className: "lm" }, limitText(p), " \uC5F0\uB3D9"), /* @__PURE__ */ React.createElement("span", { className: "lm" }, consultText(p))), /* @__PURE__ */ React.createElement("span", { className: "pr" }, "\uC6D4 ", won(p.price)))));
+  return /* @__PURE__ */ React.createElement("div", { className: "plans", id: "plan-pick", role: "radiogroup", "aria-label": "\uAC15\uC0AC \uAD6C\uB3C5 \uB4F1\uAE09" }, PLANS.map((p) => /* @__PURE__ */ React.createElement("button", { key: p.id, type: "button", role: "radio", "aria-checked": value === p.id, "data-plan": p.id, className: "plan" + (value === p.id ? " on" : "") + (p.id === "pro" ? " best" : ""), onClick: () => onChange(p.id) }, /* @__PURE__ */ React.createElement("span", { className: "pn" }, /* @__PURE__ */ React.createElement("b", null, p.name), /* @__PURE__ */ React.createElement("span", { className: "lm" }, limitText(p), " \uC5F0\uB3D9")), /* @__PURE__ */ React.createElement("span", { className: "pr" }, "\uC6D4 ", won(p.price)))));
 }
 const TOSS_CLIENT_KEY = "";
 const tossKey = () => typeof window !== "undefined" && window.CG_TOSS_CK || TOSS_CLIENT_KEY;
@@ -5175,8 +4941,8 @@ const TABS_TRAINER = [["home", "\uD648"], ["schedule", "\uC77C\uC815"], ["member
 const TABS_MEMBER = [["home", "\uD648"], ["schedule", "\uC77C\uC815"], ["trainers", "\uAC15\uC0AC"], ["workout", "\uC6B4\uB3D9"], ["nutrition", "\uC601\uC591"], ["stats", "\uBD84\uC11D"], ["member", "\uB0B4 \uC815\uBCF4"]];
 const TABS_ADMIN = [...TABS_TRAINER, ["admin", "\uAD00\uB9AC"]];
 const RECORD_TABS = [["workout", "\uC6B4\uB3D9"], ["nutrition", "\uC601\uC591"], ["stats", "\uBD84\uC11D"]];
-const SUBTABS = { schedule: [["schedule", "\uCE98\uB9B0\uB354"], ["assign", "\uACFC\uC81C"]], memberT: [["member", "\uD68C\uC6D0"], ...RECORD_TABS, ["usage", "\uC18C\uC9C4\uB960"], ["inbox", "\uBB38\uC758"]], memberL: [["member", "\uD68C\uC6D0"], ...RECORD_TABS] };
-const PARENT = { assign: "schedule", workout: "member", nutrition: "member", stats: "member", usage: "member", inbox: "member" };
+const SUBTABS = { schedule: [["schedule", "\uCE98\uB9B0\uB354"], ["assign", "\uACFC\uC81C"]], memberT: [["member", "\uD68C\uC6D0"], ...RECORD_TABS, ["usage", "\uC18C\uC9C4\uB960"]], memberL: [["member", "\uD68C\uC6D0"], ...RECORD_TABS] };
+const PARENT = { assign: "schedule", workout: "member", nutrition: "member", stats: "member", usage: "member" };
 const ANA = [["heart", "\uC2EC\uBC15"], ["recovery", "\uD68C\uBCF5"]];
 const TOUR_KEY = KEY + ".tour";
 const tourDone = (id) => {
@@ -5191,7 +4957,7 @@ const TOUR_STEPS = {
   member: [
     ["home", "\uD648", "\uC624\uB298 \uC218\uC5C5\xB7\uACFC\uC81C\uC640 \uBD80\uC704\uBCC4 \uD68C\uBCF5 \uC0C1\uD0DC, \uCD5C\uADFC \uC778\uBC14\uB514\uB97C \uD55C\uB208\uC5D0 \uBD10\uC694."],
     ["schedule", "\uC77C\uC815", "\uAC15\uC0AC\uAC00 \uC7A1\uC740 \uC218\uC5C5\uC744 \uCE98\uB9B0\uB354\uB85C \uBCF4\uACE0, \uBE48 \uC2DC\uAC04\uC5D0 \uC218\uC5C5\uC744 \uC694\uCCAD\uD558\uAC70\uB098 \uCDE8\uC18C\uB97C \uC694\uCCAD\uD574\uC694. \u2018\uACFC\uC81C\u2019\uC5D0\uC11C\uB294 \uAC15\uC0AC\uAC00 \uC900 \uC6B4\uB3D9\uC744 \uD558\uACE0 \uB3C4\uC7A5\uC744 \uBC1B\uC544\uC694."],
-    ["trainers", "\uAC15\uC0AC", "\uB2F4\uB2F9 \uAC15\uC0AC\uC758 \uD504\uB85C\uD544\uACFC \uB0A8\uC740 \uC138\uC158\uC744 \uBD10\uC694. \uCD08\uB300 \uCF54\uB4DC \uC5F0\uACB0, \uCC44\uD305, \uAC15\uC0AC \uCC3E\uAE30\uB3C4 \uC5EC\uAE30 \uC788\uC5B4\uC694."],
+    ["trainers", "\uAC15\uC0AC", "\uB2F4\uB2F9 \uAC15\uC0AC\uC758 \uD504\uB85C\uD544\uACFC \uB0A8\uC740 \uC138\uC158\uC744 \uBD10\uC694. \uCD08\uB300 \uCF54\uB4DC \uC5F0\uACB0\uACFC \uAC15\uC0AC \uCC3E\uAE30\uB3C4 \uC5EC\uAE30 \uC788\uC5B4\uC694."],
     ["workout", "\uC6B4\uB3D9", "\u2018\uAE30\uB85D\uD558\uAE30\u2019\uC5D0\uC11C \uD5EC\uC2A4\xB7\uD544\uB77C\uD14C\uC2A4\xB7\uC720\uC0B0\uC18C\uB97C \uC801\uC5B4\uC694. \uC138\uD2B8\uB9C8\uB2E4 \uBB34\uAC8C\xB7\uD69F\uC218\uC640 RIR(\uBA87 \uBC88 \uB354 \uD560 \uC218 \uC788\uC5C8\uB294\uC9C0)\uC744 \uC801\uC73C\uBA74 1RM\uACFC \uD68C\uBCF5\uC774 \uC790\uB3D9\uC73C\uB85C \uACC4\uC0B0\uB3FC\uC694."],
     ["nutrition", "\uC601\uC591", "\uBAA9\uD45C(\uB2E4\uC774\uC5B4\uD2B8\xB7\uB9B0\uB9E4\uC2A4\uC5C5 \uB4F1)\uC5D0 \uB9DE\uB294 \uD558\uB8E8 \uC5F4\uB7C9\uACFC \uD0C4\uC218\uD654\uBB3C\xB7\uB2E8\uBC31\uC9C8\xB7\uC9C0\uBC29 \uC591\uC744 \uC54C\uB824 \uC918\uC694."],
     ["stats", "\uBD84\uC11D", "\uC2EC\uBC15 \uC874\uACFC \uBD80\uC704\uBCC4 \uD68C\uBCF5\uC744 \uBD10\uC694. \uD68C\uBCF5\uC740 \uC2E0\uCCB4 \uADF8\uB9BC\uC5D0 \uC0C9\uC73C\uB85C \uD45C\uC2DC\uB418\uACE0, \uBD80\uC704\uB97C \uB204\uB974\uBA74 \uC5B4\uB514 \uADFC\uC721\uC778\uC9C0 \uC54C\uB824 \uC918\uC694."],
@@ -5200,7 +4966,7 @@ const TOUR_STEPS = {
   trainer: [
     ["home", "\uD648", "\uC624\uB298 \uC218\uC5C5, \uC7AC\uB4F1\uB85D\uC774 \uB2E4\uAC00\uC628 \uD68C\uC6D0, \uD68C\uC6D0 \uAE30\uB85D \uC694\uC57D\uC744 \uD55C\uB208\uC5D0 \uBD10\uC694."],
     ["schedule", "\uC77C\uC815", "\uC218\uC5C5\xB7\uBCF4\uAC15\uC744 \uC7A1\uACE0(\uBE48 \uCE78 \uB204\uB974\uAE30, \uD55C \uB2EC \uC77C\uAD04 \uC7A1\uAE30), \uD68C\uC6D0 \uC694\uCCAD\uC744 \uCC98\uB9AC\uD574\uC694. \u2018\uACFC\uC81C\u2019\uC5D0\uC11C \uD68C\uC6D0\uC5D0\uAC8C \uC6B4\uB3D9 \uACFC\uC81C\uB97C \uC918\uC694."],
-    ["member", "\uD68C\uC6D0 \uAD00\uB9AC", "\uD68C\uC6D0\uC744 \uCD94\uAC00\uD558\uBA74 \uCD08\uB300 \uCF54\uB4DC\uAC00 \uC0DD\uACA8\uC694. \uC5EC\uAE30\uC11C \uD68C\uC6D0\uC744 \uACE0\uB974\uBA74 \uC704\uCABD \uC6B4\uB3D9\xB7\uC601\uC591\xB7\uBD84\uC11D\uC774 \uADF8 \uD68C\uC6D0 \uAE30\uB85D\uC73C\uB85C \uBC14\uB00C\uC5B4\uC694. \uC218\uC5C5 \uAC1C\uC124, \uC18C\uC9C4\uB960\xB7\uC7AC\uB4F1\uB85D \uC608\uC815, \uBB38\uC758\xB7\uCC44\uD305\uB3C4 \uC5EC\uAE30 \uC788\uC5B4\uC694."],
+    ["member", "\uD68C\uC6D0 \uAD00\uB9AC", "\uD68C\uC6D0\uC744 \uCD94\uAC00\uD558\uBA74 \uCD08\uB300 \uCF54\uB4DC\uAC00 \uC0DD\uACA8\uC694. \uC5EC\uAE30\uC11C \uD68C\uC6D0\uC744 \uACE0\uB974\uBA74 \uC704\uCABD \uC6B4\uB3D9\xB7\uC601\uC591\xB7\uBD84\uC11D\uC774 \uADF8 \uD68C\uC6D0 \uAE30\uB85D\uC73C\uB85C \uBC14\uB00C\uC5B4\uC694. \uC218\uC5C5 \uAC1C\uC124, \uC18C\uC9C4\uB960\xB7\uC7AC\uB4F1\uB85D \uC608\uC815\uB3C4 \uC5EC\uAE30 \uC788\uC5B4\uC694."],
     ["workout", "\uD68C\uC6D0 \uAD00\uB9AC \u203A \uC6B4\uB3D9", "\uACE0\uB978 \uD68C\uC6D0\uC758 \uC6B4\uB3D9\uC744 \uAE30\uB85D\uD574\uC694. \uC138\uD2B8\uB9C8\uB2E4 \uBB34\uAC8C\xB7\uD69F\uC218\xB7RIR\uC744 \uC801\uC73C\uBA74 1RM\uACFC \uD68C\uBCF5\uC774 \uC790\uB3D9\uC73C\uB85C \uACC4\uC0B0\uB3FC\uC694."],
     ["nutrition", "\uD68C\uC6D0 \uAD00\uB9AC \u203A \uC601\uC591", "\uD68C\uC6D0 \uBAA9\uD45C\uC5D0 \uB9DE\uB294 \uD558\uB8E8 \uC5F4\uB7C9\uACFC \uD0C4\uB2E8\uC9C0\uB97C \uACC4\uC0B0\uD574\uC694."],
     ["stats", "\uD68C\uC6D0 \uAD00\uB9AC \u203A \uBD84\uC11D", "\uD68C\uC6D0\uC758 \uC2EC\uBC15 \uC874\uACFC \uBD80\uC704\uBCC4 \uD68C\uBCF5(\uC2E0\uCCB4 \uADF8\uB9BC)\uC744 \uBD10\uC694."],
@@ -5697,12 +5463,13 @@ function App() {
   }, openAdd: () => setAdding(true), staff: srv ? staff : [], openRefs: (ids) => setRefs({ ids }) };
   const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : srv.admin ? TABS_ADMIN : TABS_TRAINER;
   const onNav = (k) => tabs.some(([t]) => t === k);
-  const subOk = (k) => PARENT[k] && !onNav(k) && onNav(PARENT[k]) && (k !== "usage" && k !== "inbox" || mode === "server" && role === "trainer");
+  const subOk = (k) => PARENT[k] && !onNav(k) && onNav(PARENT[k]) && (k !== "usage" || mode === "server" && role === "trainer");
   const cur = onNav(tab) || subOk(tab) ? tab : "home";
   const navOn = subOk(cur) ? PARENT[cur] : cur;
   navNow.current = { tab: cur, mview, ana };
   const subSeg = (parent) => parent === "member" && role === "member" ? null : /* @__PURE__ */ React.createElement(Seg, { value: cur, options: SUBTABS[parent !== "member" ? parent : srv ? "memberT" : "memberL"], onChange: (k) => go(k, "list") });
-  const unread = notes.filter((n) => !n.read).length;
+  const bellNotes = notes.filter((n) => n.kind !== "chat" && n.kind !== "consult");
+  const unread = bellNotes.filter((n) => !n.read).length;
   useBillingReturn(srv, alertMsg);
   const locked = !!srv && role === "trainer" && !srv.covered && !subState(profile.sub_until).on;
   const tourOn = !locked && !(srv && srv.wantAdmin) && (tour || !!srv && !tourDone(userId));
@@ -5719,17 +5486,6 @@ function App() {
     } else if (n.kind === "subreq") {
       tabCmd("tempt-admin", { view: "accounts" });
       go("admin");
-    } else if (n.kind === "chat") {
-      if (role === "member") {
-        tabCmd("tempt-trainers", { chat: n.ref });
-        go("trainers");
-      } else {
-        tabCmd("tempt-inbox", { chat: n.ref });
-        go("inbox");
-      }
-    } else if (n.kind === "consult") {
-      tabCmd("tempt-inbox", {});
-      go("inbox");
     } else if (n.kind === "billing") setAcct(true);
     else if (n.kind === "link") {
       if (role === "member") go("trainers");
@@ -5753,7 +5509,6 @@ function App() {
       if (cur === "schedule" || cur === "assign") return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "sub-schedule" }, subSeg("schedule"), cur === "assign" ? /* @__PURE__ */ React.createElement(AssignTab, null) : /* @__PURE__ */ React.createElement(ScheduleTab, null));
       if (cur === "trainers") return /* @__PURE__ */ React.createElement(TrainersTab, null);
       if (cur === "usage") return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "sub-member" }, subSeg("member"), /* @__PURE__ */ React.createElement(UsageTab, null));
-      if (cur === "inbox") return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "sub-member" }, subSeg("member"), /* @__PURE__ */ React.createElement(InboxTab, null));
       if (cur === "staff") return srv.admin ? /* @__PURE__ */ React.createElement(StaffTab, null) : /* @__PURE__ */ React.createElement(TrainerProfileForm, { tid: srv.user.id, preview: true });
       if (cur === "admin") return /* @__PURE__ */ React.createElement(AdminTab, null);
       if (srv.wantAdmin) return /* @__PURE__ */ React.createElement(AdminActivate, null);
@@ -5807,7 +5562,7 @@ function App() {
   } }, "\uC0D8\uD50C \uB370\uC774\uD130 \uB2E4\uC2DC \uBD88\uB7EC\uC624\uAE30"))), /* @__PURE__ */ React.createElement("p", { className: "foot", id: "foot-legal" }, /* @__PURE__ */ React.createElement(LegalLinks, { keys: STORE_APP ? ["terms", "privacy"] : null })), /* @__PURE__ */ React.createElement(BizInfo, null)), hasNav && /* @__PURE__ */ React.createElement("nav", { className: "nav n" + tabs.length, style: { gridTemplateColumns: `repeat(${tabs.length},1fr)` } }, tabs.map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, "data-tab": k, className: navOn === k ? "on" : "", onClick: () => go(k, "list"), "aria-current": navOn === k ? "page" : void 0 }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: ICONS[k] })), /* @__PURE__ */ React.createElement("span", null, l)))), refs && /* @__PURE__ */ React.createElement(Sheet, { ids: refs.ids, onClose: () => setRefs(null) }), tourOn && /* @__PURE__ */ React.createElement(Tour, { role, go, onDone: () => {
     if (userId) tourMark(userId);
     setTour(false);
-  } }), doc && /* @__PURE__ */ React.createElement(DocViewer, { path: doc, onClose: () => setDoc(null) }), bell && srv && /* @__PURE__ */ React.createElement(NotifySheet, { notes, onClose: () => setBell(false), onGo: openNote }), acct && /* @__PURE__ */ React.createElement(AccountSheet, { onClose: () => {
+  } }), doc && /* @__PURE__ */ React.createElement(DocViewer, { path: doc, onClose: () => setDoc(null) }), bell && srv && /* @__PURE__ */ React.createElement(NotifySheet, { notes: bellNotes, onClose: () => setBell(false), onGo: openNote }), acct && /* @__PURE__ */ React.createElement(AccountSheet, { onClose: () => {
     setAcct(false);
     setLoginNote(null);
   }, loginNote, cfg, saveCfg, srv, sync, flush, local: mode === "local", goLogin, logout, deleted, localData, importLocal })));

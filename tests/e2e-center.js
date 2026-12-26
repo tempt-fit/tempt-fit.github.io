@@ -59,7 +59,7 @@ async function refresh(p) {
   await p.click('button[aria-label="계정과 저장 상태"]');
   await p.click("text=서버에서 새로고침"); await wait(700); await p.click(".sheet >> text=닫기"); await wait(300);
 }
-const SUB = { assign: ["schedule", "과제"], usage: ["member", "소진률"], inbox: ["member", "문의"], workout: ["member", "운동"], nutrition: ["member", "영양"], stats: ["member", "분석"] };
+const SUB = { assign: ["schedule", "과제"], usage: ["member", "소진률"], workout: ["member", "운동"], nutrition: ["member", "영양"], stats: ["member", "분석"] };
 const tab = async (p, k) => {
   if (SUB[k] && !(await p.$(`nav [data-tab=${k}]`))) { // 회원은 운동·영양·분석이 메뉴에 따로 있음
     await p.click(`nav [data-tab=${SUB[k][0]}]`); await wait(250); await p.click(`#sub-${SUB[k][0]} > .seg button:has-text("${SUB[k][1]}")`); }
@@ -204,7 +204,7 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const DK = await login(browser, "adminA"); await DK.setViewportSize({ width: 1440, height: 900 }); await wait(200);
   const box = (sel) => DK.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
   const nb = await box("nav.nav"), mb = await box("main.main"); ok(nb.x === 0 && nb.h > nb.w && mb.x >= nb.w - 1 && mb.w > 1100, "데스크탑: 메뉴는 왼쪽, 본문은 나머지 폭 전부 " + JSON.stringify([nb, mb]));
-  for (const [w, h] of [[1024, 768], [1440, 900]]) { await DK.setViewportSize({ width: w, height: h }); for (const k of ["home", "schedule", "assign", "member", "usage", "inbox", "workout", "nutrition", "stats", "staff", "admin"]) { await tab(DK, k); await overflowCheck(DK, `${w}px ${k}`); if (["member", "workout", "nutrition", "stats"].includes(k)) await shot(DK, `desktop-${k}-${w}`); if (k === "staff") { await DK.waitForSelector("#st-save"); await shot(DK, "desktop-staff-" + w); } } }
+  for (const [w, h] of [[1024, 768], [1440, 900]]) { await DK.setViewportSize({ width: w, height: h }); for (const k of ["home", "schedule", "assign", "member", "usage", "workout", "nutrition", "stats", "staff", "admin"]) { await tab(DK, k); await overflowCheck(DK, `${w}px ${k}`); if (["member", "workout", "nutrition", "stats"].includes(k)) await shot(DK, `desktop-${k}-${w}`); if (k === "staff") { await DK.waitForSelector("#st-save"); await shot(DK, "desktop-staff-" + w); } } }
   await tab(DK, "member"); const other = await DK.$eval(".mlrow:not(.on)", (e) => e.dataset.member); await DK.click(`.mlrow[data-member="${other}"] .minfo`); await wait(200);
   ok(await DK.inputValue("#m-name") === other && (await box(".mdlist")).x < (await box("#m-name")).x, "데스크탑: 목록에서 고르면 옆에 그 회원 정보");
   await DK.click('#sub-member > .seg >> text=운동'); await wait(200); ok(await names(DK) === "A2담당,배정없음,혼자,회원" && !!(await DK.$('.mdbody .seg >> text=기록하기')) && (await navOn(DK)) === "member", "데스크탑: 운동을 열어도 왼쪽에 회원 목록");
