@@ -230,6 +230,7 @@ input[type=date]::-webkit-date-and-time-value,input[type=time]::-webkit-date-and
 .btn.logout{margin-top:12px;background:transparent;color:var(--gold-hi);border:1px solid var(--gold-lo);box-shadow:none}
 .st-cls .sline .date{white-space:nowrap;min-width:auto;font-size:13px}
 .staffedit .field{margin-top:12px}
+fieldset.plain{border:0;margin:0;padding:0;min-width:0}
 .calc-opts .field em{display:block;margin-top:6px}
 .exhead{display:flex;align-items:center;gap:4px}
 .exhead .mrow{flex:1;min-width:0}
@@ -4632,23 +4633,9 @@ function CenterCard({ m }) {
   };
   return /* @__PURE__ */ React.createElement(Card, { title: "\uB0B4 \uC13C\uD130", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, cs.length, "\uACF3") }, cs.length ? /* @__PURE__ */ React.createElement("ul", { className: "clist", id: "my-centers" }, cs.map((c) => /* @__PURE__ */ React.createElement("li", { key: c, "data-center": srv.centerNames[c] || "\uC13C\uD130" }, /* @__PURE__ */ React.createElement("b", null, srv.centerNames[c] || "\uC13C\uD130"), ask !== c ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(c) }, "\uC5F0\uACB0 \uD574\uC81C") : /* @__PURE__ */ React.createElement("span", { className: "row nowrap" }, /* @__PURE__ */ React.createElement("button", { className: "btn danger small", disabled: busy, onClick: () => run("leave_center", { mid: m.id, c }) }, "\uD574\uC81C"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(null) }, "\uCDE8\uC18C")), ask === c && /* @__PURE__ */ React.createElement("p", { className: "small warn" }, "\uD574\uC81C\uD558\uBA74 \uC774 \uC13C\uD130 \uAD00\uB9AC\uC790\xB7\uAC15\uC0AC\uB294 \uB0B4 \uAE30\uB85D\uC744 \uBCFC \uC218 \uC5C6\uACE0 \uC55E\uC73C\uB85C\uC758 \uC218\uC5C5 \uC77C\uC815\uC774 \uC9C0\uC6CC\uC838\uC694. \uC9C0\uAE08\uAE4C\uC9C0\uC758 \uAE30\uB85D\uC740 \uB098\uC5D0\uAC8C \uB0A8\uC544\uC694.")))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC544\uC9C1 \uC5F0\uACB0\uB41C \uC13C\uD130\uAC00 \uC5C6\uC5B4\uC694. \uD63C\uC790 \uAE30\uB85D \uC911\uC774\uC5D0\uC694."), err && /* @__PURE__ */ React.createElement("p", { className: "small errtxt" }, err), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uB2E4\uB978 \uC13C\uD130\xB7\uAC15\uC0AC\uC5D0\uAC8C \uBCF4\uC774\uAE30 \uC2EB\uC740 \uAE30\uB85D\uC740 \uC6B4\uB3D9 \uCE98\uB9B0\uB354\uC640 \uCE21\uC815 \uC774\uB825\uC5D0\uC11C \u2018\uACF5\uAC1C\u2019\uB97C \uB20C\uB7EC \uBE44\uACF5\uAC1C\uB85C \uBC14\uAFB8\uC138\uC694."));
 }
-function AdminTab() {
-  const { srv, db, openAdd } = useStore();
-  const [view, setView] = useState(srv.act === NO_CENTER ? "accounts" : "staff");
-  useTabCmd("tempt-admin", (x) => {
-    if (x.view) setView(x.view);
-  });
-  const [codes, setCodes] = useState(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [q, setQ] = useState("");
-  const adminIds = srv.myCenters.filter((c) => c.role === "admin").map((c) => c.id);
-  const trainers = srv.centerStaff, center = srv.act !== NO_CENTER;
-  useEffect(() => {
-    setCodes(null);
-    if (!center) return;
-    srv.sb.rpc("my_center_codes").then(({ data, error }) => {
-      if (error) setErr(errMsg(error));
-      else setCodes((data || []).find((c) => c.id === srv.act) || null);
-    });
-  }, [srv.act]);
+function useAdminCalls() {
+  const { srv } = useStore();
+  const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const call = async (fn, args) => {
     setBusy(true);
     setErr("");
@@ -4673,6 +4660,30 @@ function AdminTab() {
     if (fail) setErr(`${fail}\uBA85\uC740 \uBC30\uC815\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.`);
     return mids.length - fail;
   };
+  return { call, assignMany, busy, err, setErr };
+}
+const openStaff = (id) => {
+  tabCmd("tempt-staff", { open: id });
+  window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "staff" } }));
+};
+function AdminTab() {
+  const { srv, db, openAdd } = useStore();
+  const [view, setView] = useState(srv.act === NO_CENTER ? "accounts" : "assign");
+  useTabCmd("tempt-admin", (x) => {
+    if (x.view) setView(x.view);
+  });
+  const { call, assignMany, busy, err, setErr } = useAdminCalls();
+  const [codes, setCodes] = useState(null), [q, setQ] = useState("");
+  const adminIds = srv.myCenters.filter((c) => c.role === "admin").map((c) => c.id);
+  const trainers = srv.centerStaff, center = srv.act !== NO_CENTER;
+  useEffect(() => {
+    setCodes(null);
+    if (!center) return;
+    srv.sb.rpc("my_center_codes").then(({ data, error }) => {
+      if (error) setErr(errMsg(error));
+      else setCodes((data || []).find((c) => c.id === srv.act) || null);
+    });
+  }, [srv.act]);
   const accounts = srv.master && (view === "centers" || view === "accounts");
   const [bulkT, setBulkT] = useState("");
   const centerTrainers = trainers.filter((t) => t.role === "trainer");
@@ -4683,15 +4694,15 @@ function AdminTab() {
   const centerMembers = db.members.filter((m) => (m.centers || []).some((c) => adminIds.includes(c)));
   const list = sortMembers(centerMembers.filter((m) => matchMember(m, q)));
   return /* @__PURE__ */ React.createElement("div", { className: "stack" }, srv.master && /* @__PURE__ */ React.createElement("div", { id: "adm-top" }, /* @__PURE__ */ React.createElement(Seg, { value: accounts ? view : "center", options: [["center", "\uC13C\uD130 \uAD00\uB9AC"], ["centers", "\uBAA8\uB4E0 \uC13C\uD130"], ["accounts", "\uACC4\uC815\xB7\uAD6C\uB3C5"]], onChange: (v) => {
-    setView(v === "center" ? "staff" : v);
+    setView(v === "center" ? "assign" : v);
     setErr("");
-  } })), view === "centers" && srv.master && /* @__PURE__ */ React.createElement(MasterAdmins, null), view === "accounts" && srv.master && /* @__PURE__ */ React.createElement(MasterTab, null), !accounts && !center && /* @__PURE__ */ React.createElement(Card, { title: "\uC13C\uD130\uB97C \uACE8\uB77C \uC8FC\uC138\uC694" }, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC624\uB978\uCABD \uC704 \u2018\uC13C\uD130 \uC5C6\uC74C\u2019\uC744 \uB20C\uB7EC \uAD00\uB9AC\uD560 \uC13C\uD130\uB97C \uACE0\uB974\uC138\uC694. \uC13C\uD130 \uC5C6\uB294 \uD68C\uC6D0\uC740 \uD68C\uC6D0 \uD0ED\uC5D0, \uAC1C\uC778 \uAC15\uC0AC\uB294 \uACC4\uC815\xB7\uAD6C\uB3C5\uC5D0 \uC788\uC5B4\uC694.")), !accounts && center && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "adm-center" }, "\uC13C\uD130: ", /* @__PURE__ */ React.createElement("b", null, srv.centerNames[srv.act])), /* @__PURE__ */ React.createElement("div", { id: "adm-view" }, /* @__PURE__ */ React.createElement(Seg, { value: view, options: [["staff", "\uAC15\uC0AC \uAD00\uB9AC"], ["assign", "\uD68C\uC6D0 \uBC30\uC815"], ["codes", "\uAC00\uC785 \uCF54\uB4DC"]], onChange: (v) => {
+  } })), view === "centers" && srv.master && /* @__PURE__ */ React.createElement(MasterAdmins, null), view === "accounts" && srv.master && /* @__PURE__ */ React.createElement(MasterTab, null), !accounts && !center && /* @__PURE__ */ React.createElement(Card, { title: "\uC13C\uD130\uB97C \uACE8\uB77C \uC8FC\uC138\uC694" }, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC624\uB978\uCABD \uC704 \u2018\uC13C\uD130 \uC5C6\uC74C\u2019\uC744 \uB20C\uB7EC \uAD00\uB9AC\uD560 \uC13C\uD130\uB97C \uACE0\uB974\uC138\uC694. \uC13C\uD130 \uC5C6\uB294 \uD68C\uC6D0\uC740 \uD68C\uC6D0 \uD0ED\uC5D0, \uAC1C\uC778 \uAC15\uC0AC\uB294 \uACC4\uC815\xB7\uAD6C\uB3C5\uC5D0 \uC788\uC5B4\uC694.")), !accounts && center && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "adm-center" }, "\uC13C\uD130: ", /* @__PURE__ */ React.createElement("b", null, srv.centerNames[srv.act])), /* @__PURE__ */ React.createElement("div", { id: "adm-view" }, /* @__PURE__ */ React.createElement(Seg, { value: view, options: [["assign", "\uD68C\uC6D0 \uBC30\uC815"], ["codes", "\uAC00\uC785 \uCF54\uB4DC"]], onChange: (v) => {
     setView(v);
     setErr("");
-  } })), view === "staff" && /* @__PURE__ */ React.createElement(StaffAdmin, { trainers, call, assignMany, busy }), view === "codes" && /* @__PURE__ */ React.createElement(Card, { title: "\uAC00\uC785 \uCF54\uB4DC", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uAC15\uC0AC \uAC00\uC785\uC5D0 \uD544\uC694") }, codes ? /* @__PURE__ */ React.createElement("div", { className: "codes" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uAC15\uC0AC \uAC00\uC785 \uCF54\uB4DC"), /* @__PURE__ */ React.createElement("b", { id: "trainer-code" }, codes.trainer_code), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", disabled: busy, onClick: () => regen("trainer") }, "\uC0C8\uB85C \uBC1C\uAE09"))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uBD88\uB7EC\uC624\uB294 \uC911\u2026"), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC0C8 \uAC15\uC0AC\uC5D0\uAC8C \uAC15\uC0AC \uCF54\uB4DC\uB97C \uC54C\uB824 \uC8FC\uBA74 \uAC00\uC785\uD560 \uB54C \u2018\uAC15\uC0AC\u2019\uB97C \uACE0\uB974\uACE0 \uC774 \uCF54\uB4DC\uB97C \uB123\uC5B4 \uC774 \uC13C\uD130\uC5D0 \uB4E4\uC5B4\uC635\uB2C8\uB2E4. \uC774\uBBF8 \uAC00\uC785\uD55C \uAC1C\uC778 \uAC15\uC0AC\uB294 \uC0AC\uB78C \uC544\uC774\uCF58 \u203A \uC13C\uD130\uC5D0 \uB4E4\uC5B4\uAC00\uAE30\uC5D0\uC11C \uB123\uC73C\uBA74 \uB3FC\uC694. \uD68C\uC6D0\uC740 \uCF54\uB4DC \uC5C6\uC774 \uAC00\uC785\uD558\uACE0, \uD68C\uC6D0 \uD654\uBA74\uC758 \uCD08\uB300 \uCF54\uB4DC\uB85C \uC13C\uD130\uC5D0 \uC5F0\uACB0\uD574\uC694. \uC0C8\uB85C \uBC1C\uAE09\uD558\uBA74 \uC608\uC804 \uCF54\uB4DC\uB294 \uB354 \uC774\uC0C1 \uC4F8 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4(\uC774\uBBF8 \uAC00\uC785\uD55C \uACC4\uC815\uC740 \uADF8\uB300\uB85C). \uAD00\uB9AC\uC790 \uACC4\uC815\uC740 \uB9C8\uC2A4\uD130\uB9CC \uB9CC\uB4E4 \uC218 \uC788\uC5B4\uC694.")), view === "assign" && /* @__PURE__ */ React.createElement(Card, { title: "\uD68C\uC6D0 \uBC30\uC815", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, centerMembers.length, "\uBA85") }, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uD55C \uD68C\uC6D0\uC5D0 \uAC15\uC0AC\uB97C \uC5EC\uB7EC \uBA85 \uBC30\uC815\uD560 \uC218 \uC788\uACE0, \uAC19\uC774 \uBC30\uC815\uB41C \uAC15\uC0AC\uB07C\uB9AC \uADF8 \uD68C\uC6D0\uC758 \uAE30\uB85D\uC744 \uD568\uAED8 \uBCF4\uACE0 \uC501\uB2C8\uB2E4. \uAC15\uC0AC \uCABD\uC5D0\uC11C \uBCF4\uB824\uBA74 \uAC15\uC0AC \uAD00\uB9AC\uC5D0\uC11C \uAC15\uC0AC\uB97C \uB204\uB974\uC138\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn small", "aria-label": "\uD68C\uC6D0 \uCD94\uAC00", onClick: openAdd }, "+ \uD68C\uC6D0 \uCD94\uAC00"), /* @__PURE__ */ React.createElement("div", { className: "bulk", id: "bulk" }, /* @__PURE__ */ React.createElement("b", { className: "small" }, "\uC5EC\uB7EC \uBA85 \uD55C \uBC88\uC5D0 \uBC30\uC815"), centerTrainers.length ? /* @__PURE__ */ React.createElement("div", { className: "chips", id: "bulk-t" }, sortMembers(centerTrainers).map((t) => /* @__PURE__ */ React.createElement("button", { key: t.id, type: "button", "data-t": t.name, className: "chip tog" + (bulkT === t.id ? " on" : ""), "aria-pressed": bulkT === t.id, onClick: () => setBulkT(bulkT === t.id ? "" : t.id) }, t.name))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC774 \uC13C\uD130\uC5D0 \uB4F1\uB85D\uB41C \uAC15\uC0AC\uAC00 \uC5C6\uC5B4\uC694. \uAC00\uC785 \uCF54\uB4DC \uD654\uBA74\uC758 \uAC15\uC0AC \uCF54\uB4DC\uB85C \uAC15\uC0AC\uAC00 \uAC00\uC785\uD558\uBA74 \uC5EC\uAE30\uC5D0 \uB098\uC640\uC694."), bulkT && /* @__PURE__ */ React.createElement(PickMembers, { key: bulkT, members: centerMembers.filter((m) => !(m.trainerIds || []).includes(bulkT)), who: staffNames(trainers, [bulkT]), busy, onAssign: (ids) => assignMany(bulkT, ids) })), centerMembers.length > 6 && /* @__PURE__ */ React.createElement("input", { className: "search", placeholder: "\uD68C\uC6D0 \uC774\uB984 \uAC80\uC0C9", value: q, onChange: (e) => setQ(e.target.value) }), list.map((m) => {
+  } })), view === "codes" && /* @__PURE__ */ React.createElement(Card, { title: "\uAC00\uC785 \uCF54\uB4DC", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uAC15\uC0AC \uAC00\uC785\uC5D0 \uD544\uC694") }, codes ? /* @__PURE__ */ React.createElement("div", { className: "codes" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uAC15\uC0AC \uAC00\uC785 \uCF54\uB4DC"), /* @__PURE__ */ React.createElement("b", { id: "trainer-code" }, codes.trainer_code), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", disabled: busy, onClick: () => regen("trainer") }, "\uC0C8\uB85C \uBC1C\uAE09"))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uBD88\uB7EC\uC624\uB294 \uC911\u2026"), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC0C8 \uAC15\uC0AC\uC5D0\uAC8C \uAC15\uC0AC \uCF54\uB4DC\uB97C \uC54C\uB824 \uC8FC\uBA74 \uAC00\uC785\uD560 \uB54C \u2018\uAC15\uC0AC\u2019\uB97C \uACE0\uB974\uACE0 \uC774 \uCF54\uB4DC\uB97C \uB123\uC5B4 \uC774 \uC13C\uD130\uC5D0 \uB4E4\uC5B4\uC635\uB2C8\uB2E4. \uC774\uBBF8 \uAC00\uC785\uD55C \uAC1C\uC778 \uAC15\uC0AC\uB294 \uC0AC\uB78C \uC544\uC774\uCF58 \u203A \uC13C\uD130\uC5D0 \uB4E4\uC5B4\uAC00\uAE30\uC5D0\uC11C \uB123\uC73C\uBA74 \uB3FC\uC694. \uD68C\uC6D0\uC740 \uCF54\uB4DC \uC5C6\uC774 \uAC00\uC785\uD558\uACE0, \uD68C\uC6D0 \uD654\uBA74\uC758 \uCD08\uB300 \uCF54\uB4DC\uB85C \uC13C\uD130\uC5D0 \uC5F0\uACB0\uD574\uC694. \uC0C8\uB85C \uBC1C\uAE09\uD558\uBA74 \uC608\uC804 \uCF54\uB4DC\uB294 \uB354 \uC774\uC0C1 \uC4F8 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4(\uC774\uBBF8 \uAC00\uC785\uD55C \uACC4\uC815\uC740 \uADF8\uB300\uB85C). \uAD00\uB9AC\uC790 \uACC4\uC815\uC740 \uB9C8\uC2A4\uD130\uB9CC \uB9CC\uB4E4 \uC218 \uC788\uC5B4\uC694.")), view === "assign" && /* @__PURE__ */ React.createElement(Card, { title: "\uD68C\uC6D0 \uBC30\uC815", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, centerMembers.length, "\uBA85") }, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uD55C \uD68C\uC6D0\uC5D0 \uAC15\uC0AC\uB97C \uC5EC\uB7EC \uBA85 \uBC30\uC815\uD560 \uC218 \uC788\uACE0, \uAC19\uC774 \uBC30\uC815\uB41C \uAC15\uC0AC\uB07C\uB9AC \uADF8 \uD68C\uC6D0\uC758 \uAE30\uB85D\uC744 \uD568\uAED8 \uBCF4\uACE0 \uC501\uB2C8\uB2E4. \uAC15\uC0AC \uC774\uB984\uC744 \uB204\uB974\uBA74 \uAC15\uC0AC \uD0ED\uC5D0\uC11C \uADF8 \uAC15\uC0AC\uC758 \uC815\uBCF4\uAC00 \uC5F4\uB824\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn small", "aria-label": "\uD68C\uC6D0 \uCD94\uAC00", onClick: openAdd }, "+ \uD68C\uC6D0 \uCD94\uAC00"), /* @__PURE__ */ React.createElement("div", { className: "bulk", id: "bulk" }, /* @__PURE__ */ React.createElement("b", { className: "small" }, "\uC5EC\uB7EC \uBA85 \uD55C \uBC88\uC5D0 \uBC30\uC815"), centerTrainers.length ? /* @__PURE__ */ React.createElement("div", { className: "chips", id: "bulk-t" }, sortMembers(centerTrainers).map((t) => /* @__PURE__ */ React.createElement("button", { key: t.id, type: "button", "data-t": t.name, className: "chip tog" + (bulkT === t.id ? " on" : ""), "aria-pressed": bulkT === t.id, onClick: () => setBulkT(bulkT === t.id ? "" : t.id) }, t.name))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC774 \uC13C\uD130\uC5D0 \uB4F1\uB85D\uB41C \uAC15\uC0AC\uAC00 \uC5C6\uC5B4\uC694. \uAC00\uC785 \uCF54\uB4DC \uD654\uBA74\uC758 \uAC15\uC0AC \uCF54\uB4DC\uB85C \uAC15\uC0AC\uAC00 \uAC00\uC785\uD558\uBA74 \uC5EC\uAE30\uC5D0 \uB098\uC640\uC694."), bulkT && /* @__PURE__ */ React.createElement(PickMembers, { key: bulkT, members: centerMembers.filter((m) => !(m.trainerIds || []).includes(bulkT)), who: staffNames(trainers, [bulkT]), busy, onAssign: (ids) => assignMany(bulkT, ids) })), centerMembers.length > 6 && /* @__PURE__ */ React.createElement("input", { className: "search", placeholder: "\uD68C\uC6D0 \uC774\uB984 \uAC80\uC0C9", value: q, onChange: (e) => setQ(e.target.value) }), list.map((m) => {
     const ids = m.trainerIds || [];
     const rest = centerTrainers.filter((t) => !ids.includes(t.id));
-    return /* @__PURE__ */ React.createElement("div", { key: m.id, className: "assign", "data-member": m.name }, /* @__PURE__ */ React.createElement("div", { className: "assign-h" }, /* @__PURE__ */ React.createElement("b", null, m.name), /* @__PURE__ */ React.createElement("span", { className: "pill" + (m.linked ? " ok" : "") }, m.linked ? "\uC571 \uC5F0\uACB0\uB428" : "\uCD08\uB300 " + (m.inviteCode || "\u2026"))), /* @__PURE__ */ React.createElement("div", { className: "chips" }, ids.map((id) => /* @__PURE__ */ React.createElement("span", { key: id, className: "chip t" }, staffNames(trainers, [id]), /* @__PURE__ */ React.createElement("button", { className: "x", "aria-label": "\uBC30\uC815 \uD574\uC81C", disabled: busy, onClick: () => call("unassign_trainer", { mid: m.id, tid: id }) }, "\xD7"))), !ids.length && /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uB2F4\uB2F9 \uC5C6\uC74C"), rest.length > 0 && /* @__PURE__ */ React.createElement("select", { className: "assign-add", value: "", disabled: busy, onChange: (e) => e.target.value && call("assign_trainer", { mid: m.id, tid: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "+ \uAC15\uC0AC \uBC30\uC815"), rest.map((t) => /* @__PURE__ */ React.createElement("option", { key: t.id, value: t.id }, t.name)))));
+    return /* @__PURE__ */ React.createElement("div", { key: m.id, className: "assign", "data-member": m.name }, /* @__PURE__ */ React.createElement("div", { className: "assign-h" }, /* @__PURE__ */ React.createElement("b", null, m.name), /* @__PURE__ */ React.createElement("span", { className: "pill" + (m.linked ? " ok" : "") }, m.linked ? "\uC571 \uC5F0\uACB0\uB428" : "\uCD08\uB300 " + (m.inviteCode || "\u2026"))), /* @__PURE__ */ React.createElement("div", { className: "chips" }, ids.map((id) => /* @__PURE__ */ React.createElement("span", { key: id, className: "chip t" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => openStaff(id) }, staffNames(trainers, [id])), /* @__PURE__ */ React.createElement("button", { className: "x", "aria-label": "\uBC30\uC815 \uD574\uC81C", disabled: busy, onClick: () => call("unassign_trainer", { mid: m.id, tid: id }) }, "\xD7"))), !ids.length && /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uB2F4\uB2F9 \uC5C6\uC74C"), rest.length > 0 && /* @__PURE__ */ React.createElement("select", { className: "assign-add", value: "", disabled: busy, onChange: (e) => e.target.value && call("assign_trainer", { mid: m.id, tid: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "+ \uAC15\uC0AC \uBC30\uC815"), rest.map((t) => /* @__PURE__ */ React.createElement("option", { key: t.id, value: t.id }, t.name)))));
   }))), err && /* @__PURE__ */ React.createElement("p", { className: "small errtxt", id: "adm-err" }, err));
 }
 function PickMembers({ members, who, busy, onAssign, onClose }) {
@@ -4722,14 +4733,42 @@ function PickMembers({ members, who, busy, onAssign, onClose }) {
     return /* @__PURE__ */ React.createElement("li", { key: m.id }, /* @__PURE__ */ React.createElement("label", { className: "check", "data-pick": m.name }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: sel.has(m.id), onChange: () => toggle(m.id) }), /* @__PURE__ */ React.createElement("span", null, m.name), /* @__PURE__ */ React.createElement("small", { className: "muted" }, ids.length ? "\uB2F4\uB2F9 " + staffNames(staff, ids) : "\uB2F4\uB2F9 \uC5C6\uC74C")));
   }))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, onlyNone ? "\uB2F4\uB2F9 \uC5C6\uB294 \uD68C\uC6D0\uC774 \uC5C6\uC5B4\uC694. \uCCB4\uD06C\uB97C \uD480\uBA74 \uBAA8\uB4E0 \uD68C\uC6D0\uC774 \uBCF4\uC5EC\uC694." : "\uC870\uAC74\uC5D0 \uB9DE\uB294 \uD68C\uC6D0\uC774 \uC5C6\uC5B4\uC694."), /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small", id: "pick-go", disabled: busy || !sel.size, onClick: go }, sel.size ? `${sel.size}\uBA85 ${who} \uAC15\uC0AC\uC5D0\uAC8C \uBC30\uC815` : "\uD68C\uC6D0\uC744 \uCCB4\uD06C\uD558\uC138\uC694"), onClose && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", onClick: onClose }, "\uB2EB\uAE30"), msg && /* @__PURE__ */ React.createElement("span", { className: "small muted", id: "pick-msg" }, msg)));
 }
-function StaffAdmin({ trainers, call, assignMany, busy }) {
+const STAFF_WORK = ["\uC815\uADDC", "\uD504\uB9AC\uB79C\uC11C", "\uD30C\uD2B8\uD0C0\uC784"];
+const INFO_BLANK = { joined: "", work: "", hours: "", cats: [], certs: "" };
+function StaffTab() {
   const { srv, db } = useStore();
-  const [q, setQ] = useState(""), [open, setOpen] = useState(null), [notes, setNotes] = useState({});
-  const loadNotes = () => srv.sb.from("staff_notes").select("*").then(({ data }) => setNotes(Object.fromEntries((data || []).map((n) => [n.trainer_id, n]))));
+  const { call, assignMany, busy, err } = useAdminCalls();
+  const wide = useWide(), trainers = srv.centerStaff, center = srv.act !== NO_CENTER;
+  const [q, setQ] = useState(""), [open, setOpen] = useState(null), [notes, setNotes] = useState(null), [bad, setBad] = useState(false);
+  useTabCmd("tempt-staff", (x) => {
+    if (x.open) {
+      setQ("");
+      setOpen(x.open);
+    }
+  });
+  const load = async () => {
+    setBad(false);
+    const [n, i] = await Promise.all([srv.sb.from("staff_notes").select("*"), srv.sb.from("staff_info").select("*").eq("center_id", srv.act)]);
+    if (n.error || i.error) {
+      setBad(true);
+      return;
+    }
+    const o = {};
+    n.data.forEach((x) => {
+      o[x.trainer_id] = { phone: x.phone, memo: x.memo };
+    });
+    i.data.forEach((x) => {
+      o[x.trainer_id] = { ...o[x.trainer_id], info: x.info };
+    });
+    setNotes(o);
+  };
   useEffect(() => {
-    loadNotes();
-  }, []);
-  const ym = todayISO().slice(0, 7);
+    setNotes(null);
+    setOpen((id) => trainers.some((t) => t.id === id) ? id : null);
+    if (center) load();
+  }, [srv.act]);
+  if (!center) return /* @__PURE__ */ React.createElement(Card, { title: "\uC13C\uD130\uB97C \uACE8\uB77C \uC8FC\uC138\uC694" }, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC624\uB978\uCABD \uC704 \u2018\uC13C\uD130 \uC5C6\uC74C\u2019\uC744 \uB20C\uB7EC \uAC15\uC0AC\uB97C \uBCFC \uC13C\uD130\uB97C \uACE0\uB974\uC138\uC694. \uC13C\uD130 \uC5C6\uB294 \uAC1C\uC778 \uAC15\uC0AC\uB294 \uAD00\uB9AC \uD0ED \u203A \uACC4\uC815\xB7\uAD6C\uB3C5\uC5D0 \uC788\uC5B4\uC694."));
+  const N = notes || {}, ym = todayISO().slice(0, 7);
   const stat = (t) => {
     const members = db.members.filter((m) => (m.trainerIds || []).includes(t.id));
     const cls = db.sessions.filter((s) => (s.trainerIds || []).includes(t.id)).sort((a, b) => (b.date + (b.time || "")).localeCompare(a.date + (a.time || "")));
@@ -4739,39 +4778,66 @@ function StaffAdmin({ trainers, call, assignMany, busy }) {
   const qq = q.trim().replace(/\s/g, "").toLowerCase();
   const list = sortMembers(trainers.filter((t) => {
     var _a;
-    return !qq || t.name.replace(/\s/g, "").toLowerCase().includes(qq) || (((_a = notes[t.id]) == null ? void 0 : _a.phone) || "").replace(/\D/g, "").includes(qq.replace(/\D/g, "") || "#");
+    return !qq || t.name.replace(/\s/g, "").toLowerCase().includes(qq) || (((_a = N[t.id]) == null ? void 0 : _a.phone) || "").replace(/\D/g, "").includes(qq.replace(/\D/g, "") || "#");
   }));
-  return /* @__PURE__ */ React.createElement(Card, { title: "\uAC15\uC0AC", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, trainers.length, "\uBA85") }, /* @__PURE__ */ React.createElement("input", { id: "st-q", className: "search", type: "search", placeholder: "\uAC15\uC0AC \uC774\uB984\xB7\uC5F0\uB77D\uCC98 \uAC80\uC0C9", value: q, onChange: (e) => setQ(e.target.value) }), list.length === 0 && /* @__PURE__ */ React.createElement("p", { className: "small muted center" }, "\uC870\uAC74\uC5D0 \uB9DE\uB294 \uAC15\uC0AC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."), /* @__PURE__ */ React.createElement("ul", { className: "mlist" }, list.map((t) => {
-    var _a;
-    const st = stat(t), isOpen = open === t.id;
-    return /* @__PURE__ */ React.createElement("li", { key: t.id, className: "exrow" + (isOpen ? " open" : ""), "data-staff": t.name }, /* @__PURE__ */ React.createElement("button", { className: "mrow", onClick: () => setOpen(isOpen ? null : t.id), "aria-expanded": isOpen }, /* @__PURE__ */ React.createElement("span", { className: "mname" }, t.name), /* @__PURE__ */ React.createElement("span", { className: "muted small mlast" }, ROLE_NAME[t.role], t.id === srv.user.id ? " \xB7 \uB098" : ""), /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uB2F4\uB2F9 ", st.members.length, "\uBA85 \xB7 \uC774\uBC88 \uB2EC \uC218\uC5C5 ", st.month, "\uD68C", ((_a = notes[t.id]) == null ? void 0 : _a.phone) ? ` \xB7 ${notes[t.id].phone}` : "")), isOpen && /* @__PURE__ */ React.createElement(StaffDetail, { t, note: notes[t.id] || {}, st, call, assignMany, busy, onSaved: loadNotes }));
-  })));
+  const detail = (t) => bad ? /* @__PURE__ */ React.createElement("p", { className: "small errtxt", id: "st-bad" }, "\uAC15\uC0AC \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694. ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: load }, "\uB2E4\uC2DC \uC2DC\uB3C4")) : !notes ? /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uBD88\uB7EC\uC624\uB294 \uC911\u2026") : /* @__PURE__ */ React.createElement(StaffDetail, { key: t.id, t, note: N[t.id] || {}, st: stat(t), call, assignMany, busy, onSaved: load });
+  const hasTrainer = trainers.some((t) => t.role === "trainer");
+  const sel = wide ? list.find((t) => t.id === open) || list.find((t) => t.role === "trainer") || list[0] : null;
+  const listCard = /* @__PURE__ */ React.createElement(Card, { title: "\uAC15\uC0AC", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, srv.centerNames[srv.act], " \xB7 ", trainers.length, "\uBA85") }, /* @__PURE__ */ React.createElement("input", { id: "st-q", className: "search", type: "search", placeholder: "\uAC15\uC0AC \uC774\uB984\xB7\uC5F0\uB77D\uCC98 \uAC80\uC0C9", value: q, onChange: (e) => setQ(e.target.value) }), !hasTrainer && /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "st-none" }, "\uC544\uC9C1 \uC774 \uC13C\uD130\uC5D0 \uB4E4\uC5B4\uC628 \uAC15\uC0AC\uAC00 \uC5C6\uC5B4\uC694. \uAC15\uC0AC \uAC00\uC785 \uCF54\uB4DC\uB97C \uBCF4\uB0B4 \uC8FC\uC138\uC694."), list.length === 0 && /* @__PURE__ */ React.createElement("p", { className: "small muted center" }, "\uC870\uAC74\uC5D0 \uB9DE\uB294 \uAC15\uC0AC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4."), /* @__PURE__ */ React.createElement("ul", { className: "mlist" }, list.map((t) => {
+    var _a, _b;
+    const st = stat(t), i = ((_a = N[t.id]) == null ? void 0 : _a.info) || {}, isOpen = wide ? sel === t : open === t.id;
+    return /* @__PURE__ */ React.createElement("li", { key: t.id, className: "exrow" + (isOpen ? " open" : ""), "data-staff": t.name }, /* @__PURE__ */ React.createElement("button", { className: "mrow", onClick: () => setOpen(isOpen && !wide ? null : t.id), "aria-expanded": isOpen }, /* @__PURE__ */ React.createElement("span", { className: "mname" }, t.name), /* @__PURE__ */ React.createElement("span", { className: "muted small mlast" }, ROLE_NAME[t.role], t.id === srv.user.id ? " \xB7 \uB098" : ""), /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uB2F4\uB2F9 ", st.members.length, "\uBA85 \xB7 \uC774\uBC88 \uB2EC \uC218\uC5C5 ", st.month, "\uD68C", [...(i.cats || []).map((k) => (CATS.find(([c]) => c === k) || [])[1]), i.work, (_b = N[t.id]) == null ? void 0 : _b.phone].filter(Boolean).map((x) => ` \xB7 ${x}`).join(""))), isOpen && !wide && detail(t));
+  })), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", id: "st-invite", style: { marginTop: 12 }, onClick: () => {
+    tabCmd("tempt-admin", { view: "codes" });
+    window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "admin" } }));
+  } }, "\uAC15\uC0AC \uCD08\uB300\uD558\uAE30 \xB7 \uAC00\uC785 \uCF54\uB4DC \uBCF4\uAE30"));
+  return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "staff-tab" }, wide ? /* @__PURE__ */ React.createElement("div", { className: "mdsplit" }, /* @__PURE__ */ React.createElement("div", { className: "mdlist" }, listCard), sel && /* @__PURE__ */ React.createElement(Card, { title: sel.name, right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, ROLE_NAME[sel.role]) }, detail(sel))) : listCard, err && /* @__PURE__ */ React.createElement("p", { className: "small errtxt", id: "adm-err" }, err));
 }
 function StaffDetail({ t, note, st, call, assignMany, busy, onSaved }) {
+  var _a;
   const { srv, db, openMember } = useStore();
   const self = t.id === srv.user.id;
-  const [f, setF] = useState({ name: t.name, role: t.role, phone: note.phone || "", memo: note.memo || "" });
+  const locked = t.role === "admin" && !self && !srv.master;
+  const base = { name: t.name, role: t.role, phone: note.phone || "", memo: note.memo || "" }, info0 = { ...INFO_BLANK, ...note.info || {} };
+  const [f, setF] = useState(base), [info, setInfo] = useState(info0);
+  const k0 = JSON.stringify([base, info0]);
   useEffect(() => {
-    setF({ name: t.name, role: t.role, phone: note.phone || "", memo: note.memo || "" });
-  }, [t.name, t.role, note.phone, note.memo]);
+    setF(base);
+    setInfo(info0);
+  }, [k0]);
   const [msg, setMsg] = useState("");
-  const dirty = f.name !== t.name || f.role !== t.role || f.phone !== (note.phone || "") || f.memo !== (note.memo || "");
+  const dirtyA = JSON.stringify(f) !== JSON.stringify(base), dirtyB = JSON.stringify(info) !== JSON.stringify(info0), dirty = dirtyA || dirtyB;
+  const out = f.role === "member" && f.role !== t.role;
   const save = async () => {
     setMsg("");
-    const r = await call("save_staff", { tid: t.id, nm: f.name, rl: f.role, ph: f.phone.trim(), mm: f.memo });
-    if (r) {
+    if (dirtyB && !out && !await call("save_staff_info", { c: srv.act, tid: t.id, inf: info })) return;
+    if (dirtyA && !await call("save_staff", { tid: t.id, nm: f.name, rl: f.role, ph: f.phone.trim(), mm: f.memo })) {
       await onSaved();
-      setMsg(f.role === "member" ? "\uAC15\uC0AC\uC5D0\uC11C \uD574\uC81C\uD588\uC5B4\uC694." : "\uC800\uC7A5\uD588\uC5B4\uC694.");
+      return;
     }
+    await onSaved();
+    setMsg("\uC800\uC7A5\uD588\uC5B4\uC694.");
   };
   const adminIds = srv.myCenters.filter((c) => c.role === "admin").map((c) => c.id);
   const rest = sortMembers(db.members.filter((m) => (m.centers || []).some((c) => adminIds.includes(c)) && !(m.trainerIds || []).includes(t.id)));
   const mname = (id) => {
-    var _a;
-    return ((_a = db.members.find((m) => m.id === id)) == null ? void 0 : _a.name) || "\uD68C\uC6D0";
+    var _a2;
+    return ((_a2 = db.members.find((m) => m.id === id)) == null ? void 0 : _a2.name) || "\uD68C\uC6D0";
   };
   const [picking, setPicking] = useState(false);
-  return /* @__PURE__ */ React.createElement("div", { className: "exedit staffedit", onClick: (ev) => ev.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { className: "form cols" }, /* @__PURE__ */ React.createElement(Field, { label: "\uC774\uB984" }, /* @__PURE__ */ React.createElement("input", { id: "st-name", value: f.name, onChange: (e) => setF({ ...f, name: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "\uC5F0\uB77D\uCC98" }, /* @__PURE__ */ React.createElement("input", { id: "st-phone", type: "tel", inputMode: "tel", placeholder: "010-0000-0000", value: f.phone, onChange: (e) => setF({ ...f, phone: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "\uC5ED\uD560", hint: self ? "\uB0B4 \uC5ED\uD560\uC740 \uB9C8\uC2A4\uD130\uAC00 \uBC14\uAFC0 \uC218 \uC788\uC5B4\uC694" : "" }, /* @__PURE__ */ React.createElement("select", { id: "st-role", value: f.role, disabled: self || t.role === "admin" && !srv.master, onChange: (e) => setF({ ...f, role: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "trainer" }, "\uAC15\uC0AC"), (srv.master || t.role === "admin") && /* @__PURE__ */ React.createElement("option", { value: "admin" }, "\uAD00\uB9AC\uC790"), /* @__PURE__ */ React.createElement("option", { value: "member" }, "\uC13C\uD130\uC5D0\uC11C \uAC15\uC0AC \uD574\uC81C")))), /* @__PURE__ */ React.createElement(Field, { label: "\uAD00\uB9AC\uC790 \uBA54\uBAA8", hint: "\uAD00\uB9AC\uC790\uB9CC \uBCFC \uC218 \uC788\uC5B4\uC694" }, /* @__PURE__ */ React.createElement("textarea", { id: "st-memo", rows: "2", placeholder: "\uC608: \uD654\xB7\uBAA9 \uC800\uB141 \uADFC\uBB34, \uD544\uB77C\uD14C\uC2A4 \uC790\uACA9 \uBCF4\uC720", value: f.memo, onChange: (e) => setF({ ...f, memo: e.target.value }) })), f.role === "member" && f.role !== t.role && /* @__PURE__ */ React.createElement("p", { className: "warn small" }, "\uD574\uC81C\uD558\uBA74 \uC774 \uC13C\uD130\uC5D0\uC11C \uBE60\uC9C0\uACE0 \uB2F4\uB2F9 \uD68C\uC6D0 ", st.members.length, "\uBA85\uC758 \uBC30\uC815\uACFC \uC55E\uC73C\uB85C\uC758 \uC218\uC5C5 \uC77C\uC815\uC774 \uBAA8\uB450 \uD480\uB824\uC694. \uD68C\uC6D0\uACFC \uC9C0\uB09C \uAE30\uB85D\uC740 \uC13C\uD130\uC5D0 \uB0A8\uACE0, \uADF8 \uAC15\uC0AC\uB294 \uC13C\uD130 \uC5C6\uB294 \uAC1C\uC778 \uAC15\uC0AC\uAC00 \uB3FC\uC694."), /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("button", { className: "btn small" + (f.role === "member" && f.role !== t.role ? " danger" : ""), id: "st-save", disabled: busy || !dirty || !f.name.trim(), onClick: save }, f.role === "member" && f.role !== t.role ? "\uAC15\uC0AC \uD574\uC81C" : "\uC800\uC7A5"), msg && /* @__PURE__ */ React.createElement("span", { className: "small muted", id: "st-msg" }, msg)), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uB2F4\uB2F9 \uD68C\uC6D0 ", st.members.length, "\uBA85"), /* @__PURE__ */ React.createElement("div", { className: "chips", id: "st-members" }, sortMembers(st.members).map((m) => /* @__PURE__ */ React.createElement("span", { key: m.id, className: "chip t" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => openMember(m.id) }, m.name), /* @__PURE__ */ React.createElement("button", { className: "x", "aria-label": m.name + " \uBC30\uC815 \uD574\uC81C", disabled: busy, onClick: () => call("unassign_trainer", { mid: m.id, tid: t.id }) }, "\xD7"))), !st.members.length && /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uB2F4\uB2F9 \uD68C\uC6D0 \uC5C6\uC74C")), /* @__PURE__ */ React.createElement("em", null, "\uD68C\uC6D0 \uC774\uB984\uC744 \uB204\uB974\uBA74 \uADF8 \uD68C\uC6D0 \uD654\uBA74\uC73C\uB85C \uAC11\uB2C8\uB2E4"), rest.length > 0 && (picking ? /* @__PURE__ */ React.createElement(PickMembers, { members: rest, who: t.name, busy, onAssign: (ids) => assignMany(t.id, ids), onClose: () => setPicking(false) }) : /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", id: "st-assign", disabled: busy, onClick: () => setPicking(true) }, "+ \uD68C\uC6D0 \uBC30\uC815 (\uC5EC\uB7EC \uBA85 \uC120\uD0DD)"))), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uC218\uC5C5\uD55C \uC6B4\uB3D9 \uAE30\uB85D \xB7 \uCD1D ", st.cls.length, "\uD68C"), st.cls.length ? /* @__PURE__ */ React.createElement("div", { className: "st-cls" }, st.cls.slice(0, 8).map((s) => /* @__PURE__ */ React.createElement("div", { key: s.id, className: "sline" }, /* @__PURE__ */ React.createElement("span", { className: "date" }, s.date.slice(5).replace("-", "."), " ", s.time), /* @__PURE__ */ React.createElement("span", { className: "names" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => openMember(s.memberId) }, mname(s.memberId)), " \xB7 ", s.entries.map(entryLabel).join(" \xB7 ")))), st.cls.length > 8 && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uCD5C\uADFC 8\uD68C\uB9CC \uBCF4\uC5EC\uC694. \uC804\uCCB4\uB294 \uAC01 \uD68C\uC6D0\uC758 \uCE98\uB9B0\uB354\uC5D0\uC11C \uBCFC \uC218 \uC788\uC5B4\uC694.")) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC544\uC9C1 \uC774 \uAC15\uC0AC\uC640\uC758 \uC218\uC5C5 \uAE30\uB85D\uC774 \uC5C6\uC5B4\uC694.")));
+  const tp = ((_a = PEOPLE[t.id]) == null ? void 0 : _a.tprofile) || {}, own = [tp.career, tp.certs].filter(Boolean).join(" / ");
+  const setI = (k, v) => setInfo({ ...info, [k]: v });
+  return /* @__PURE__ */ React.createElement("div", { className: "exedit staffedit", onClick: (ev) => ev.stopPropagation() }, locked && /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "st-locked" }, "\uB2E4\uB978 \uAD00\uB9AC\uC790\uC758 \uC815\uBCF4\uB294 \uB9C8\uC2A4\uD130\uB9CC \uACE0\uCE60 \uC218 \uC788\uC5B4\uC694."), /* @__PURE__ */ React.createElement("fieldset", { className: "plain", disabled: locked }, /* @__PURE__ */ React.createElement("div", { className: "form cols" }, /* @__PURE__ */ React.createElement(Field, { label: "\uC774\uB984" }, /* @__PURE__ */ React.createElement("input", { id: "st-name", value: f.name, onChange: (e) => setF({ ...f, name: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "\uC5F0\uB77D\uCC98" }, /* @__PURE__ */ React.createElement("input", { id: "st-phone", type: "tel", inputMode: "tel", maxLength: 30, placeholder: "010-0000-0000", value: f.phone, onChange: (e) => setF({ ...f, phone: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "\uC5ED\uD560", hint: self ? "\uB0B4 \uC5ED\uD560\uC740 \uB9C8\uC2A4\uD130\uAC00 \uBC14\uAFC0 \uC218 \uC788\uC5B4\uC694" : "" }, /* @__PURE__ */ React.createElement("select", { id: "st-role", value: f.role, disabled: self || t.role === "admin" && !srv.master, onChange: (e) => setF({ ...f, role: e.target.value }) }, /* @__PURE__ */ React.createElement("option", { value: "trainer" }, "\uAC15\uC0AC"), (srv.master || t.role === "admin") && /* @__PURE__ */ React.createElement("option", { value: "admin" }, "\uAD00\uB9AC\uC790"), /* @__PURE__ */ React.createElement("option", { value: "member" }, "\uC13C\uD130\uC5D0\uC11C \uAC15\uC0AC \uD574\uC81C"))), /* @__PURE__ */ React.createElement(Field, { label: "\uADFC\uBB34 \uD615\uD0DC" }, /* @__PURE__ */ React.createElement("select", { id: "st-work", value: info.work, onChange: (e) => setI("work", e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "" }, "\uC120\uD0DD \uC548 \uD568"), STAFF_WORK.map((w) => /* @__PURE__ */ React.createElement("option", { key: w }, w)))), /* @__PURE__ */ React.createElement(Field, { label: "\uC785\uC0AC\uC77C" }, /* @__PURE__ */ React.createElement("input", { id: "st-joined", type: "date", value: info.joined, onChange: (e) => setI("joined", e.target.value) }))), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uB2F4\uB2F9 \uC885\uBAA9"), /* @__PURE__ */ React.createElement("div", { className: "chips", id: "st-cats" }, CATS.map(([k, l]) => /* @__PURE__ */ React.createElement(
+    "button",
+    {
+      key: k,
+      type: "button",
+      className: "chip tog" + (info.cats.includes(k) ? " on" : ""),
+      "aria-pressed": info.cats.includes(k),
+      onClick: () => setI("cats", CATS.map(([c]) => c).filter((c) => c === k !== info.cats.includes(c)))
+    },
+    l
+  )))), /* @__PURE__ */ React.createElement(Field, { label: "\uADFC\uBB34 \uC694\uC77C\xB7\uC2DC\uAC04" }, /* @__PURE__ */ React.createElement("input", { id: "st-hours", maxLength: 200, placeholder: "\uC608: \uC6D4\xB7\uC218\xB7\uAE08 14:00~22:00", value: info.hours, onChange: (e) => setI("hours", e.target.value) })), /* @__PURE__ */ React.createElement(Field, { label: "\uC790\uACA9\xB7\uACBD\uB825", hint: own ? "\uAC15\uC0AC\uAC00 \uC9C1\uC811 \uC4F4 \uD504\uB85C\uD544: " + own : "" }, /* @__PURE__ */ React.createElement("textarea", { id: "st-certs", rows: "2", maxLength: 1e3, placeholder: "\uC608: \uC0DD\uD65C\uC2A4\uD3EC\uCE20\uC9C0\uB3C4\uC0AC 2\uAE09, \uD544\uB77C\uD14C\uC2A4 \uC9C0\uB3C4\uC790, \uACBD\uB825 5\uB144", value: info.certs, onChange: (e) => setI("certs", e.target.value) })), /* @__PURE__ */ React.createElement(Field, { label: "\uAD00\uB9AC\uC790 \uBA54\uBAA8", hint: "\uC5F0\uB77D\uCC98\uBD80\uD130 \uBA54\uBAA8\uAE4C\uC9C0 \uC801\uC740 \uB0B4\uC6A9\uC740 \uAD00\uB9AC\uC790\uB9CC \uBCFC \uC218 \uC788\uC5B4\uC694" }, /* @__PURE__ */ React.createElement("textarea", { id: "st-memo", rows: "2", maxLength: 2e3, placeholder: "\uC608: \uC2E0\uADDC \uC0C1\uB2F4 \uAC00\uB2A5, 12\uC6D4 \uD734\uAC00 \uC608\uC815", value: f.memo, onChange: (e) => setF({ ...f, memo: e.target.value }) }))), out && /* @__PURE__ */ React.createElement("p", { className: "warn small" }, "\uD574\uC81C\uD558\uBA74 \uC774 \uC13C\uD130\uC5D0\uC11C \uBE60\uC9C0\uACE0 \uC5EC\uAE30 \uC801\uC740 \uADFC\uBB34 \uC815\uBCF4\uAC00 \uC9C0\uC6CC\uC9C0\uBA70, \uB2F4\uB2F9 \uD68C\uC6D0 ", st.members.length, "\uBA85\uC758 \uBC30\uC815\uACFC \uC55E\uC73C\uB85C\uC758 \uC218\uC5C5 \uC77C\uC815\uC774 \uBAA8\uB450 \uD480\uB824\uC694. \uD68C\uC6D0\uACFC \uC9C0\uB09C \uAE30\uB85D\uC740 \uC13C\uD130\uC5D0 \uB0A8\uACE0, \uADF8 \uAC15\uC0AC\uB294 \uC13C\uD130 \uC5C6\uB294 \uAC1C\uC778 \uAC15\uC0AC\uAC00 \uB3FC\uC694."), !locked && /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("button", { className: "btn small" + (out ? " danger" : ""), id: "st-save", disabled: busy || !dirty || !f.name.trim(), onClick: save }, out ? "\uAC15\uC0AC \uD574\uC81C" : "\uC800\uC7A5"), msg && !dirty && /* @__PURE__ */ React.createElement("span", { className: "small muted", id: "st-msg" }, msg)), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uB2F4\uB2F9 \uD68C\uC6D0 ", st.members.length, "\uBA85"), /* @__PURE__ */ React.createElement("div", { className: "chips", id: "st-members" }, sortMembers(st.members).map((m) => /* @__PURE__ */ React.createElement("span", { key: m.id, className: "chip t" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => openMember(m.id) }, m.name), /* @__PURE__ */ React.createElement("button", { className: "x", "aria-label": m.name + " \uBC30\uC815 \uD574\uC81C", disabled: busy, onClick: () => call("unassign_trainer", { mid: m.id, tid: t.id }) }, "\xD7"))), !st.members.length && /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uB2F4\uB2F9 \uD68C\uC6D0 \uC5C6\uC74C")), /* @__PURE__ */ React.createElement("em", null, "\uD68C\uC6D0 \uC774\uB984\uC744 \uB204\uB974\uBA74 \uADF8 \uD68C\uC6D0 \uD654\uBA74\uC73C\uB85C \uAC11\uB2C8\uB2E4"), rest.length > 0 && (picking ? /* @__PURE__ */ React.createElement(PickMembers, { members: rest, who: t.name, busy, onAssign: (ids) => assignMany(t.id, ids), onClose: () => setPicking(false) }) : /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", id: "st-assign", disabled: busy, onClick: () => setPicking(true) }, "+ \uD68C\uC6D0 \uBC30\uC815 (\uC5EC\uB7EC \uBA85 \uC120\uD0DD)"))), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uC218\uC5C5\uD55C \uC6B4\uB3D9 \uAE30\uB85D \xB7 \uCD1D ", st.cls.length, "\uD68C"), st.cls.length ? /* @__PURE__ */ React.createElement("div", { className: "st-cls" }, st.cls.slice(0, 8).map((s) => /* @__PURE__ */ React.createElement("div", { key: s.id, className: "sline" }, /* @__PURE__ */ React.createElement("span", { className: "date" }, s.date.slice(5).replace("-", "."), " ", s.time), /* @__PURE__ */ React.createElement("span", { className: "names" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => openMember(s.memberId) }, mname(s.memberId)), " \xB7 ", s.entries.map(entryLabel).join(" \xB7 ")))), st.cls.length > 8 && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uCD5C\uADFC 8\uD68C\uB9CC \uBCF4\uC5EC\uC694. \uC804\uCCB4\uB294 \uAC01 \uD68C\uC6D0\uC758 \uCE98\uB9B0\uB354\uC5D0\uC11C \uBCFC \uC218 \uC788\uC5B4\uC694.")) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC544\uC9C1 \uC774 \uAC15\uC0AC\uC640\uC758 \uC218\uC5C5 \uAE30\uB85D\uC774 \uC5C6\uC5B4\uC694.")));
 }
 function TodayCard({ go }) {
   const { db, srv } = useStore();
@@ -5035,7 +5101,7 @@ function TrainerPlanCard() {
 const TABS_LOCAL = [["home", "\uD648"], ["member", "\uD68C\uC6D0"], ["workout", "\uC6B4\uB3D9"], ["nutrition", "\uC601\uC591"], ["stats", "\uBD84\uC11D"]];
 const TABS_TRAINER = [["home", "\uD648"], ["schedule", "\uC77C\uC815"], ["member", "\uD68C\uC6D0"], ["workout", "\uC6B4\uB3D9"], ["nutrition", "\uC601\uC591"], ["stats", "\uBD84\uC11D"]];
 const TABS_MEMBER = [["home", "\uD648"], ["schedule", "\uC77C\uC815"], ["workout", "\uC6B4\uB3D9"], ["nutrition", "\uC601\uC591"], ["stats", "\uBD84\uC11D"], ["member", "\uB0B4 \uC815\uBCF4"]];
-const ADMIN_TAB = ["admin", "\uAD00\uB9AC"];
+const TABS_ADMIN = [...TABS_TRAINER.flatMap((t) => t[0] === "member" ? [t, ["staff", "\uAC15\uC0AC"]] : [t]), ["admin", "\uAD00\uB9AC"]];
 const SUBTABS = { schedule: [["schedule", "\uCE98\uB9B0\uB354"], ["assign", "\uACFC\uC81C"]], member: [["member", "\uB0B4 \uC815\uBCF4"], ["trainers", "\uB0B4 \uAC15\uC0AC"]], memberT: [["member", "\uD68C\uC6D0"], ["usage", "\uC18C\uC9C4\uB960"], ["inbox", "\uBB38\uC758"]] };
 const PARENT = { assign: "schedule", trainers: "member", usage: "member", inbox: "member" };
 const ANA = [["heart", "\uC2EC\uBC15"], ["recovery", "\uD68C\uBCF5"]];
@@ -5085,6 +5151,7 @@ const ICONS = {
   schedule: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3v3H8z",
   assign: "M8 4h8v3H8zM6 5H5v16h14V5h-1M8.5 13l2.5 2.5 4.5-5",
   trainers: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M17 7.5l1.2 2.3 2.5.4-1.8 1.8.4 2.5-2.3-1.2-2.3 1.2.4-2.5-1.8-1.8 2.5-.4z",
+  staff: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M17 7.5l1.2 2.3 2.5.4-1.8 1.8.4 2.5-2.3-1.2-2.3 1.2.4-2.5-1.8-1.8 2.5-.4z",
   stats: "M4 20V10M10 20V4M16 20v-7M22 20H2",
   nutrition: "M12 21c-4 0-7-3-7-7 0-3 2-6 7-7 5 1 7 4 7 7 0 4-3 7-7 7zM12 7c0-2 1-4 3-4",
   admin: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM9 12l2 2 4-4",
@@ -5553,7 +5620,7 @@ function App() {
     });
     go("member");
   }, openAdd: () => setAdding(true), staff: srv ? staff : [], openRefs: (ids) => setRefs({ ids }) };
-  const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : srv.admin ? [...TABS_TRAINER, ADMIN_TAB] : TABS_TRAINER;
+  const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : srv.admin ? TABS_ADMIN : TABS_TRAINER;
   const subOk = (k) => PARENT[k] && tabs.some(([t]) => t === PARENT[k]) && (k !== "trainers" || role === "member") && (k !== "usage" && k !== "inbox" || mode === "server" && role === "trainer");
   const cur = tabs.some(([k]) => k === tab) || subOk(tab) ? tab : "home";
   const navOn = PARENT[cur] && subOk(cur) ? PARENT[cur] : cur;
@@ -5611,6 +5678,7 @@ function App() {
       if (cur === "trainers") return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "sub-member" }, subSeg("member"), /* @__PURE__ */ React.createElement(TrainersTab, null));
       if (cur === "usage") return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "sub-member" }, subSeg("member"), /* @__PURE__ */ React.createElement(UsageTab, null));
       if (cur === "inbox") return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "sub-member" }, subSeg("member"), /* @__PURE__ */ React.createElement(InboxTab, null));
+      if (cur === "staff") return /* @__PURE__ */ React.createElement(StaffTab, null);
       if (cur === "admin") return /* @__PURE__ */ React.createElement(AdminTab, null);
       if (srv.wantAdmin) return /* @__PURE__ */ React.createElement(AdminActivate, null);
     }

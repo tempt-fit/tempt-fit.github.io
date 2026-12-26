@@ -2153,6 +2153,36 @@ begin
   perform set_config('app.admin', '', true);
 end $$;
 
+-- 강사 근무 정보 (관리자만 봄, 센터마다 따로): 입사일·근무 형태·근무 시간·담당 종목·자격/경력. 센터에서 빠지면 함께 지워짐
+create table if not exists public.staff_info (
+  center_id uuid not null,
+  trainer_id uuid not null,
+  info jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (center_id, trainer_id),
+  foreign key (center_id, trainer_id) references public.center_staff(center_id, user_id) on delete cascade
+);
+alter table public.staff_info enable row level security;
+revoke all on public.staff_info from authenticated, anon;
+grant select on public.staff_info to authenticated;
+drop policy if exists staff_info_select on public.staff_info;
+create policy staff_info_select on public.staff_info for select to authenticated using (public.is_center_admin(center_id));
+create or replace function public.save_staff_info(c uuid, tid uuid, inf jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare r text;
+begin
+  select s.role into r from public.center_staff s where s.center_id = c and s.user_id = tid;
+  if r is null or not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  if r = 'admin' and tid <> auth.uid() and not public.is_master() then raise exception 'master_only'; end if;
+  insert into public.staff_info (center_id, trainer_id, info) values (c, tid, jsonb_build_object(
+      'joined', left(coalesce(inf->>'joined', ''), 10), 'work', left(coalesce(inf->>'work', ''), 20), 'hours', left(coalesce(inf->>'hours', ''), 200),
+      'cats', case when jsonb_typeof(inf->'cats') = 'array' and length(inf->>'cats') <= 200 then inf->'cats' else '[]'::jsonb end,
+      'certs', left(coalesce(inf->>'certs', ''), 1000)))
+    on conflict (center_id, trainer_id) do update set info = excluded.info, updated_at = now();
+end $$;
+revoke all on function public.save_staff_info(uuid, uuid, jsonb) from public, anon;
+grant execute on function public.save_staff_info(uuid, uuid, jsonb) to authenticated;
+
 do $$ declare f text; begin
   foreach f in array array['issue_admin_code(text)', 'activate_admin(text, text)', 'join_center(text)', 'my_center_codes()', 'regen_signup_code(text, uuid)',
     'assign_trainer(text, uuid)', 'unassign_trainer(text, uuid)', 'leave_center(text, uuid)', 'save_staff(uuid, text, text, text, text)'] loop

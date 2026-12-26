@@ -110,15 +110,24 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const browser = await chromium.launch();
   // ── 센터 관리자
   const A = await login(browser, "adminA");
-  ok(await navs(A) === "홈,일정,회원,운동,영양,분석,관리", "관리자: 강사 탭 + 관리, 잠금 없음");
+  ok(await navs(A) === "홈,일정,회원,강사,운동,영양,분석,관리", "관리자: 회원 다음에 강사 탭, 끝에 관리, 잠금 없음");
   await tab(A, "member"); ok(await names(A) === "A2담당,배정없음,회원", "관리자: 센터 회원 전부"); await both(A, "관리자 회원");
-  await tab(A, "admin"); await A.waitForSelector("#adm-center"); ok((await A.textContent("#adm-center")).includes("센터A") && !(await A.$("#adm-top")), "관리 탭: 자기 센터만 (마스터 메뉴 없음)");
-  ok((await A.$$eval("[data-staff]", (L) => L.map((x) => x.dataset.staff).sort().join())) === "adminA,trA,trA2", "강사 관리: 센터 직원"); await both(A, "관리 강사");
+  await tab(A, "staff"); await A.waitForSelector("#staff-tab"); ok((await A.$$eval("[data-staff]", (L) => L.map((x) => x.dataset.staff).sort().join())) === "adminA,trA,trA2", "강사 탭: 우리 센터 강사만"); await both(A, "강사 탭");
   await A.click('[data-staff="trA"] .mrow'); await A.waitForSelector("#st-phone"); ok(!(await A.$('#st-role option[value="admin"]')), "관리자는 강사를 관리자로 못 올림");
-  await A.fill("#st-memo", "저녁 근무"); await A.click("#st-save"); await A.waitForSelector("#st-msg"); ok((await q1("select memo from staff_notes where trainer_id=$1", [ID.trA]))[0].memo === "저녁 근무", "강사 메모 저장"); await both(A, "관리 강사 정보");
+  await A.fill("#st-phone", "010-1234-5678"); await A.fill("#st-memo", "저녁 근무"); await A.selectOption("#st-work", "정규"); await A.fill("#st-joined", "2026-03-02"); await A.click('#st-cats >> text=필라테스'); await A.click('#st-cats >> text=헬스'); await A.fill("#st-hours", "월·수·금 14:00~22:00"); await A.fill("#st-certs", "생활스포츠지도사 2급");
+  await A.click("#st-save"); await A.waitForSelector("#st-msg"); await both(A, "강사 정보");
+  const si = (await q1("select n.phone, n.memo, i.info from staff_notes n join staff_info i using (trainer_id) where trainer_id=$1", [ID.trA]))[0];
+  ok(si.phone === "010-1234-5678" && si.memo === "저녁 근무" && si.info.work === "정규" && si.info.joined === "2026-03-02" && si.info.cats.join() === "gym,pilates" && si.info.certs === "생활스포츠지도사 2급", "강사 정보 저장 " + JSON.stringify(si));
+  await refresh(A); await tab(A, "home"); await tab(A, "staff"); ok((await A.textContent('[data-staff="trA"]')).includes("헬스 · 필라테스 · 정규 · 010-1234-5678"), "강사 목록에 종목·근무 형태·연락처");
+  await A.click('[data-staff="trA"] .mrow'); ok(await A.inputValue("#st-hours") === "월·수·금 14:00~22:00" && await A.isDisabled("#st-save"), "다시 열어도 그대로, 바꾼 게 없으면 저장 잠김");
+  await A.fill("#st-memo", ""); await A.click("#st-save"); await A.waitForSelector("#st-msg"); ok((await q1("select n.memo||(i.info->>'work') v from staff_notes n join staff_info i using (trainer_id) where trainer_id=$1", [ID.trA]))[0].v === "정규", "메모만 고쳐도 근무 정보는 그대로");
+  await A.context().route("**/rest/v1/staff_info*", (r) => r.fulfill({ status: 500, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"message":"x"}' })); await tab(A, "home"); await tab(A, "staff"); await A.click('[data-staff="trA"] .mrow'); await A.waitForSelector("#st-bad"); ok(!(await A.$("#st-save")), "불러오지 못하면 저장 칸을 열지 않음"); await A.context().unroute("**/rest/v1/staff_info*"); await A.click("#st-bad button"); await A.waitForSelector("#st-save");
+  await A.click("#st-invite"); await A.waitForSelector("#trainer-code"); ok(true, "강사 탭 → 가입 코드로 바로 이동");
+  await tab(A, "home"); await tab(A, "admin"); await A.waitForSelector("#adm-center"); ok((await A.textContent("#adm-center")).includes("센터A") && !(await A.$("#adm-top")) && !(await A.$("[data-staff]")), "관리 탭: 자기 센터만, 강사 정보는 겹치지 않음");
   await A.click('#adm-view >> text=회원 배정'); await A.waitForSelector('[data-member="배정없음"]');
   await A.selectOption('.assign[data-member="배정없음"] select', { label: "trA" }); await A.waitForSelector('.assign[data-member="배정없음"] .chip.t');
   ok((await q1("select center_id is not null c from member_trainers where member_id='m2'"))[0].c, "회원 배정 저장 (센터 배정)"); await both(A, "관리 회원 배정");
+  await A.click('.assign[data-member="배정없음"] .chip.t .linkbtn'); await A.waitForSelector('[data-staff="trA"].open #st-members'); ok((await A.textContent("#st-members")).includes("배정없음"), "회원 배정에서 강사 이름 → 강사 탭, 새 담당 회원 보임"); await tab(A, "admin");
   await A.click('#adm-view >> text=가입 코드'); await A.waitForSelector("#trainer-code"); ok(await A.textContent("#trainer-code") === "CODEAAAAAA", "가입 코드 보임"); await both(A, "관리 가입 코드");
   await tab(A, "member"); await A.click('button[aria-label="회원 추가"]'); await A.fill("#new-name", "새회원"); await A.click(".addbar >> text=추가"); await A.waitForSelector("#invite-code"); await wait(900);
   const nm = (await q1("select m.id, m.invite_code, (select count(*) from center_members c where c.member_id=m.id) c, (select count(*) from member_trainers t where t.member_id=m.id) t from members m where name='새회원'"))[0];
@@ -151,14 +160,14 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   // ── 마스터
   const MS = await login(browser, "master"); await MS.click("#act-chip"); await MS.waitForSelector("#master-menu"); await both(MS, "마스터 센터 고르기"); await MS.click('#master-menu [data-center="센터A"]'); await wait(900);
   ok((await MS.textContent("#act-chip")).includes("센터A"), "마스터: 센터 고르기"); await tab(MS, "member"); ok(await names(MS) === "A2담당,배정없음,혼자,회원", "마스터: 고른 센터 회원");
-  await both(MS, "마스터 회원"); await tab(MS, "admin"); await MS.click("#adm-top >> text=모든 센터"); await MS.waitForSelector("#adm-centers"); await both(MS, "마스터 모든 센터");
+  await both(MS, "마스터 회원"); await tab(MS, "staff"); await MS.click('[data-staff="trA"] .mrow'); await MS.waitForSelector("#st-hours"); ok(await MS.inputValue("#st-hours") === "월·수·금 14:00~22:00", "마스터: 고른 센터 강사 정보"); await tab(MS, "admin"); await MS.click("#adm-top >> text=모든 센터"); await MS.waitForSelector("#adm-centers"); await both(MS, "마스터 모든 센터");
   await MS.click("#inv-issue"); await MS.waitForSelector("#inv-list li:not(.used)"); const code = await MS.$eval("#inv-list li:not(.used)", (x) => x.dataset.code);
   await MS.click("#adm-top >> text=계정·구독"); await MS.waitForSelector("#ms-trainers"); ok((await MS.textContent('#ms-trainers [data-user="trA"]')).includes("구독 없이") && !(await MS.$('#ms-trainers [data-user="trA"] select')), "마스터: 센터 강사는 구독 단추 없음"); await both(MS, "마스터 계정 구독");
   await calTo(MS, "2026-11-04"); ok(!(await MS.textContent(".main")).includes("비공개 기록 ·"), "마스터: 비공개 기록도 모두 보임");
   // ── 새 관리자
   const N = await signup(browser, "newadmin", "관리자", "김원장"); await N.waitForSelector("#act-code"); ok(!(await N.$("nav.nav")), "관리자 가입: 코드 넣기 전에는 활성화 화면만"); await both(N, "관리자 활성화");
   await N.fill("#act-code", "NOPE"); await N.fill("#act-center", "새센터"); await N.click("#act-go"); await N.waitForSelector("#act-err"); await N.fill("#act-code", code); await N.click("#act-go"); await N.waitForSelector("nav.nav");
-  ok(await navs(N) === "홈,일정,회원,운동,영양,분석,관리", "코드로 센터 열림"); await tab(N, "admin"); ok((await N.textContent("#adm-center")).includes("새센터"), "새 센터 관리");
+  ok(await navs(N) === "홈,일정,회원,강사,운동,영양,분석,관리", "코드로 센터 열림"); await tab(N, "admin"); ok((await N.textContent("#adm-center")).includes("새센터"), "새 센터 관리");
   // ── 새 강사: 틀린 코드 / 센터 코드 / 개인 강사 → 나중에 센터로
   const W = await signup(browser, "wrong", "강사", "틀림", "XXXX"); await W.waitForSelector("#a-msg"); ok((await W.textContent("#a-msg")).includes("코드가 맞지") && !(await q1("select 1 from profiles where display_name='틀림'")).length, "틀린 강사 코드는 가입 안 됨"); await both(W, "강사 가입");
   const C = await signup(browser, "newtr", "강사", "새강사", "codebbbbbb"); await C.waitForSelector("nav.nav"); ok(!(await C.$("#trainer-lock")), "센터 코드로 가입한 강사: 바로 열림");
@@ -180,7 +189,7 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const DK = await login(browser, "adminA"); await DK.setViewportSize({ width: 1440, height: 900 }); await wait(200);
   const box = (sel) => DK.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
   const nb = await box("nav.nav"), mb = await box("main.main"); ok(nb.x === 0 && nb.h > nb.w && mb.x >= nb.w - 1 && mb.w > 1100, "데스크탑: 메뉴는 왼쪽, 본문은 나머지 폭 전부 " + JSON.stringify([nb, mb]));
-  for (const [w, h] of [[1024, 768], [1440, 900]]) { await DK.setViewportSize({ width: w, height: h }); for (const k of ["home", "schedule", "assign", "member", "usage", "inbox", "workout", "nutrition", "stats", "admin"]) { await tab(DK, k); await overflowCheck(DK, `${w}px ${k}`); } }
+  for (const [w, h] of [[1024, 768], [1440, 900]]) { await DK.setViewportSize({ width: w, height: h }); for (const k of ["home", "schedule", "assign", "member", "usage", "inbox", "workout", "nutrition", "stats", "staff", "admin"]) { await tab(DK, k); await overflowCheck(DK, `${w}px ${k}`); if (k === "staff") { await DK.waitForSelector("#st-save"); await shot(DK, "desktop-staff-" + w); } } }
   await tab(DK, "member"); const other = await DK.$eval(".mlrow:not(.on)", (e) => e.dataset.member); await DK.click(`.mlrow[data-member="${other}"] .minfo`); await wait(200);
   ok(await DK.inputValue("#m-name") === other && (await box(".mdlist")).x < (await box("#m-name")).x, "데스크탑: 목록에서 고르면 옆에 그 회원 정보");
   await DK.click('button[aria-label="계정과 저장 상태"]'); await DK.waitForSelector(".sheet"); await DK.keyboard.press("Escape"); await wait(200); ok(!(await DK.$(".sheet")), "데스크탑: Esc로 옆 창 닫기");

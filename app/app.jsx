@@ -1049,7 +1049,7 @@ async function loadServer(sb, user) {
   const staffOf = (id) => cstaff.filter((s) => s.user_id === id);
   const people = Object.fromEntries(profs.map((p) => [p.id, { name: tNameOf(p), realName: p.display_name || "", role: isT(p) ? "trainer" : "member", master: !!p.is_master, admin: p.role === "admin", centers: staffOf(p.id).map((s) => s.center_id), plan: p.plan || null, tprofile: p.tprofile || {}, subUntil: p.sub_until || null }]));
   const staff = profs.filter(isT).map((p) => ({ id: p.id, name: tNameOf(p), role: "trainer", tprofile: p.tprofile || {} }));
-  // 관리 탭: 지금 센터의 직원 (이름은 실명, 역할은 이 센터에서의 역할)
+  // 강사·관리 탭: 지금 센터의 직원 (이름은 실명, 역할은 이 센터에서의 역할)
   const centerStaff = cstaff.filter((s) => s.center_id === act).map((s) => ({ id: s.user_id, name: people[s.user_id]?.realName || people[s.user_id]?.name || "강사", role: s.role }));
   const allMembers = mem.map((r) => fromMemberRow(r, user.id, links, cmem));
   const members = !master ? allMembers : allMembers.filter((m) => (act === NO_CENTER ? !m.centers.length : m.centers.includes(act)));
@@ -4245,15 +4245,10 @@ function CenterCard({ m }) {
   );
 }
 
-/* 관리 탭: 센터 관리자는 자기 센터, 마스터는 고른 센터 + 모든 센터·계정 */
-function AdminTab() {
-  const { srv, db, openAdd } = useStore();
-  const [view, setView] = useState(srv.act === NO_CENTER ? "accounts" : "staff");
-  useTabCmd("tempt-admin", (x) => { if (x.view) setView(x.view); });
-  const [codes, setCodes] = useState(null), [err, setErr] = useState(""), [busy, setBusy] = useState(false), [q, setQ] = useState("");
-  const adminIds = srv.myCenters.filter((c) => c.role === "admin").map((c) => c.id);
-  const trainers = srv.centerStaff, center = srv.act !== NO_CENTER;
-  useEffect(() => { setCodes(null); if (!center) return; srv.sb.rpc("my_center_codes").then(({ data, error }) => { if (error) setErr(errMsg(error)); else setCodes((data || []).find((c) => c.id === srv.act) || null); }); }, [srv.act]);
+/* 관리·강사 탭 공용: 서버 함수 부르기, 여러 회원 한 번에 배정 */
+function useAdminCalls() {
+  const { srv } = useStore();
+  const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const call = async (fn, args) => {
     setBusy(true); setErr("");
     await srv.flush();
@@ -4271,6 +4266,20 @@ function AdminTab() {
     if (fail) setErr(`${fail}명은 배정하지 못했어요. 다시 시도해 주세요.`);
     return mids.length - fail;
   };
+  return { call, assignMany, busy, err, setErr };
+}
+const openStaff = (id) => { tabCmd("tempt-staff", { open: id }); window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "staff" } })); };
+
+/* 관리 탭: 센터 관리자는 자기 센터, 마스터는 고른 센터 + 모든 센터·계정. 강사 정보는 강사 탭 */
+function AdminTab() {
+  const { srv, db, openAdd } = useStore();
+  const [view, setView] = useState(srv.act === NO_CENTER ? "accounts" : "assign");
+  useTabCmd("tempt-admin", (x) => { if (x.view) setView(x.view); });
+  const { call, assignMany, busy, err, setErr } = useAdminCalls();
+  const [codes, setCodes] = useState(null), [q, setQ] = useState("");
+  const adminIds = srv.myCenters.filter((c) => c.role === "admin").map((c) => c.id);
+  const trainers = srv.centerStaff, center = srv.act !== NO_CENTER;
+  useEffect(() => { setCodes(null); if (!center) return; srv.sb.rpc("my_center_codes").then(({ data, error }) => { if (error) setErr(errMsg(error)); else setCodes((data || []).find((c) => c.id === srv.act) || null); }); }, [srv.act]);
   const accounts = srv.master && (view === "centers" || view === "accounts");
   const [bulkT, setBulkT] = useState("");
   // 배정할 수 있는 강사: 이 관리자 계정(센터)에 등록된 강사만
@@ -4280,14 +4289,13 @@ function AdminTab() {
   const list = sortMembers(centerMembers.filter((m) => matchMember(m, q)));
   return (
     <div className="stack">
-      {srv.master && <div id="adm-top"><Seg value={accounts ? view : "center"} options={[["center", "센터 관리"], ["centers", "모든 센터"], ["accounts", "계정·구독"]]} onChange={(v) => { setView(v === "center" ? "staff" : v); setErr(""); }} /></div>}
+      {srv.master && <div id="adm-top"><Seg value={accounts ? view : "center"} options={[["center", "센터 관리"], ["centers", "모든 센터"], ["accounts", "계정·구독"]]} onChange={(v) => { setView(v === "center" ? "assign" : v); setErr(""); }} /></div>}
       {view === "centers" && srv.master && <MasterAdmins />}
       {view === "accounts" && srv.master && <MasterTab />}
       {!accounts && !center && <Card title="센터를 골라 주세요"><p className="small muted">오른쪽 위 ‘센터 없음’을 눌러 관리할 센터를 고르세요. 센터 없는 회원은 회원 탭에, 개인 강사는 계정·구독에 있어요.</p></Card>}
       {!accounts && center && <>
       <p className="small muted" id="adm-center">센터: <b>{srv.centerNames[srv.act]}</b></p>
-      <div id="adm-view"><Seg value={view} options={[["staff", "강사 관리"], ["assign", "회원 배정"], ["codes", "가입 코드"]]} onChange={(v) => { setView(v); setErr(""); }} /></div>
-      {view === "staff" && <StaffAdmin trainers={trainers} call={call} assignMany={assignMany} busy={busy} />}
+      <div id="adm-view"><Seg value={view} options={[["assign", "회원 배정"], ["codes", "가입 코드"]]} onChange={(v) => { setView(v); setErr(""); }} /></div>
       {view === "codes" && <Card title="가입 코드" right={<span className="muted small">강사 가입에 필요</span>}>
         {codes ? <div className="codes">
           <div><span className="muted small">강사 가입 코드</span><b id="trainer-code">{codes.trainer_code}</b><button className="btn ghost small" disabled={busy} onClick={() => regen("trainer")}>새로 발급</button></div>
@@ -4295,7 +4303,7 @@ function AdminTab() {
         <p className="small muted">새 강사에게 강사 코드를 알려 주면 가입할 때 ‘강사’를 고르고 이 코드를 넣어 이 센터에 들어옵니다. 이미 가입한 개인 강사는 사람 아이콘 › 센터에 들어가기에서 넣으면 돼요. 회원은 코드 없이 가입하고, 회원 화면의 초대 코드로 센터에 연결해요. 새로 발급하면 예전 코드는 더 이상 쓸 수 없습니다(이미 가입한 계정은 그대로). 관리자 계정은 마스터만 만들 수 있어요.</p>
       </Card>}
       {view === "assign" && <Card title="회원 배정" right={<span className="muted small">{centerMembers.length}명</span>}>
-        <p className="small muted">한 회원에 강사를 여러 명 배정할 수 있고, 같이 배정된 강사끼리 그 회원의 기록을 함께 보고 씁니다. 강사 쪽에서 보려면 강사 관리에서 강사를 누르세요.</p>
+        <p className="small muted">한 회원에 강사를 여러 명 배정할 수 있고, 같이 배정된 강사끼리 그 회원의 기록을 함께 보고 씁니다. 강사 이름을 누르면 강사 탭에서 그 강사의 정보가 열려요.</p>
         <button className="btn small" aria-label="회원 추가" onClick={openAdd}>+ 회원 추가</button>
         <div className="bulk" id="bulk">
           <b className="small">여러 명 한 번에 배정</b>
@@ -4309,7 +4317,7 @@ function AdminTab() {
           <div key={m.id} className="assign" data-member={m.name}>
             <div className="assign-h"><b>{m.name}</b><span className={"pill" + (m.linked ? " ok" : "")}>{m.linked ? "앱 연결됨" : "초대 " + (m.inviteCode || "…")}</span></div>
             <div className="chips">
-              {ids.map((id) => <span key={id} className="chip t">{staffNames(trainers, [id])}<button className="x" aria-label="배정 해제" disabled={busy} onClick={() => call("unassign_trainer", { mid: m.id, tid: id })}>×</button></span>)}
+              {ids.map((id) => <span key={id} className="chip t"><button type="button" className="linkbtn" onClick={() => openStaff(id)}>{staffNames(trainers, [id])}</button><button className="x" aria-label="배정 해제" disabled={busy} onClick={() => call("unassign_trainer", { mid: m.id, tid: id })}>×</button></span>)}
               {!ids.length && <span className="muted small">담당 없음</span>}
               {rest.length > 0 && <select className="assign-add" value="" disabled={busy} onChange={(e) => e.target.value && call("assign_trainer", { mid: m.id, tid: e.target.value })}>
                 <option value="">+ 강사 배정</option>{rest.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
@@ -4354,13 +4362,28 @@ function PickMembers({ members, who, busy, onAssign, onClose }) {
   );
 }
 
-/* 강사 관리: 이름·역할·연락처·관리자 메모, 담당 회원, 수업 기록 */
-function StaffAdmin({ trainers, call, assignMany, busy }) {
+/* 강사 탭 (관리자): 센터 강사의 정보 적기, 담당 회원, 수업 기록. 연락처·메모는 staff_notes, 이 센터에서의 근무 정보는 staff_info */
+const STAFF_WORK = ["정규", "프리랜서", "파트타임"];
+const INFO_BLANK = { joined: "", work: "", hours: "", cats: [], certs: "" };
+function StaffTab() {
   const { srv, db } = useStore();
-  const [q, setQ] = useState(""), [open, setOpen] = useState(null), [notes, setNotes] = useState({});
-  const loadNotes = () => srv.sb.from("staff_notes").select("*").then(({ data }) => setNotes(Object.fromEntries((data || []).map((n) => [n.trainer_id, n]))));
-  useEffect(() => { loadNotes(); }, []);
-  const ym = todayISO().slice(0, 7);
+  const { call, assignMany, busy, err } = useAdminCalls();
+  const wide = useWide(), trainers = srv.centerStaff, center = srv.act !== NO_CENTER;
+  const [q, setQ] = useState(""), [open, setOpen] = useState(null), [notes, setNotes] = useState(null), [bad, setBad] = useState(false);
+  useTabCmd("tempt-staff", (x) => { if (x.open) { setQ(""); setOpen(x.open); } });
+  // 다 불러온 뒤에만 고칠 수 있게 (못 불러온 채 저장하면 적어 둔 내용이 빈칸으로 덮임)
+  const load = async () => {
+    setBad(false);
+    const [n, i] = await Promise.all([srv.sb.from("staff_notes").select("*"), srv.sb.from("staff_info").select("*").eq("center_id", srv.act)]);
+    if (n.error || i.error) { setBad(true); return; }
+    const o = {};
+    n.data.forEach((x) => { o[x.trainer_id] = { phone: x.phone, memo: x.memo }; });
+    i.data.forEach((x) => { o[x.trainer_id] = { ...o[x.trainer_id], info: x.info }; });
+    setNotes(o);
+  };
+  useEffect(() => { setNotes(null); setOpen((id) => (trainers.some((t) => t.id === id) ? id : null)); if (center) load(); }, [srv.act]);
+  if (!center) return <Card title="센터를 골라 주세요"><p className="small muted">오른쪽 위 ‘센터 없음’을 눌러 강사를 볼 센터를 고르세요. 센터 없는 개인 강사는 관리 탭 › 계정·구독에 있어요.</p></Card>;
+  const N = notes || {}, ym = todayISO().slice(0, 7);
   const stat = (t) => {
     const members = db.members.filter((m) => (m.trainerIds || []).includes(t.id));
     const cls = db.sessions.filter((s) => (s.trainerIds || []).includes(t.id)).sort((a, b) => (b.date + (b.time || "")).localeCompare(a.date + (a.time || "")));
@@ -4369,49 +4392,84 @@ function StaffAdmin({ trainers, call, assignMany, busy }) {
     return { members, cls, month };
   };
   const qq = q.trim().replace(/\s/g, "").toLowerCase();
-  const list = sortMembers(trainers.filter((t) => !qq || t.name.replace(/\s/g, "").toLowerCase().includes(qq) || (notes[t.id]?.phone || "").replace(/\D/g, "").includes(qq.replace(/\D/g, "") || "#")));
-  return (
-    <Card title="강사" right={<span className="muted small">{trainers.length}명</span>}>
+  const list = sortMembers(trainers.filter((t) => !qq || t.name.replace(/\s/g, "").toLowerCase().includes(qq) || (N[t.id]?.phone || "").replace(/\D/g, "").includes(qq.replace(/\D/g, "") || "#")));
+  const detail = (t) => (bad ? <p className="small errtxt" id="st-bad">강사 정보를 불러오지 못했어요. <button type="button" className="linkbtn" onClick={load}>다시 시도</button></p>
+    : !notes ? <p className="small muted">불러오는 중…</p>
+    : <StaffDetail key={t.id} t={t} note={N[t.id] || {}} st={stat(t)} call={call} assignMany={assignMany} busy={busy} onSaved={load} />);
+  const hasTrainer = trainers.some((t) => t.role === "trainer");
+  // 넓은 화면은 늘 한 명을 옆에 펼쳐 둠
+  const sel = wide ? list.find((t) => t.id === open) || list.find((t) => t.role === "trainer") || list[0] : null;
+  const listCard = (
+    <Card title="강사" right={<span className="muted small">{srv.centerNames[srv.act]} · {trainers.length}명</span>}>
       <input id="st-q" className="search" type="search" placeholder="강사 이름·연락처 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+      {!hasTrainer && <p className="small muted" id="st-none">아직 이 센터에 들어온 강사가 없어요. 강사 가입 코드를 보내 주세요.</p>}
       {list.length === 0 && <p className="small muted center">조건에 맞는 강사가 없습니다.</p>}
-      <ul className="mlist">{list.map((t) => { const st = stat(t), isOpen = open === t.id; return (
+      <ul className="mlist">{list.map((t) => { const st = stat(t), i = N[t.id]?.info || {}, isOpen = wide ? sel === t : open === t.id; return (
         <li key={t.id} className={"exrow" + (isOpen ? " open" : "")} data-staff={t.name}>
-          <button className="mrow" onClick={() => setOpen(isOpen ? null : t.id)} aria-expanded={isOpen}>
+          <button className="mrow" onClick={() => setOpen(isOpen && !wide ? null : t.id)} aria-expanded={isOpen}>
             <span className="mname">{t.name}</span>
             <span className="muted small mlast">{ROLE_NAME[t.role]}{t.id === srv.user.id ? " · 나" : ""}</span>
-            <span className="muted small">담당 {st.members.length}명 · 이번 달 수업 {st.month}회{notes[t.id]?.phone ? ` · ${notes[t.id].phone}` : ""}</span>
+            <span className="muted small">담당 {st.members.length}명 · 이번 달 수업 {st.month}회{[...(i.cats || []).map((k) => (CATS.find(([c]) => c === k) || [])[1]), i.work, N[t.id]?.phone].filter(Boolean).map((x) => ` · ${x}`).join("")}</span>
           </button>
-          {isOpen && <StaffDetail t={t} note={notes[t.id] || {}} st={st} call={call} assignMany={assignMany} busy={busy} onSaved={loadNotes} />}
+          {isOpen && !wide && detail(t)}
         </li>); })}</ul>
+      <button type="button" className="btn ghost small" id="st-invite" style={{ marginTop: 12 }} onClick={() => { tabCmd("tempt-admin", { view: "codes" }); window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "admin" } })); }}>강사 초대하기 · 가입 코드 보기</button>
     </Card>
+  );
+  return (
+    <div className="stack" id="staff-tab">
+      {wide ? <div className="mdsplit"><div className="mdlist">{listCard}</div>{sel && <Card title={sel.name} right={<span className="muted small">{ROLE_NAME[sel.role]}</span>}>{detail(sel)}</Card>}</div> : listCard}
+      {err && <p className="small errtxt" id="adm-err">{err}</p>}
+    </div>
   );
 }
 function StaffDetail({ t, note, st, call, assignMany, busy, onSaved }) {
   const { srv, db, openMember } = useStore();
   const self = t.id === srv.user.id;
-  const [f, setF] = useState({ name: t.name, role: t.role, phone: note.phone || "", memo: note.memo || "" });
-  useEffect(() => { setF({ name: t.name, role: t.role, phone: note.phone || "", memo: note.memo || "" }); }, [t.name, t.role, note.phone, note.memo]);
+  const locked = t.role === "admin" && !self && !srv.master; // 다른 관리자의 정보는 마스터만 고침 (서버도 같음)
+  const base = { name: t.name, role: t.role, phone: note.phone || "", memo: note.memo || "" }, info0 = { ...INFO_BLANK, ...(note.info || {}) };
+  const [f, setF] = useState(base), [info, setInfo] = useState(info0);
+  const k0 = JSON.stringify([base, info0]);
+  useEffect(() => { setF(base); setInfo(info0); }, [k0]);
   const [msg, setMsg] = useState("");
-  const dirty = f.name !== t.name || f.role !== t.role || f.phone !== (note.phone || "") || f.memo !== (note.memo || "");
-  const save = async () => { setMsg(""); const r = await call("save_staff", { tid: t.id, nm: f.name, rl: f.role, ph: f.phone.trim(), mm: f.memo }); if (r) { await onSaved(); setMsg(f.role === "member" ? "강사에서 해제했어요." : "저장했어요."); } };
+  const dirtyA = JSON.stringify(f) !== JSON.stringify(base), dirtyB = JSON.stringify(info) !== JSON.stringify(info0), dirty = dirtyA || dirtyB;
+  const out = f.role === "member" && f.role !== t.role;
+  const save = async () => {
+    setMsg("");
+    // 근무 정보를 먼저: 앞 호출이 끝나면 화면을 새로 불러오므로
+    if (dirtyB && !out && !(await call("save_staff_info", { c: srv.act, tid: t.id, inf: info }))) return;
+    if (dirtyA && !(await call("save_staff", { tid: t.id, nm: f.name, rl: f.role, ph: f.phone.trim(), mm: f.memo }))) { await onSaved(); return; }
+    await onSaved(); setMsg("저장했어요.");
+  };
   const adminIds = srv.myCenters.filter((c) => c.role === "admin").map((c) => c.id);
   const rest = sortMembers(db.members.filter((m) => (m.centers || []).some((c) => adminIds.includes(c)) && !(m.trainerIds || []).includes(t.id)));
   const mname = (id) => db.members.find((m) => m.id === id)?.name || "회원";
   const [picking, setPicking] = useState(false);
+  const tp = PEOPLE[t.id]?.tprofile || {}, own = [tp.career, tp.certs].filter(Boolean).join(" / ");
+  const setI = (k, v) => setInfo({ ...info, [k]: v });
   return (
     <div className="exedit staffedit" onClick={(ev) => ev.stopPropagation()}>
+      {locked && <p className="small muted" id="st-locked">다른 관리자의 정보는 마스터만 고칠 수 있어요.</p>}
+      <fieldset className="plain" disabled={locked}>
       <div className="form cols">
         <Field label="이름"><input id="st-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
-        <Field label="연락처"><input id="st-phone" type="tel" inputMode="tel" placeholder="010-0000-0000" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
+        <Field label="연락처"><input id="st-phone" type="tel" inputMode="tel" maxLength={30} placeholder="010-0000-0000" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
         <Field label="역할" hint={self ? "내 역할은 마스터가 바꿀 수 있어요" : ""}><select id="st-role" value={f.role} disabled={self || (t.role === "admin" && !srv.master)} onChange={(e) => setF({ ...f, role: e.target.value })}>
           <option value="trainer">강사</option>{(srv.master || t.role === "admin") && <option value="admin">관리자</option>}<option value="member">센터에서 강사 해제</option></select></Field>
+        <Field label="근무 형태"><select id="st-work" value={info.work} onChange={(e) => setI("work", e.target.value)}><option value="">선택 안 함</option>{STAFF_WORK.map((w) => <option key={w}>{w}</option>)}</select></Field>
+        <Field label="입사일"><input id="st-joined" type="date" value={info.joined} onChange={(e) => setI("joined", e.target.value)} /></Field>
       </div>
-      <Field label="관리자 메모" hint="관리자만 볼 수 있어요"><textarea id="st-memo" rows="2" placeholder="예: 화·목 저녁 근무, 필라테스 자격 보유" value={f.memo} onChange={(e) => setF({ ...f, memo: e.target.value })} /></Field>
-      {f.role === "member" && f.role !== t.role && <p className="warn small">해제하면 이 센터에서 빠지고 담당 회원 {st.members.length}명의 배정과 앞으로의 수업 일정이 모두 풀려요. 회원과 지난 기록은 센터에 남고, 그 강사는 센터 없는 개인 강사가 돼요.</p>}
-      <div className="row">
-        <button className={"btn small" + (f.role === "member" && f.role !== t.role ? " danger" : "")} id="st-save" disabled={busy || !dirty || !f.name.trim()} onClick={save}>{f.role === "member" && f.role !== t.role ? "강사 해제" : "저장"}</button>
-        {msg && <span className="small muted" id="st-msg">{msg}</span>}
-      </div>
+      <div className="field"><span>담당 종목</span><div className="chips" id="st-cats">{CATS.map(([k, l]) => <button key={k} type="button" className={"chip tog" + (info.cats.includes(k) ? " on" : "")} aria-pressed={info.cats.includes(k)}
+        onClick={() => setI("cats", CATS.map(([c]) => c).filter((c) => (c === k) !== info.cats.includes(c)))}>{l}</button>)}</div></div>
+      <Field label="근무 요일·시간"><input id="st-hours" maxLength={200} placeholder="예: 월·수·금 14:00~22:00" value={info.hours} onChange={(e) => setI("hours", e.target.value)} /></Field>
+      <Field label="자격·경력" hint={own ? "강사가 직접 쓴 프로필: " + own : ""}><textarea id="st-certs" rows="2" maxLength={1000} placeholder="예: 생활스포츠지도사 2급, 필라테스 지도자, 경력 5년" value={info.certs} onChange={(e) => setI("certs", e.target.value)} /></Field>
+      <Field label="관리자 메모" hint="연락처부터 메모까지 적은 내용은 관리자만 볼 수 있어요"><textarea id="st-memo" rows="2" maxLength={2000} placeholder="예: 신규 상담 가능, 12월 휴가 예정" value={f.memo} onChange={(e) => setF({ ...f, memo: e.target.value })} /></Field>
+      </fieldset>
+      {out && <p className="warn small">해제하면 이 센터에서 빠지고 여기 적은 근무 정보가 지워지며, 담당 회원 {st.members.length}명의 배정과 앞으로의 수업 일정이 모두 풀려요. 회원과 지난 기록은 센터에 남고, 그 강사는 센터 없는 개인 강사가 돼요.</p>}
+      {!locked && <div className="row">
+        <button className={"btn small" + (out ? " danger" : "")} id="st-save" disabled={busy || !dirty || !f.name.trim()} onClick={save}>{out ? "강사 해제" : "저장"}</button>
+        {msg && !dirty && <span className="small muted" id="st-msg">{msg}</span>}
+      </div>}
 
       <div className="field"><span>담당 회원 {st.members.length}명</span>
         <div className="chips" id="st-members">
@@ -4745,7 +4803,7 @@ function TrainerPlanCard() {
 const TABS_LOCAL = [["home", "홈"], ["member", "회원"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
 const TABS_TRAINER = [["home", "홈"], ["schedule", "일정"], ["member", "회원"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
 const TABS_MEMBER = [["home", "홈"], ["schedule", "일정"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"], ["member", "내 정보"]];
-const ADMIN_TAB = ["admin", "관리"];
+const TABS_ADMIN = [...TABS_TRAINER.flatMap((t) => (t[0] === "member" ? [t, ["staff", "강사"]] : [t])), ["admin", "관리"]]; // 센터 관리자·마스터
 // 한 탭 안에서 위쪽 버튼으로 나눠 보는 화면 (아래 탭 수 줄이기)
 const SUBTABS = { schedule: [["schedule", "캘린더"], ["assign", "과제"]], member: [["member", "내 정보"], ["trainers", "내 강사"]], memberT: [["member", "회원"], ["usage", "소진률"], ["inbox", "문의"]] };
 const PARENT = { assign: "schedule", trainers: "member", usage: "member", inbox: "member" };
@@ -4804,6 +4862,7 @@ const ICONS = {
   schedule: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h3v3H8z",
   assign: "M8 4h8v3H8zM6 5H5v16h14V5h-1M8.5 13l2.5 2.5 4.5-5",
   trainers: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M17 7.5l1.2 2.3 2.5.4-1.8 1.8.4 2.5-2.3-1.2-2.3 1.2.4-2.5-1.8-1.8 2.5-.4z",
+  staff: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M17 7.5l1.2 2.3 2.5.4-1.8 1.8.4 2.5-2.3-1.2-2.3 1.2.4-2.5-1.8-1.8 2.5-.4z",
   stats: "M4 20V10M10 20V4M16 20v-7M22 20H2",
   nutrition: "M12 21c-4 0-7-3-7-7 0-3 2-6 7-7 5 1 7 4 7 7 0 4-3 7-7 7zM12 7c0-2 1-4 3-4",
   admin: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM9 12l2 2 4-4",
@@ -5066,7 +5125,7 @@ function App() {
     setFavs([...favs.filter((x) => EX[x]), e.id]); return true;
   };
   const ctx = { db, setDB, update, srv, toast, sync, favs, toggleFav, openMember: (id) => { update((x) => { x.activeId = id; }); go("member"); }, openAdd: () => setAdding(true), staff: srv ? staff : [], openRefs: (ids) => setRefs({ ids }) };
-  const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : srv.admin ? [...TABS_TRAINER, ADMIN_TAB] : TABS_TRAINER;
+  const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : srv.admin ? TABS_ADMIN : TABS_TRAINER;
   const subOk = (k) => PARENT[k] && tabs.some(([t]) => t === PARENT[k]) && (k !== "trainers" || role === "member") && ((k !== "usage" && k !== "inbox") || (mode === "server" && role === "trainer"));
   const cur = tabs.some(([k]) => k === tab) || subOk(tab) ? tab : "home";
   const navOn = PARENT[cur] && subOk(cur) ? PARENT[cur] : cur;
@@ -5115,6 +5174,7 @@ function App() {
       if (cur === "trainers") return <div className="stack" id="sub-member">{subSeg("member")}<TrainersTab /></div>;
       if (cur === "usage") return <div className="stack" id="sub-member">{subSeg("member")}<UsageTab /></div>;
       if (cur === "inbox") return <div className="stack" id="sub-member">{subSeg("member")}<InboxTab /></div>;
+      if (cur === "staff") return <StaffTab />;
       if (cur === "admin") return <AdminTab />;
       if (srv.wantAdmin) return <AdminActivate />;
     }
