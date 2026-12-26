@@ -175,6 +175,11 @@ sql(sale("trA"))
 check("관리자가 시작일·종료일 수정", ok("수정", "adminA", "update packages set starts_on='2027-01-05', expires_on='2027-04-01' where id='ps'", "select starts_on||' '||expires_on||' '||trainer_id from packages where id='ps'"), "2027-01-05 2027-04-01 " + U["trA"])
 no("다른 센터 관리자는 못 고침", "adminB", "update packages set expires_on='2028-01-01' where id='ps' returning id"); no("다른 강사는 못 고침", "trA2", "update packages set expires_on='2028-01-01' where id='ps' returning id")
 no("다른 센터 관리자는 못 지움", "adminB", "delete from packages where id='ps' returning id"); no("회원은 못 고침", "mem", "update packages set price=1 where id='ps' returning id")
+shp = lambda i, k, n: f"insert into products(id, center_id, name, total, price, share, share_count) values ('{i}','{A}','듀엣',10,50000,{k},{n})"
+check("공유 상품 저장", ok("공유", "adminA", shp("sh", "'lesson'", 2), "select share||share_count from products where id='sh'"), "lesson2")
+no("공유 인원 없는 공유 상품", "adminA", shp("sh", "'session'", "null"), "products_share_pair")
+no("공유 안 하는데 인원만 있음", "adminA", shp("sh", "''", 2), "products_share_pair")
+no("혼자 공유", "adminA", shp("sh", "'lesson'", 1), "share_count")
 sql("delete from packages where id='ps'; delete from products; delete from product_categories")
 
 print("4. 강사")

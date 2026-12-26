@@ -871,6 +871,11 @@ create index if not exists products_center_idx on public.products(center_id);
 alter table public.products add column if not exists category_id text references public.product_categories(id) on delete set null;   -- 비어 있으면 종목 없음
 alter table public.products add column if not exists valid_days int check (valid_days between 1 and 3650);   -- 수업 기한: 시작일부터 며칠
 create index if not exists products_category_idx on public.products(category_id);
+-- 공유 상품: session = 산 세션을 여럿이 나눠 씀, lesson = 수업을 여럿이 같이 들음(price는 1인 가격, 총 결제 금액은 앱이 price × share_count로 계산)
+alter table public.products add column if not exists share text not null default '' check (share in ('', 'session', 'lesson'));
+alter table public.products add column if not exists share_count int check (share_count between 2 and 20);
+alter table public.products drop constraint if exists products_share_pair;
+alter table public.products add constraint products_share_pair check ((share = '') = (share_count is null));
 -- 카테고리와 상품 공용: 만든 센터는 못 바꿈. 상품은 자기 센터 카테고리만. per_days(1회당 며칠)는 소진 속도 계산용으로 기한 ÷ 수업 수
 create or replace function public.product_stamp() returns trigger
 language plpgsql security definer set search_path = public as $$

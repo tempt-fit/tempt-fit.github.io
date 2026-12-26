@@ -991,7 +991,7 @@ const fromMealRow = (r) => ({ id: r.id, memberId: r.member_id, date: String(r.da
 const TABLES = [["members", memberRow], ["measurements", measRow], ["sessions", sessRow], ["exercises", exRow], ["meals", mealRow]];
 // 일정·패키지·요청·과제 (서버 함수와 직접 저장, 계산은 앱)
 const fromPkgRow = (r) => ({ id: r.id, trainerId: r.trainer_id, memberId: r.member_id, total: r.total, perDays: r.per_days, startsOn: String(r.starts_on).slice(0, 10), expiresOn: String(r.expires_on).slice(0, 10), note: r.note || "", productId: r.product_id || null, productName: r.product_name || "", price: r.price, createdAt: r.created_at });
-const fromProdRow = (r) => ({ id: r.id, centerId: r.center_id, name: r.name || "", cat: r.category_id || "", total: r.total, days: r.valid_days, price: r.price, note: r.note || "", active: r.active !== false, createdAt: r.created_at });
+const fromProdRow = (r) => ({ id: r.id, centerId: r.center_id, name: r.name || "", cat: r.category_id || "", total: r.total, days: r.valid_days, price: r.price, note: r.note || "", active: r.active !== false, share: r.share || "", shareN: r.share_count || "", createdAt: r.created_at });
 const fromSchRow = (r) => ({ id: r.id, trainerId: r.trainer_id, memberId: r.member_id, kind: r.kind, at: new Date(r.starts_at), minutes: r.minutes, status: r.status, packageId: r.package_id, plan: r.plan || [], note: r.note || "", cancelReason: r.cancel_reason || "" });
 const fromReqRow = (r) => ({ id: r.id, kind: r.kind, memberId: r.member_id, trainerId: r.trainer_id, scheduleId: r.schedule_id, at: r.want_at ? new Date(r.want_at) : null, minutes: r.minutes, reason: r.reason || "", status: r.status, createdAt: r.created_at, decidedAt: r.decided_at });
 const fromAsRow = (r) => ({ id: r.id, trainerId: r.trainer_id, memberId: r.member_id, title: r.title || "", items: r.items || [], dueOn: String(r.due_on).slice(0, 10), note: r.note || "", doneAt: r.done_at ? new Date(r.done_at) : null, photos: r.photos || [], memberNote: r.member_note || "", self: !!r.self, createdAt: r.created_at });
@@ -3606,7 +3606,35 @@ const DAYS_PER = 5; // 수업 기한 기본값: 1회당 5일 (센터 기준). �
 const daysFor = (total, old, days) => (isInt(total, 1, 500) && (String(days).trim() === "" || !isInt(old, 1, 500) || +days === +old * DAYS_PER) ? +total * DAYS_PER : days);
 const priceOk = (v) => String(v).trim() === "" || isInt(v, 0, 100000000);
 const toPrice = (v) => (String(v).trim() === "" ? null : +v);
-const prodLine = (p) => `수업 ${p.total}회 · 기한 ${p.days}일 · ${p.price == null ? "가격 미정" : won(p.price)}`;
+// 공유 상품. 세션 공유: 산 세션을 여럿이 나눠 씀(가격은 그대로), 레슨 공유: 수업을 여럿이 같이 들음(적은 가격은 1인 가격, 총 결제 금액 = 가격 × 인원)
+const SHARE = { session: "세션 공유", lesson: "레슨 공유" };
+const SHARE_MAX = 20;
+const shareText = (p) => (SHARE[p.share] ? `${SHARE[p.share]} ${p.shareN}명` : "");
+const isPrice = (v) => v != null && String(v).trim() !== "" && priceOk(v);
+const shareSum = (p) => (p.share === "lesson" && isPrice(p.price) && isInt(p.shareN, 2, SHARE_MAX) ? +p.price * +p.shareN : null);
+const priceText = (p) => (p.price == null ? "가격 미정" : shareSum(p) != null ? `1인 ${won(p.price)} · 총 ${won(shareSum(p))}` : won(p.price));
+const prodLine = (p) => [`수업 ${p.total}회`, `기한 ${p.days}일`, shareText(p), priceText(p)].filter(Boolean).join(" · ");
+// 총 결제 금액 줄 (레슨 공유일 때만)
+function ShareSum({ p }) {
+  if (p.share !== "lesson") return null;
+  const sum = shareSum(p);
+  return <div className="sharesum" id="share-sum"><span className="small">총 결제 금액</span>{sum == null ? <span className="small muted">가격과 공유 인원을 적으면 계산돼요</span> : <span><b className="gold">{won(sum)}</b> <span className="small muted">{won(+p.price)} × {p.shareN}명</span></span>}</div>;
+}
+// 가격 칸: 1,000 단위 쉼표를 자동으로 넣음. 값은 숫자만 넘기고, 중간을 고쳐도 커서는 제자리
+const commas = (v) => String(v ?? "").replace(/\B(?=(\d{3})+$)/g, ",");
+function PriceInput({ value, onChange, ...rest }) {
+  const ref = useRef(null), right = useRef(null);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (right.current == null || !el || document.activeElement !== el) return;
+    let i = el.value.length; for (let n = right.current; i > 0 && n > 0; i--) if (el.value[i - 1] !== ",") n--;
+    right.current = null; el.setSelectionRange(i, i);
+  });
+  return <input ref={ref} type="text" inputMode="numeric" autoComplete="off" {...rest} value={commas(value)} onChange={(e) => {
+    const t = e.target; right.current = t.value.slice(t.selectionStart ?? t.value.length).replace(/\D/g, "").length;
+    onChange(t.value.replace(/\D/g, "").replace(/^0+(?=\d)/, "").slice(0, 9));
+  }} />;
+}
 const byKo = (a, b) => a.name.localeCompare(b.name, "ko", { numeric: true }); // 11회, 22회, 100회 순
 // 종목 카테고리별로 묶기 (만든 순서, 종목 없는 상품은 끝)
 function prodGroups(db, list, cids) {
@@ -3633,6 +3661,7 @@ function SellSheet({ product, member, onClose }) {
   const owners = !m || !srv.admin ? [] : [...(m.trainerIds || []).filter((t) => t !== srv.user.id && (srv.master || srv.centerStaff.some((s) => s.id === t))), srv.user.id];
   const owner = owners.includes(tid) ? tid : owners[0] || srv.user.id;
   const upd = (k, v) => setF((x) => { const n = { ...x, [k]: v }; if (k === "total" && !x.productId) n.days = daysFor(v, x.total, x.days); if ((k === "total" || k === "days" || k === "startsOn") && isInt(n.days, 1, 3650) && n.startsOn) n.expiresOn = addDays(n.startsOn, +n.days); if (k === "expiresOn" && v && n.startsOn) n.days = Math.max(0, dayDiff(n.startsOn, v)); return n; });
+  const sold = product || prods.find((p) => p.id === f.productId); // 고른 상품 (직접 입력이면 없음)
   const good = m && isInt(f.total, 1, 500) && f.startsOn && f.expiresOn && f.expiresOn >= f.startsOn && priceOk(f.price);
   const sell = async () => {
     setBusy(true);
@@ -3661,8 +3690,10 @@ function SellSheet({ product, member, onClose }) {
         <Field label="수업 기한 (일)"><input id="pkg-days" type="number" inputMode="numeric" min="1" max="3650" value={f.days} onChange={(e) => upd("days", e.target.value)} /></Field>
         <Field label="시작일"><input id="pkg-start" type="date" value={f.startsOn} onChange={(e) => upd("startsOn", e.target.value)} /></Field>
         <Field label="종료일"><input id="pkg-exp" type="date" min={f.startsOn} value={f.expiresOn} onChange={(e) => upd("expiresOn", e.target.value)} /></Field>
-        <Field label="판매 가격 (원)"><input id="pkg-price" type="number" inputMode="numeric" min="0" value={f.price} onChange={(e) => upd("price", e.target.value)} placeholder="가격 미정" /></Field>
+        <Field label="판매 가격 (원)"><PriceInput id="pkg-price" value={f.price} onChange={(v) => upd("price", v)} placeholder="가격 미정" /></Field>
       </div>
+      {sold && <ShareSum p={{ ...sold, price: f.price }} />}
+      {sold && sold.share === "lesson" && <p className="small muted">이 회원에게는 1인 가격이 적혀요. 같이 듣는 회원에게도 각각 판매해 주세요.</p>}
       <Field label="메모 (선택)"><input id="pkg-note" value={f.note} onChange={(e) => upd("note", e.target.value)} placeholder="예: 재등록" /></Field>
       {f.startsOn && f.expiresOn && f.expiresOn < f.startsOn && <p className="small warn">종료일이 시작일보다 빨라요.</p>}
       <button className="btn wide" id="pkg-save" disabled={busy || !good} onClick={sell}>{busy ? "잠시만요…" : m ? "판매" : "회원을 먼저 골라 주세요"}</button>
@@ -3689,7 +3720,7 @@ function LessonTab() {
         {shown.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}>
           <h4>{g.name}{cids.length > 1 && g.id ? <span className="small muted"> · {srv.centerNames[g.centerId]}</span> : ""}</h4>
           <div className="lesson-grid">{g.items.map((p) => <button key={p.id} type="button" className="lesson" data-lesson={p.name} onClick={() => setSell(p)}>
-            <b>{p.name}</b><span className="small muted">수업 {p.total}회 · 기한 {p.days}일</span><span className="lesson-price">{p.price == null ? "가격 미정" : won(p.price)}</span>{p.note && <span className="small muted">{p.note}</span>}
+            <b>{p.name}</b><span className="small muted">수업 {p.total}회 · 기한 {p.days}일</span>{p.share && <span className="small muted">{shareText(p)}</span>}<span className="lesson-price">{p.price == null ? "가격 미정" : shareSum(p) != null ? "총 " + won(shareSum(p)) : won(p.price)}</span>{shareSum(p) != null && <span className="small muted">1인 {won(p.price)}</span>}{p.note && <span className="small muted">{p.note}</span>}
           </button>)}</div>
         </div>)}
       </>}
@@ -3726,7 +3757,7 @@ function PackageCard({ m }) {
             <Field label="시작일"><input id="pe-start" type="date" value={edit.startsOn} onChange={set("startsOn")} /></Field>
             <Field label="종료일"><input id="pe-exp" type="date" min={edit.startsOn} value={edit.expiresOn} onChange={set("expiresOn")} /></Field>
             <Field label="수업 수"><input id="pe-total" type="number" inputMode="numeric" min="1" max="500" value={edit.total} onChange={set("total")} /></Field>
-            <Field label="판매 가격 (원)"><input id="pe-price" type="number" inputMode="numeric" min="0" value={edit.price} onChange={set("price")} placeholder="가격 미정" /></Field>
+            <Field label="판매 가격 (원)"><PriceInput id="pe-price" value={edit.price} onChange={(v) => setEdit({ ...edit, price: v })} placeholder="가격 미정" /></Field>
           </div>
           {edit.startsOn && edit.expiresOn && edit.expiresOn < edit.startsOn && <p className="small warn">종료일이 시작일보다 빨라요.</p>}
           <div className="row"><button className="btn small" id="pe-save" disabled={busy || !good} onClick={() => save(p)}>저장</button><button className="btn ghost small" onClick={() => setEdit(null)}>취소</button></div>
@@ -4187,21 +4218,24 @@ function ProductAdmin() {
   const groups = prodGroups(db, list, [srv.act]).filter((g) => g.items.length);
   const used = (id) => (db.packages || []).filter((x) => x.productId === id).length;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const good = f && f.name.trim() && isInt(f.total, 1, 500) && isInt(f.days, 1, 3650) && priceOk(f.price);
+  const good = f && f.name.trim() && isInt(f.total, 1, 500) && isInt(f.days, 1, 3650) && priceOk(f.price) && (!f.share || isInt(f.shareN, 2, SHARE_MAX));
   const run = async (fn) => { setBusy(true); const r = await runSrv(srv, fn); setBusy(false); return r; };
   const save = async () => {
-    const row = { name: f.name.trim(), category_id: cats.some((c) => c.id === f.cat) ? f.cat : null, total: +f.total, valid_days: +f.days, price: toPrice(f.price), note: f.note.trim() };
+    const row = { name: f.name.trim(), category_id: cats.some((c) => c.id === f.cat) ? f.cat : null, total: +f.total, valid_days: +f.days, price: toPrice(f.price), note: f.note.trim(), share: f.share, share_count: f.share ? +f.shareN : null };
     const t = () => srv.sb.from("products");
     if (await run(() => (f.id ? t().update(row).eq("id", f.id) : t().insert({ id: "g" + uid(), center_id: srv.act, ...row })))) { setF(null); alertMsg("상품을 저장했어요."); }
   };
   const form = f && <div className="pkgform" id="prod-form">
     <Field label="종목"><select id="prod-cat" value={cats.some((c) => c.id === f.cat) ? f.cat : ""} onChange={set("cat")}><option value="">종목 없음</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+    <Field label="공유"><select id="prod-share" value={f.share} onChange={(e) => setF({ ...f, share: e.target.value, shareN: e.target.value ? f.shareN || 2 : "" })}><option value="">공유 안 함</option>{Object.entries(SHARE).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>
+    {f.share && <Field label="공유 인원 (명)" hint={f.share === "lesson" ? "수업을 같이 듣는 인원" : "세션을 나눠 쓰는 인원"}><input id="prod-share-n" type="number" inputMode="numeric" min="2" max={SHARE_MAX} value={f.shareN} onChange={set("shareN")} /></Field>}
     <Field label="상품 이름"><input id="prod-name" value={f.name} maxLength={40} onChange={set("name")} placeholder="예: 1:1 PT 20회" /></Field>
     <div className="form cols">
       <Field label="수업 수"><input id="prod-total" type="number" inputMode="numeric" min="1" max="500" value={f.total} onChange={(e) => setF({ ...f, total: e.target.value, days: daysFor(e.target.value, f.total, f.days) })} /></Field>
       <Field label="수업 기한 (일)" hint="1회당 5일로 자동 계산, 고쳐도 돼요"><input id="prod-days" type="number" inputMode="numeric" min="1" max="3650" value={f.days} onChange={set("days")} /></Field>
-      <Field label="가격 (원)" hint="비워 두면 가격 미정"><input id="prod-price" type="number" inputMode="numeric" min="0" value={f.price} onChange={set("price")} /></Field>
+      <Field label={f.share === "lesson" ? "가격 (1인, 원)" : "가격 (원)"} hint="비워 두면 가격 미정"><PriceInput id="prod-price" value={f.price} onChange={(v) => setF({ ...f, price: v })} /></Field>
     </div>
+    <ShareSum p={f} />
     <Field label="메모 (선택)"><input id="prod-note" value={f.note} maxLength={200} onChange={set("note")} placeholder="예: 평일 낮 전용" /></Field>
     <div className="row"><button className="btn" id="prod-save" disabled={busy || !good} onClick={save}>저장</button><button className="btn ghost small" onClick={() => setF(null)}>취소</button></div>
   </div>;
@@ -4216,7 +4250,7 @@ function ProductAdmin() {
   return (
     <>
       <ProductCats cats={cats} count={(id) => list.filter((p) => p.cat === id).length} run={run} busy={busy} />
-      <Card title={`상품 · ${list.length}개`} right={<button className="btn small" id="prod-new" onClick={() => { setAsk(null); setF({ name: "", cat: (cats[0] || {}).id || "", total: 10, days: 10 * DAYS_PER, price: "", note: "" }); }}>+ 상품 추가</button>}>
+      <Card title={`상품 · ${list.length}개`} right={<button className="btn small" id="prod-new" onClick={() => { setAsk(null); setF({ name: "", cat: (cats[0] || {}).id || "", total: 10, days: 10 * DAYS_PER, price: "", note: "", share: "", shareN: "" }); }}>+ 상품 추가</button>}>
         <p className="small muted">여기서 만든 상품은 회원 관리 › 레슨 상품에서 판매해요. 상품을 고쳐도 이미 판매한 회원의 상품은 바뀌지 않아요.</p>
         {f && !f.id && form}
         {groups.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}><h4>{g.name}</h4><ul className="clist">{g.items.map(row)}</ul></div>)}
