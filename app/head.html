@@ -402,6 +402,11 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 @media (max-width:360px){.cnt{font-size:11px;padding:1px 5px}}
 .calbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .calbar .btn.small{min-width:34px}
+.calfilter{display:grid;gap:2px;border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-bottom:12px}
+.calf-row{display:flex;gap:12px;align-items:flex-start}.calf-row+.calf-row{border-top:1px solid var(--line);padding-top:2px}
+.calf-row>b{flex:none;color:var(--gold);line-height:36px}.calf-opts{display:flex;flex-wrap:wrap;column-gap:14px;min-width:0}
+.calf-opts .check{min-height:36px;gap:6px;flex-wrap:nowrap;white-space:nowrap}.calfilter p{margin:2px 0 4px}
+@media (max-width:380px){.calfilter{padding:6px 8px}.calf-row{gap:8px}.calf-opts{column-gap:10px}}
 .legend{margin:10px 0 0;line-height:1.9}
 .lg{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 8px;vertical-align:-1px}
 .lg:first-child{margin-left:0}
@@ -453,6 +458,7 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .tgrid.wk .tg-ev{left:2px;right:2px;border-radius:7px;padding:3px 1px 2px 4px;box-shadow:inset 2px 0 0 var(--c),0 1px 4px rgba(0,0,0,.35);font-size:11px;letter-spacing:-.04em;align-items:flex-start}
 .tgrid.wk .tg-ev span{font:600 10px var(--f-num);color:#ECE3D0}
 @media (max-width:380px){.tgrid{--gut:29px}.tg-gut span{font-size:10px;right:3px}.tgrid.wk .tg-dh b{font-size:12px}.tgrid.wk .tg-dh span{width:23px;height:23px;font-size:12px}.tgrid.wk .tg-ev{left:1px;right:1px;padding:2px 0 2px 3px;border-radius:6px;font-size:10px}.tgrid.wk .tg-ev span{font-size:8.5px;letter-spacing:-.06em}}
+.tg-ev.lane b,.tg-ev.lane span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .tg-ev.k-bonus{--c:var(--k-bonus);--bg:rgba(127,168,142,.32)}
 .tg-ev.s-done{opacity:.6}
 .tg-ev.s-noshow{--c:var(--k-noshow);--bg:rgba(180,74,64,.3);right:45%}
@@ -628,6 +634,7 @@ body{margin:0}
 .shell .tgrid.wk .tg-task{font-size:11px;padding:0 6px}
 .shell .tgrid.wk .tg-ev{left:4px;right:4px;padding:4px 6px 3px 9px;font-size:13px;letter-spacing:0;box-shadow:inset 3px 0 0 var(--c),0 2px 6px rgba(0,0,0,.35)}
 .shell .tgrid.wk .tg-ev span{font-size:12px}
+.shell .tgrid.wk .tg-ev.lane{padding:3px 2px 3px 6px}.shell .tgrid.wk .tg-ev.lane span{font-size:11px}
 .shell .mcell{min-height:112px;padding:7px 6px 6px;gap:3px}
 .shell .mev{font-size:12px;letter-spacing:0;padding:1px 6px;text-align:left;overflow:hidden}.shell .mev.more{text-align:center}
 .shell .cal{gap:6px}.shell .cal-d{min-height:72px;padding:8px 0 6px}.shell .cal-d .t{font-size:12px;letter-spacing:0}

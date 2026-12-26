@@ -3120,10 +3120,62 @@ function CalSettings({ pref, onChange, err }) {
     </div>
   );
 }
+/* 캘린더 필터: 수업(수업·보강·과제)과 담당(강사). 끈 항목만 이 기기에 저장해서 새로 등록된 강사는 처음부터 보임 */
+const CAL_KINDS = [["lesson", "수업"], ["bonus", "보강"], ["task", "과제"]];
+// 담당에 나올 강사. 센터 관리자·마스터: 센터에 등록된 강사 모두, 회원: 내 일정을 잡은 강사들, 강사: 내 일정만 보므로 없음
+function useCalTrainers(own) {
+  const { db, srv } = useStore();
+  return useMemo(() => {
+    const me = srv.user.id;
+    let ids = [];
+    if (srv.profile.role === "member") ids = [...own.sch, ...own.asg].map((x) => x.trainerId);
+    else if (srv.master || srv.centerStaff.some((p) => p.id === me && p.role === "admin")) ids = [...srv.centerStaff.map((p) => p.id), ...(own.sch.length || own.asg.length ? [me] : [])];
+    return [...new Set(ids.filter(Boolean))].map((id) => ({ id, name: staffNames(srv.centerStaff, [id]), me: id === me }))
+      .sort((a, b) => b.me - a.me || a.name.localeCompare(b.name, "ko"));
+  }, [own, db.schedules, db.assignments, srv.centerStaff, srv.master, srv.profile.role]);
+}
+function useCalFilter() {
+  const { db, srv } = useStore();
+  const own = useMySchedules();
+  const trainers = useCalTrainers(own);
+  const key = KEY + ".calfilter." + srv.user.id;
+  const [off, setOff] = useState(() => { try { const v = JSON.parse(lsGet(key)); return Array.isArray(v) ? v : []; } catch (e) { return []; } });
+  const change = (ids, on) => { const v = [...off.filter((x) => !ids.includes(x)), ...(on ? [] : ids)]; setOff(v); lsSet(key, v.length ? JSON.stringify(v) : null); };
+  const byTrainer = trainers.length > 1; // 고를 강사가 한 명뿐이면 담당 줄이 필요 없음
+  const { sch, asg } = useMemo(() => {
+    const ids = new Set(trainers.map((t) => t.id)), all = byTrainer && srv.profile.role !== "member";
+    const pick = (list, mineOnly) => (all ? list.filter((x) => ids.has(x.trainerId)) : mineOnly).filter((x) => !byTrainer || !off.includes(x.trainerId));
+    return { sch: pick(db.schedules || [], own.sch).filter((s) => !off.includes(s.kind)), asg: off.includes("task") ? [] : pick(db.assignments || [], own.asg) };
+  }, [db.schedules, db.assignments, own, trainers, off]);
+  return { own, sch, asg, off, change, trainers: byTrainer ? trainers : [] };
+}
+function CalFilter({ off, change, trainers }) {
+  const row = (id, label, list) => {
+    const ids = list.map(([v]) => v), all = ids.every((v) => !off.includes(v));
+    return (
+      <div className="calf-row" id={id} role="group" aria-label={label + " 필터"}>
+        <b className="small">{label}</b>
+        <div className="calf-opts">
+          <label className="check small"><input type="checkbox" data-f="all" checked={all} onChange={() => change(ids, !all)} />전체보기</label>
+          {list.map(([v, name]) => <label key={v} className="check small"><input type="checkbox" data-f={v} checked={!off.includes(v)} onChange={(e) => change([v], e.target.checked)} />{name}</label>)}
+        </div>
+      </div>);
+  };
+  const none = (ids) => ids.length > 0 && ids.every((v) => off.includes(v));
+  const empty = none(CAL_KINDS.map(([v]) => v)) ? "수업" : none(trainers.map((t) => t.id)) ? "담당" : "";
+  return (
+    <div className="calfilter" id="cal-filter">
+      {row("cal-f-kind", "수업", CAL_KINDS)}
+      {trainers.length > 0 && row("cal-f-trainer", "담당", trainers.map((t) => [t.id, t.name + (t.me ? " (나)" : "")]))}
+      {empty && <p className="small warn" id="cal-f-none">{empty}에서 고른 항목이 없어 일정이 보이지 않아요.</p>}
+    </div>
+  );
+}
 function ScheduleTab() {
   const { db, srv } = useStore();
   const role = srv.profile.role;
-  const { sch, asg, mine } = useMySchedules();
+  const { own, sch, asg, off, change, trainers } = useCalFilter();
+  const mine = own.mine;
   const [view, setView] = useState(() => calFirst(srv.user));
   const [pref, setPref] = useState(() => calPref(srv.user));
   const [setting, setSetting] = useState(false), [prefErr, setPrefErr] = useState("");
@@ -3160,8 +3212,9 @@ function ScheduleTab() {
           </div>
         </div>
         {setting && <CalSettings pref={pref} onChange={savePref} err={prefErr} />}
-        {view === "day" && <TimeGrid days={[date]} sch={sch} asg={asg} onTap={tap} onOpen={setOpen} />}
-        {view === "week" && <TimeGrid days={Array.from({ length: 7 }, (_, i) => addDays(range[0], i))} sch={sch} asg={asg} onTap={tap} onOpen={setOpen} onDay={(d) => { setDate(d); setView("day"); }} />}
+        <CalFilter off={off} change={change} trainers={trainers} />
+        {view === "day" && <TimeGrid days={[date]} sch={sch} own={own.sch} asg={asg} onTap={tap} onOpen={setOpen} />}
+        {view === "week" && <TimeGrid days={Array.from({ length: 7 }, (_, i) => addDays(range[0], i))} sch={sch} own={own.sch} asg={asg} onTap={tap} onOpen={setOpen} onDay={(d) => { setDate(d); setView("day"); }} />}
         {view === "month" && <MonthGrid ym={date.slice(0, 7)} sch={sch} asg={asg} onDay={(d) => { setDate(d); setView("day"); }} />}
         <p className="small muted legend"><span className="lg k-lesson" />수업 <span className="lg k-bonus" />보강 <span className="lg k-task" />과제 기한 <span className="lg k-noshow" />노쇼</p>
         <p className="small muted cal-hint" id="cal-hint">{isMem ? "빈 칸을 누르면 수업 일정을 요청해요" : "빈 칸 위쪽은 정시, 아래쪽은 30분에 잡아요"}</p>
@@ -3178,7 +3231,15 @@ function ScheduleTab() {
 
 /* 일간·주간: 왼쪽 시간 눈금 + 날짜 열. 칸 위쪽 반은 정시, 아래쪽 반은 30분 */
 const HOUR_PX = 52;
-function TimeGrid({ days, sch, asg, onTap, onOpen, onDay }) {
+// 같은 시간에 강사가 여럿이면 강사별로 나란히 (own = 필터와 상관없는 내 일정, 빈 칸 판단용)
+function lanesOf(list) {
+  const out = {}; let group = [], end = 0;
+  const close = () => { const ts = [...new Set(group.map((s) => s.trainerId))]; group.forEach((s) => { out[s.id] = { i: ts.indexOf(s.trainerId), n: ts.length, ts }; }); group = []; };
+  [...list].sort((a, b) => a.at - b.at).forEach((s) => { if (group.length && +s.at >= end) { close(); end = 0; } group.push(s); end = Math.max(end, +schEnd(s)); });
+  close();
+  return out;
+}
+function TimeGrid({ days, sch, own, asg, onTap, onOpen, onDay }) {
   const wide = useWide();
   const { db, srv } = useStore();
   const isMem = srv.profile.role === "member";
@@ -3186,7 +3247,7 @@ function TimeGrid({ days, sch, asg, onTap, onOpen, onDay }) {
   const hours = Array.from({ length: DAY_END - DAY_START }, (_, i) => DAY_START + i);
   const week = days.length > 1;
   const top = (d) => ((d.getHours() + d.getMinutes() / 60) - DAY_START) * HOUR_PX;
-  const busy = (date, t) => sch.some((s) => { const st = schState(s, now); if (st === "canceled" || st === "noshow") return false; const a = atOf(date, t); return a >= s.at && a < schEnd(s); });
+  const busy = (date, t) => own.some((s) => { const st = schState(s, now); if (st === "canceled" || st === "noshow") return false; const a = atOf(date, t); return a >= s.at && a < schEnd(s); });
   return (
     <div className={"tgrid" + (week ? " wk" : " dy")} id={week ? "cal-week" : "cal-day"}>
       <div className="tg-head">
@@ -3204,17 +3265,21 @@ function TimeGrid({ days, sch, asg, onTap, onOpen, onDay }) {
             {hours.map((h) => [0, 30].map((mm) => { const t = `${pad2(h)}:${mm ? "30" : "00"}`; return (
               <button type="button" key={t} className={"tg-slot" + (mm ? " half" : "")} style={{ top: (h - DAY_START) * HOUR_PX + (mm ? HOUR_PX / 2 : 0), height: HOUR_PX / 2 }}
                 data-slot={`${d} ${t}`} aria-label={`${mdText(d)} ${t} ${isMem ? "수업 요청" : "일정 잡기"}`} disabled={busy(d, t)} onClick={() => onTap(d, t)} />); }))}
-            {sch.filter((s) => dayOf(s.at) === d && s.status !== "canceled").map((s) => {
+            {((list) => { const lanes = lanesOf(list); return list.map((s) => {
               const st = schState(s, now), h = Math.max(18, (s.minutes / 60) * HOUR_PX - 2);
               const nm = isMem ? PEOPLE[s.trainerId]?.name || "강사" : memberName(db, s.memberId);
               const req = (db.requests || []).some((r) => r.kind === "cancel" && r.scheduleId === s.id && r.status === "pending");
+              const other = !isMem && s.trainerId !== srv.user.id ? PEOPLE[s.trainerId]?.name || "강사" : "";
+              // 다른 강사 수업만 있는 시간은 오른쪽을 비워 내 일정을 잡을 수 있게
+              const { i, n, ts } = lanes[s.id], w = !isMem && !ts.includes(srv.user.id) && (!week || wide) ? 84 : 100;
+              const lane = n > 1 || w < 100 ? { left: `calc(${(i * w) / n}% + ${week ? 1 : 4}px)`, width: `calc(${w / n}% - ${week ? 2 : 6}px)`, right: "auto" } : null;
               return (
-                <button type="button" key={s.id} className={`tg-ev k-${s.kind} s-${st}`} style={{ top: top(s.at) + 1, height: h }} data-sch={s.id} data-name={nm}
-                  onClick={() => onOpen({ id: s.id })} aria-label={`${hm(s.at)} ${nm} ${SCH_KIND[s.kind]} ${STATE_NAME[st]}`}>
-                  <b>{week && !wide ? tinyName(nm) : nm}</b>{!week && <span>{hm(s.at)}–{hm(schEnd(s))} · {SCH_KIND[s.kind]}{st !== "planned" ? " · " + STATE_NAME[st] : ""}</span>}
-                  {week && <span>{hm(s.at)}</span>}{req && <i className="ev-req">취소 요청</i>}
+                <button type="button" key={s.id} className={`tg-ev k-${s.kind} s-${st}${lane ? " lane" : ""}`} style={{ top: top(s.at) + 1, height: h, ...lane }} data-sch={s.id} data-name={nm} data-trainer={s.trainerId}
+                  onClick={() => onOpen({ id: s.id })} aria-label={`${hm(s.at)} ${nm} ${SCH_KIND[s.kind]} ${STATE_NAME[st]}${other ? " 담당 " + other : ""}`}>
+                  <b>{week && (!wide || n > 1) ? tinyName(nm) : nm}</b>{!week && (n > 1 ? <span>{hm(s.at)} {other || SCH_KIND[s.kind]}</span> : <span>{hm(s.at)}–{hm(schEnd(s))} · {SCH_KIND[s.kind]}{st !== "planned" ? " · " + STATE_NAME[st] : ""}{other ? " · " + other : ""}</span>)}
+                  {week && <span>{hm(s.at)}{other && wide && n === 1 ? " " + other : ""}</span>}{req && <i className="ev-req">취소 요청</i>}
                 </button>);
-            })}
+            }); })(sch.filter((s) => dayOf(s.at) === d && s.status !== "canceled"))}
             {d === today && now.getHours() >= DAY_START && <i className="tg-now" style={{ top: top(now) }} />}
           </div>
         ))}
@@ -3344,6 +3409,7 @@ function ScheduleSheet({ id, draft, onClose }) {
       {s0 && <p className="small" id="sch-state"><span className={`pill s-${st}`}>{STATE_NAME[st]}</span> {mdText(dayOf(s0.at))} {wdOf(dayOf(s0.at))} {hm(s0.at)}–{hm(schEnd(s0))} · {s0.minutes}분
         {s0.kind === "lesson" ? (st === "canceled" ? " · 세션 소진 안 됨" : st === "planned" ? " · 끝나면 세션 1회 소진" : " · 세션 1회 소진") : " · 보강은 세션을 쓰지 않아요"}</p>}
       {s0 && s0.cancelReason && <p className="small muted">취소 사유: {s0.cancelReason}</p>}
+      {s0 && !isMem && s0.trainerId !== srv.user.id && <p className="small muted" id="sch-owner">담당 {PEOPLE[s0.trainerId]?.name || "강사"} 강사{ro ? " · 보기만 할 수 있어요" : ""}</p>}
       {ro ? <>
         {s0.note && <p className="note">{s0.note}</p>}
         {(s0.plan || []).length > 0 && <div className="field"><span>미리 정한 운동</span>{s0.plan.map((en) => <EntryLine key={en.id} en={en} d={{ best: {} }} />)}</div>}

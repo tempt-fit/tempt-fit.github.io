@@ -402,6 +402,11 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 @media (max-width:360px){.cnt{font-size:11px;padding:1px 5px}}
 .calbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .calbar .btn.small{min-width:34px}
+.calfilter{display:grid;gap:2px;border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-bottom:12px}
+.calf-row{display:flex;gap:12px;align-items:flex-start}.calf-row+.calf-row{border-top:1px solid var(--line);padding-top:2px}
+.calf-row>b{flex:none;color:var(--gold);line-height:36px}.calf-opts{display:flex;flex-wrap:wrap;column-gap:14px;min-width:0}
+.calf-opts .check{min-height:36px;gap:6px;flex-wrap:nowrap;white-space:nowrap}.calfilter p{margin:2px 0 4px}
+@media (max-width:380px){.calfilter{padding:6px 8px}.calf-row{gap:8px}.calf-opts{column-gap:10px}}
 .legend{margin:10px 0 0;line-height:1.9}
 .lg{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 8px;vertical-align:-1px}
 .lg:first-child{margin-left:0}
@@ -453,6 +458,7 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .tgrid.wk .tg-ev{left:2px;right:2px;border-radius:7px;padding:3px 1px 2px 4px;box-shadow:inset 2px 0 0 var(--c),0 1px 4px rgba(0,0,0,.35);font-size:11px;letter-spacing:-.04em;align-items:flex-start}
 .tgrid.wk .tg-ev span{font:600 10px var(--f-num);color:#ECE3D0}
 @media (max-width:380px){.tgrid{--gut:29px}.tg-gut span{font-size:10px;right:3px}.tgrid.wk .tg-dh b{font-size:12px}.tgrid.wk .tg-dh span{width:23px;height:23px;font-size:12px}.tgrid.wk .tg-ev{left:1px;right:1px;padding:2px 0 2px 3px;border-radius:6px;font-size:10px}.tgrid.wk .tg-ev span{font-size:8.5px;letter-spacing:-.06em}}
+.tg-ev.lane b,.tg-ev.lane span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .tg-ev.k-bonus{--c:var(--k-bonus);--bg:rgba(127,168,142,.32)}
 .tg-ev.s-done{opacity:.6}
 .tg-ev.s-noshow{--c:var(--k-noshow);--bg:rgba(180,74,64,.3);right:45%}
@@ -628,6 +634,7 @@ body{margin:0}
 .shell .tgrid.wk .tg-task{font-size:11px;padding:0 6px}
 .shell .tgrid.wk .tg-ev{left:4px;right:4px;padding:4px 6px 3px 9px;font-size:13px;letter-spacing:0;box-shadow:inset 3px 0 0 var(--c),0 2px 6px rgba(0,0,0,.35)}
 .shell .tgrid.wk .tg-ev span{font-size:12px}
+.shell .tgrid.wk .tg-ev.lane{padding:3px 2px 3px 6px}.shell .tgrid.wk .tg-ev.lane span{font-size:11px}
 .shell .mcell{min-height:112px;padding:7px 6px 6px;gap:3px}
 .shell .mev{font-size:12px;letter-spacing:0;padding:1px 6px;text-align:left;overflow:hidden}.shell .mev.more{text-align:center}
 .shell .cal{gap:6px}.shell .cal-d{min-height:72px;padding:8px 0 6px}.shell .cal-d .t{font-size:12px;letter-spacing:0}
@@ -3694,10 +3701,57 @@ function CalSettings({ pref, onChange, err }) {
   };
   return /* @__PURE__ */ React.createElement("div", { className: "calset", id: "cal-set" }, /* @__PURE__ */ React.createElement("div", { className: "calset-b" }, /* @__PURE__ */ React.createElement("b", { className: "small" }, "\uC77C\uC815\uC744 \uC5F4 \uB54C \uBA3C\uC800 \uBCFC \uD654\uBA74"), /* @__PURE__ */ React.createElement("div", { className: "chips", id: "cal-first", role: "radiogroup", "aria-label": "\uC77C\uC815\uC744 \uC5F4 \uB54C \uBA3C\uC800 \uBCFC \uD654\uBA74" }, [...order, "last"].map((v) => /* @__PURE__ */ React.createElement("button", { key: v, type: "button", role: "radio", "aria-checked": first === v, "data-v": v, className: "chip tog" + (first === v ? " on" : ""), onClick: () => onChange({ first: v, order }) }, CAL_VIEWS[v] || "\uB9C8\uC9C0\uB9C9\uC5D0 \uBCF8 \uD654\uBA74")))), /* @__PURE__ */ React.createElement("div", { className: "calset-b" }, /* @__PURE__ */ React.createElement("b", { className: "small" }, "\uC704\uCABD \uBC84\uD2BC \uC21C\uC11C"), /* @__PURE__ */ React.createElement("ol", { id: "cal-order" }, order.map((v, i) => /* @__PURE__ */ React.createElement("li", { key: v, "data-v": v }, /* @__PURE__ */ React.createElement("span", null, i + 1, ". ", CAL_VIEWS[v]), /* @__PURE__ */ React.createElement("span", { className: "row nowrap" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", "aria-label": CAL_VIEWS[v] + " \uC55E\uC73C\uB85C", disabled: i === 0, onClick: () => move(i, -1) }, "\u2191"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", "aria-label": CAL_VIEWS[v] + " \uB4A4\uB85C", disabled: i === 2, onClick: () => move(i, 1) }, "\u2193")))))), err ? /* @__PURE__ */ React.createElement("p", { className: "small errtxt", id: "cal-set-err" }, err) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uBC14\uAFB8\uBA74 \uBC14\uB85C \uC800\uC7A5\uB418\uACE0, \uAC19\uC740 \uACC4\uC815\uC73C\uB85C \uB85C\uADF8\uC778\uD55C \uB2E4\uB978 \uAE30\uAE30\uC5D0\uB3C4 \uC801\uC6A9\uB3FC\uC694."));
 }
+const CAL_KINDS = [["lesson", "\uC218\uC5C5"], ["bonus", "\uBCF4\uAC15"], ["task", "\uACFC\uC81C"]];
+function useCalTrainers(own) {
+  const { db, srv } = useStore();
+  return useMemo(() => {
+    const me = srv.user.id;
+    let ids = [];
+    if (srv.profile.role === "member") ids = [...own.sch, ...own.asg].map((x) => x.trainerId);
+    else if (srv.master || srv.centerStaff.some((p) => p.id === me && p.role === "admin")) ids = [...srv.centerStaff.map((p) => p.id), ...own.sch.length || own.asg.length ? [me] : []];
+    return [...new Set(ids.filter(Boolean))].map((id) => ({ id, name: staffNames(srv.centerStaff, [id]), me: id === me })).sort((a, b) => b.me - a.me || a.name.localeCompare(b.name, "ko"));
+  }, [own, db.schedules, db.assignments, srv.centerStaff, srv.master, srv.profile.role]);
+}
+function useCalFilter() {
+  const { db, srv } = useStore();
+  const own = useMySchedules();
+  const trainers = useCalTrainers(own);
+  const key = KEY + ".calfilter." + srv.user.id;
+  const [off, setOff] = useState(() => {
+    try {
+      const v = JSON.parse(lsGet(key));
+      return Array.isArray(v) ? v : [];
+    } catch (e) {
+      return [];
+    }
+  });
+  const change = (ids, on) => {
+    const v = [...off.filter((x) => !ids.includes(x)), ...on ? [] : ids];
+    setOff(v);
+    lsSet(key, v.length ? JSON.stringify(v) : null);
+  };
+  const byTrainer = trainers.length > 1;
+  const { sch, asg } = useMemo(() => {
+    const ids = new Set(trainers.map((t) => t.id)), all = byTrainer && srv.profile.role !== "member";
+    const pick = (list, mineOnly) => (all ? list.filter((x) => ids.has(x.trainerId)) : mineOnly).filter((x) => !byTrainer || !off.includes(x.trainerId));
+    return { sch: pick(db.schedules || [], own.sch).filter((s) => !off.includes(s.kind)), asg: off.includes("task") ? [] : pick(db.assignments || [], own.asg) };
+  }, [db.schedules, db.assignments, own, trainers, off]);
+  return { own, sch, asg, off, change, trainers: byTrainer ? trainers : [] };
+}
+function CalFilter({ off, change, trainers }) {
+  const row = (id, label, list) => {
+    const ids = list.map(([v]) => v), all = ids.every((v) => !off.includes(v));
+    return /* @__PURE__ */ React.createElement("div", { className: "calf-row", id, role: "group", "aria-label": label + " \uD544\uD130" }, /* @__PURE__ */ React.createElement("b", { className: "small" }, label), /* @__PURE__ */ React.createElement("div", { className: "calf-opts" }, /* @__PURE__ */ React.createElement("label", { className: "check small" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", "data-f": "all", checked: all, onChange: () => change(ids, !all) }), "\uC804\uCCB4\uBCF4\uAE30"), list.map(([v, name]) => /* @__PURE__ */ React.createElement("label", { key: v, className: "check small" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", "data-f": v, checked: !off.includes(v), onChange: (e) => change([v], e.target.checked) }), name))));
+  };
+  const none = (ids) => ids.length > 0 && ids.every((v) => off.includes(v));
+  const empty = none(CAL_KINDS.map(([v]) => v)) ? "\uC218\uC5C5" : none(trainers.map((t) => t.id)) ? "\uB2F4\uB2F9" : "";
+  return /* @__PURE__ */ React.createElement("div", { className: "calfilter", id: "cal-filter" }, row("cal-f-kind", "\uC218\uC5C5", CAL_KINDS), trainers.length > 0 && row("cal-f-trainer", "\uB2F4\uB2F9", trainers.map((t) => [t.id, t.name + (t.me ? " (\uB098)" : "")])), empty && /* @__PURE__ */ React.createElement("p", { className: "small warn", id: "cal-f-none" }, empty, "\uC5D0\uC11C \uACE0\uB978 \uD56D\uBAA9\uC774 \uC5C6\uC5B4 \uC77C\uC815\uC774 \uBCF4\uC774\uC9C0 \uC54A\uC544\uC694."));
+}
 function ScheduleTab() {
   const { db, srv } = useStore();
   const role = srv.profile.role;
-  const { sch, asg, mine } = useMySchedules();
+  const { own, sch, asg, off, change, trainers } = useCalFilter();
+  const mine = own.mine;
   const [view, setView] = useState(() => calFirst(srv.user));
   const [pref, setPref] = useState(() => calPref(srv.user));
   const [setting, setSetting] = useState(false), [prefErr, setPrefErr] = useState("");
@@ -3737,7 +3791,7 @@ function ScheduleTab() {
   return /* @__PURE__ */ React.createElement("div", { className: "stack" + (pending.length > 0 || !isMem ? " schedgrid" : "") }, pending.length > 0 && /* @__PURE__ */ React.createElement(RequestList, { list: pending }), /* @__PURE__ */ React.createElement(Card, { title, tone: "calcard", right: /* @__PURE__ */ React.createElement(Counts, { c: countIn(sch, asg, range[0], range[1]) }) }, /* @__PURE__ */ React.createElement("div", { className: "calbar" }, /* @__PURE__ */ React.createElement(Seg, { value: view, options: pref.order.map((v) => [v, CAL_VIEWS[v]]), onChange: setView, small: true }), /* @__PURE__ */ React.createElement("div", { className: "row nowrap" }, /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", "aria-label": "\uC774\uC804", onClick: () => shift(-1) }, "\u2039"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setDate(todayISO()) }, "\uC624\uB298"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", "aria-label": "\uB2E4\uC74C", onClick: () => shift(1) }, "\u203A"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small calgear" + (setting ? " on" : ""), id: "cal-gear", "aria-label": "\uC77C\uC815 \uD654\uBA74 \uC124\uC815", "aria-expanded": setting, onClick: () => {
     setSetting(!setting);
     setPrefErr("");
-  } }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "M4 7h9M17 7h3M4 17h3M11 17h9" }), /* @__PURE__ */ React.createElement("circle", { cx: "15", cy: "7", r: "2" }), /* @__PURE__ */ React.createElement("circle", { cx: "9", cy: "17", r: "2" }))))), setting && /* @__PURE__ */ React.createElement(CalSettings, { pref, onChange: savePref, err: prefErr }), view === "day" && /* @__PURE__ */ React.createElement(TimeGrid, { days: [date], sch, asg, onTap: tap, onOpen: setOpen }), view === "week" && /* @__PURE__ */ React.createElement(TimeGrid, { days: Array.from({ length: 7 }, (_, i) => addDays(range[0], i)), sch, asg, onTap: tap, onOpen: setOpen, onDay: (d) => {
+  } }, /* @__PURE__ */ React.createElement("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, /* @__PURE__ */ React.createElement("path", { d: "M4 7h9M17 7h3M4 17h3M11 17h9" }), /* @__PURE__ */ React.createElement("circle", { cx: "15", cy: "7", r: "2" }), /* @__PURE__ */ React.createElement("circle", { cx: "9", cy: "17", r: "2" }))))), setting && /* @__PURE__ */ React.createElement(CalSettings, { pref, onChange: savePref, err: prefErr }), /* @__PURE__ */ React.createElement(CalFilter, { off, change, trainers }), view === "day" && /* @__PURE__ */ React.createElement(TimeGrid, { days: [date], sch, own: own.sch, asg, onTap: tap, onOpen: setOpen }), view === "week" && /* @__PURE__ */ React.createElement(TimeGrid, { days: Array.from({ length: 7 }, (_, i) => addDays(range[0], i)), sch, own: own.sch, asg, onTap: tap, onOpen: setOpen, onDay: (d) => {
     setDate(d);
     setView("day");
   } }), view === "month" && /* @__PURE__ */ React.createElement(MonthGrid, { ym: date.slice(0, 7), sch, asg, onDay: (d) => {
@@ -3749,7 +3803,28 @@ function ScheduleTab() {
   } })));
 }
 const HOUR_PX = 52;
-function TimeGrid({ days, sch, asg, onTap, onOpen, onDay }) {
+function lanesOf(list) {
+  const out = {};
+  let group = [], end = 0;
+  const close = () => {
+    const ts = [...new Set(group.map((s) => s.trainerId))];
+    group.forEach((s) => {
+      out[s.id] = { i: ts.indexOf(s.trainerId), n: ts.length, ts };
+    });
+    group = [];
+  };
+  [...list].sort((a, b) => a.at - b.at).forEach((s) => {
+    if (group.length && +s.at >= end) {
+      close();
+      end = 0;
+    }
+    group.push(s);
+    end = Math.max(end, +schEnd(s));
+  });
+  close();
+  return out;
+}
+function TimeGrid({ days, sch, own, asg, onTap, onOpen, onDay }) {
   const wide = useWide();
   const { db, srv } = useStore();
   const isMem = srv.profile.role === "member";
@@ -3757,7 +3832,7 @@ function TimeGrid({ days, sch, asg, onTap, onOpen, onDay }) {
   const hours = Array.from({ length: DAY_END - DAY_START }, (_, i) => DAY_START + i);
   const week = days.length > 1;
   const top = (d) => (d.getHours() + d.getMinutes() / 60 - DAY_START) * HOUR_PX;
-  const busy = (date, t) => sch.some((s) => {
+  const busy = (date, t) => own.some((s) => {
     const st = schState(s, now);
     if (st === "canceled" || st === "noshow") return false;
     const a = atOf(date, t);
@@ -3781,29 +3856,36 @@ function TimeGrid({ days, sch, asg, onTap, onOpen, onDay }) {
         onClick: () => onTap(d, t)
       }
     );
-  })), sch.filter((s) => dayOf(s.at) === d && s.status !== "canceled").map((s) => {
-    var _a;
-    const st = schState(s, now), h = Math.max(18, s.minutes / 60 * HOUR_PX - 2);
-    const nm = isMem ? ((_a = PEOPLE[s.trainerId]) == null ? void 0 : _a.name) || "\uAC15\uC0AC" : memberName(db, s.memberId);
-    const req = (db.requests || []).some((r) => r.kind === "cancel" && r.scheduleId === s.id && r.status === "pending");
-    return /* @__PURE__ */ React.createElement(
-      "button",
-      {
-        type: "button",
-        key: s.id,
-        className: `tg-ev k-${s.kind} s-${st}`,
-        style: { top: top(s.at) + 1, height: h },
-        "data-sch": s.id,
-        "data-name": nm,
-        onClick: () => onOpen({ id: s.id }),
-        "aria-label": `${hm(s.at)} ${nm} ${SCH_KIND[s.kind]} ${STATE_NAME[st]}`
-      },
-      /* @__PURE__ */ React.createElement("b", null, week && !wide ? tinyName(nm) : nm),
-      !week && /* @__PURE__ */ React.createElement("span", null, hm(s.at), "\u2013", hm(schEnd(s)), " \xB7 ", SCH_KIND[s.kind], st !== "planned" ? " \xB7 " + STATE_NAME[st] : ""),
-      week && /* @__PURE__ */ React.createElement("span", null, hm(s.at)),
-      req && /* @__PURE__ */ React.createElement("i", { className: "ev-req" }, "\uCDE8\uC18C \uC694\uCCAD")
-    );
-  }), d === today && now.getHours() >= DAY_START && /* @__PURE__ */ React.createElement("i", { className: "tg-now", style: { top: top(now) } })))));
+  })), ((list) => {
+    const lanes = lanesOf(list);
+    return list.map((s) => {
+      var _a, _b;
+      const st = schState(s, now), h = Math.max(18, s.minutes / 60 * HOUR_PX - 2);
+      const nm = isMem ? ((_a = PEOPLE[s.trainerId]) == null ? void 0 : _a.name) || "\uAC15\uC0AC" : memberName(db, s.memberId);
+      const req = (db.requests || []).some((r) => r.kind === "cancel" && r.scheduleId === s.id && r.status === "pending");
+      const other = !isMem && s.trainerId !== srv.user.id ? ((_b = PEOPLE[s.trainerId]) == null ? void 0 : _b.name) || "\uAC15\uC0AC" : "";
+      const { i, n, ts } = lanes[s.id], w = !isMem && !ts.includes(srv.user.id) && (!week || wide) ? 84 : 100;
+      const lane = n > 1 || w < 100 ? { left: `calc(${i * w / n}% + ${week ? 1 : 4}px)`, width: `calc(${w / n}% - ${week ? 2 : 6}px)`, right: "auto" } : null;
+      return /* @__PURE__ */ React.createElement(
+        "button",
+        {
+          type: "button",
+          key: s.id,
+          className: `tg-ev k-${s.kind} s-${st}${lane ? " lane" : ""}`,
+          style: { top: top(s.at) + 1, height: h, ...lane },
+          "data-sch": s.id,
+          "data-name": nm,
+          "data-trainer": s.trainerId,
+          onClick: () => onOpen({ id: s.id }),
+          "aria-label": `${hm(s.at)} ${nm} ${SCH_KIND[s.kind]} ${STATE_NAME[st]}${other ? " \uB2F4\uB2F9 " + other : ""}`
+        },
+        /* @__PURE__ */ React.createElement("b", null, week && (!wide || n > 1) ? tinyName(nm) : nm),
+        !week && (n > 1 ? /* @__PURE__ */ React.createElement("span", null, hm(s.at), " ", other || SCH_KIND[s.kind]) : /* @__PURE__ */ React.createElement("span", null, hm(s.at), "\u2013", hm(schEnd(s)), " \xB7 ", SCH_KIND[s.kind], st !== "planned" ? " \xB7 " + STATE_NAME[st] : "", other ? " \xB7 " + other : "")),
+        week && /* @__PURE__ */ React.createElement("span", null, hm(s.at), other && wide && n === 1 ? " " + other : ""),
+        req && /* @__PURE__ */ React.createElement("i", { className: "ev-req" }, "\uCDE8\uC18C \uC694\uCCAD")
+      );
+    });
+  })(sch.filter((s) => dayOf(s.at) === d && s.status !== "canceled")), d === today && now.getHours() >= DAY_START && /* @__PURE__ */ React.createElement("i", { className: "tg-now", style: { top: top(now) } })))));
 }
 function MonthGrid({ ym, sch, asg, onDay, pick, picked }) {
   const wide = useWide() && !pick, max = wide ? 4 : 2;
@@ -3868,7 +3950,7 @@ function Modal({ title, onClose, children, id, wide }) {
   return /* @__PURE__ */ React.createElement("div", { className: "modal-bg", onClick: onClose }, /* @__PURE__ */ React.createElement("div", { className: "modal" + (wide ? " wide" : ""), id, role: "dialog", "aria-modal": "true", onClick: (e) => e.stopPropagation() }, /* @__PURE__ */ React.createElement("div", { className: "modal-h" }, /* @__PURE__ */ React.createElement("b", null, title), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: onClose }, "\uB2EB\uAE30")), /* @__PURE__ */ React.createElement("div", { className: "modal-b" }, children)));
 }
 function ScheduleSheet({ id, draft, onClose }) {
-  var _a;
+  var _a, _b;
   const { db, srv } = useStore();
   const isMem = srv.profile.role === "member";
   const s0 = id ? (db.schedules || []).find((s) => s.id === id) : null;
@@ -3928,7 +4010,7 @@ function ScheduleSheet({ id, draft, onClose }) {
   };
   const logged = s0 && db.sessions.some((x) => x.scheduleId === s0.id);
   const who = isMem ? (((_a = PEOPLE[s0.trainerId]) == null ? void 0 : _a.name) || "\uAC15\uC0AC") + " \uAC15\uC0AC" : memberName(db, f.memberId) + " \uD68C\uC6D0";
-  return /* @__PURE__ */ React.createElement(Modal, { title: s0 ? `${who} \xB7 ${SCH_KIND[s0.kind]}` : `${who} \xB7 \uC0C8 \uC77C\uC815`, onClose, id: "sch-sheet", wide: true }, s0 && /* @__PURE__ */ React.createElement("p", { className: "small", id: "sch-state" }, /* @__PURE__ */ React.createElement("span", { className: `pill s-${st}` }, STATE_NAME[st]), " ", mdText(dayOf(s0.at)), " ", wdOf(dayOf(s0.at)), " ", hm(s0.at), "\u2013", hm(schEnd(s0)), " \xB7 ", s0.minutes, "\uBD84", s0.kind === "lesson" ? st === "canceled" ? " \xB7 \uC138\uC158 \uC18C\uC9C4 \uC548 \uB428" : st === "planned" ? " \xB7 \uB05D\uB098\uBA74 \uC138\uC158 1\uD68C \uC18C\uC9C4" : " \xB7 \uC138\uC158 1\uD68C \uC18C\uC9C4" : " \xB7 \uBCF4\uAC15\uC740 \uC138\uC158\uC744 \uC4F0\uC9C0 \uC54A\uC544\uC694"), s0 && s0.cancelReason && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uCDE8\uC18C \uC0AC\uC720: ", s0.cancelReason), ro ? /* @__PURE__ */ React.createElement(React.Fragment, null, s0.note && /* @__PURE__ */ React.createElement("p", { className: "note" }, s0.note), (s0.plan || []).length > 0 && /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uBBF8\uB9AC \uC815\uD55C \uC6B4\uB3D9"), s0.plan.map((en) => /* @__PURE__ */ React.createElement(EntryLine, { key: en.id, en, d: { best: {} } })))) : /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(Field, { label: "\uC720\uD615" }, /* @__PURE__ */ React.createElement(Seg, { value: f.kind, options: [["lesson", "\uC218\uC5C5"], ["bonus", "\uBCF4\uAC15 (\uC138\uC158 \uC548 \uC500)"]], onChange: (v) => setF({ ...f, kind: v }), small: true })), /* @__PURE__ */ React.createElement("div", { className: "form cols" }, /* @__PURE__ */ React.createElement(Field, { label: "\uB0A0\uC9DC" }, /* @__PURE__ */ React.createElement("input", { id: "sch-date", type: "date", value: f.date, onChange: (e) => setF({ ...f, date: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "\uC2DC\uC791 (10\uBD84 \uB2E8\uC704)" }, /* @__PURE__ */ React.createElement("select", { id: "sch-time", value: f.time, onChange: (e) => setF({ ...f, time: e.target.value }) }, (SLOTS10.includes(f.time) ? SLOTS10 : [f.time, ...SLOTS10]).map((x) => /* @__PURE__ */ React.createElement("option", { key: x }, x)))), /* @__PURE__ */ React.createElement(Field, { label: "\uAE38\uC774" }, /* @__PURE__ */ React.createElement("select", { id: "sch-min", value: f.minutes, onChange: (e) => setF({ ...f, minutes: +e.target.value }) }, MINUTES.map((x) => /* @__PURE__ */ React.createElement("option", { key: x, value: x }, x, "\uBD84"))))), clash.length > 0 && /* @__PURE__ */ React.createElement("p", { className: "small warn", id: "sch-clash" }, "\uAC19\uC740 \uC2DC\uAC04\uC5D0 ", clash.map((x) => memberName(db, x.memberId)).join(", "), " \uD68C\uC6D0 \uC77C\uC815\uC774 \uC788\uC5B4\uC694."), pst && f.kind === "lesson" && /* @__PURE__ */ React.createElement(PkgLine, { st: pst }), pkg && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC774 \uC218\uC5C5\uC740 ", mdText(pkg.startsOn), "\uC5D0 \uC2DC\uC791\uD55C ", pkg.productName || pkg.total + "\uD68C", " \uC0C1\uD488\uC5D0 \uB4E4\uC5B4\uAC00\uC694."), /* @__PURE__ */ React.createElement(Field, { label: "\uBA54\uBAA8" }, /* @__PURE__ */ React.createElement("textarea", { id: "sch-note", rows: "2", value: f.note, onChange: (e) => setF({ ...f, note: e.target.value }), placeholder: "\uC608: \uD558\uCCB4 \uC704\uC8FC, \uBB34\uB98E \uC0C1\uD0DC \uD655\uC778" })), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uBBF8\uB9AC \uD560 \uC6B4\uB3D9 (\uC218\uC5C5 \uB0A0 \uC6B4\uB3D9 \uAE30\uB85D\uC73C\uB85C \uC774\uC5B4\uC838\uC694)"), /* @__PURE__ */ React.createElement(PlanEditor, { items: f.plan, onChange: (plan) => setF({ ...f, plan }) })), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "sch-save", disabled: busy || !f.memberId, onClick: save }, busy ? "\uC800\uC7A5 \uC911\u2026" : s0 ? "\uC800\uC7A5" : "\uC77C\uC815 \uC7A1\uAE30")), s0 && !isMem && mine && /* @__PURE__ */ React.createElement("div", { className: "sch-acts" }, s0.kind === "lesson" && past && st !== "canceled" && /* @__PURE__ */ React.createElement("button", { className: "btn small" + (st === "noshow" ? " ghost" : " danger"), id: "sch-noshow", disabled: busy, onClick: () => setStatus(st === "noshow" ? "planned" : "noshow") }, st === "noshow" ? "\uB178\uC1FC \uD574\uC81C" : "\uB178\uC1FC \uCCB4\uD06C"), past && st !== "canceled" && (logged ? /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC6B4\uB3D9 \uAE30\uB85D\uC744 \uB0A8\uACBC\uC5B4\uC694.") : /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "sch-log", onClick: toLog }, "\uC6B4\uB3D9 \uAE30\uB85D \uC4F0\uAE30")), !past && st === "planned" && (ask !== "cancel" ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "sch-cancel", onClick: () => setAsk("cancel") }, "\uC77C\uC815 \uCDE8\uC18C") : /* @__PURE__ */ React.createElement("span", { className: "row wrap" }, /* @__PURE__ */ React.createElement("span", { className: "small" }, "\uCDE8\uC18C\uD558\uBA74 \uC138\uC158\uC774 \uC18C\uC9C4\uB418\uC9C0 \uC54A\uC544\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn danger small", id: "sch-cancel-ok", disabled: busy, onClick: () => setStatus("canceled") }, "\uCDE8\uC18C\uD558\uAE30"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(null) }, "\uB3CC\uC544\uAC00\uAE30"))), ask !== "del" ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "sch-del", onClick: () => setAsk("del") }, "\uC0AD\uC81C") : /* @__PURE__ */ React.createElement("span", { className: "row wrap" }, /* @__PURE__ */ React.createElement("span", { className: "small" }, s0.kind === "lesson" && past && st !== "canceled" ? "\uC9C0\uB09C \uC218\uC5C5\uC744 \uC9C0\uC6B0\uBA74 \uC18C\uC9C4\uB41C \uC138\uC158 1\uD68C\uAC00 \uBCF5\uAD6C\uB3FC\uC694." : "\uC774 \uC77C\uC815\uC744 \uC9C0\uC6CC\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn danger small", id: "sch-del-ok", disabled: busy, onClick: del }, "\uC0AD\uC81C"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(null) }, "\uB3CC\uC544\uAC00\uAE30")), st === "noshow" && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uB178\uC1FC\uB85C \uD45C\uC2DC\uB41C \uC2DC\uAC04\uC5D0\uB294 \uB2E4\uB978 \uC218\uC5C5\uC744 \uC0C8\uB85C \uC7A1\uC744 \uC218 \uC788\uC5B4\uC694. \uB178\uC1FC\uB3C4 \uC138\uC158 1\uD68C\uAC00 \uC18C\uC9C4\uB3FC\uC694.")), s0 && isMem && st === "planned" && !past && /* @__PURE__ */ React.createElement("div", { className: "sch-acts" }, myReq ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { className: "pill", id: "req-pending" }, "\uCDE8\uC18C \uC694\uCCAD\uB428 \xB7 \uAC15\uC0AC \uD655\uC778 \uC911"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "req-withdraw", disabled: busy, onClick: withdraw }, "\uC694\uCCAD \uAC70\uB450\uAE30")) : ask !== "creq" ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "req-cancel", onClick: () => setAsk("creq") }, "\uCDE8\uC18C \uC694\uCCAD") : /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(Field, { label: "\uCDE8\uC18C \uC0AC\uC720 (\uC120\uD0DD)" }, /* @__PURE__ */ React.createElement("input", { id: "req-reason", value: reason, maxLength: 100, onChange: (e) => setReason(e.target.value), placeholder: "\uC608: \uC57C\uADFC\uC774 \uC7A1\uD614\uC5B4\uC694" })), /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("button", { className: "btn small", id: "req-send", disabled: busy, onClick: askCancel }, "\uCDE8\uC18C \uC694\uCCAD \uBCF4\uB0B4\uAE30"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(null) }, "\uB3CC\uC544\uAC00\uAE30")), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uAC15\uC0AC\uAC00 \uC2B9\uC778\uD558\uBA74 \uCDE8\uC18C\uB418\uACE0 \uC138\uC158\uC740 \uC18C\uC9C4\uB418\uC9C0 \uC54A\uC544\uC694. \uD655\uC778 \uC804\uC5D0 \uC218\uC5C5 \uC2DC\uAC04\uC774 \uC9C0\uB098\uBA74 \uC77C\uB2E8 \uC18C\uC9C4\uB418\uACE0, \uB098\uC911\uC5D0 \uC2B9\uC778\uB418\uBA74 \uB3CC\uC544\uC640\uC694."))));
+  return /* @__PURE__ */ React.createElement(Modal, { title: s0 ? `${who} \xB7 ${SCH_KIND[s0.kind]}` : `${who} \xB7 \uC0C8 \uC77C\uC815`, onClose, id: "sch-sheet", wide: true }, s0 && /* @__PURE__ */ React.createElement("p", { className: "small", id: "sch-state" }, /* @__PURE__ */ React.createElement("span", { className: `pill s-${st}` }, STATE_NAME[st]), " ", mdText(dayOf(s0.at)), " ", wdOf(dayOf(s0.at)), " ", hm(s0.at), "\u2013", hm(schEnd(s0)), " \xB7 ", s0.minutes, "\uBD84", s0.kind === "lesson" ? st === "canceled" ? " \xB7 \uC138\uC158 \uC18C\uC9C4 \uC548 \uB428" : st === "planned" ? " \xB7 \uB05D\uB098\uBA74 \uC138\uC158 1\uD68C \uC18C\uC9C4" : " \xB7 \uC138\uC158 1\uD68C \uC18C\uC9C4" : " \xB7 \uBCF4\uAC15\uC740 \uC138\uC158\uC744 \uC4F0\uC9C0 \uC54A\uC544\uC694"), s0 && s0.cancelReason && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uCDE8\uC18C \uC0AC\uC720: ", s0.cancelReason), s0 && !isMem && s0.trainerId !== srv.user.id && /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "sch-owner" }, "\uB2F4\uB2F9 ", ((_b = PEOPLE[s0.trainerId]) == null ? void 0 : _b.name) || "\uAC15\uC0AC", " \uAC15\uC0AC", ro ? " \xB7 \uBCF4\uAE30\uB9CC \uD560 \uC218 \uC788\uC5B4\uC694" : ""), ro ? /* @__PURE__ */ React.createElement(React.Fragment, null, s0.note && /* @__PURE__ */ React.createElement("p", { className: "note" }, s0.note), (s0.plan || []).length > 0 && /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uBBF8\uB9AC \uC815\uD55C \uC6B4\uB3D9"), s0.plan.map((en) => /* @__PURE__ */ React.createElement(EntryLine, { key: en.id, en, d: { best: {} } })))) : /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(Field, { label: "\uC720\uD615" }, /* @__PURE__ */ React.createElement(Seg, { value: f.kind, options: [["lesson", "\uC218\uC5C5"], ["bonus", "\uBCF4\uAC15 (\uC138\uC158 \uC548 \uC500)"]], onChange: (v) => setF({ ...f, kind: v }), small: true })), /* @__PURE__ */ React.createElement("div", { className: "form cols" }, /* @__PURE__ */ React.createElement(Field, { label: "\uB0A0\uC9DC" }, /* @__PURE__ */ React.createElement("input", { id: "sch-date", type: "date", value: f.date, onChange: (e) => setF({ ...f, date: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "\uC2DC\uC791 (10\uBD84 \uB2E8\uC704)" }, /* @__PURE__ */ React.createElement("select", { id: "sch-time", value: f.time, onChange: (e) => setF({ ...f, time: e.target.value }) }, (SLOTS10.includes(f.time) ? SLOTS10 : [f.time, ...SLOTS10]).map((x) => /* @__PURE__ */ React.createElement("option", { key: x }, x)))), /* @__PURE__ */ React.createElement(Field, { label: "\uAE38\uC774" }, /* @__PURE__ */ React.createElement("select", { id: "sch-min", value: f.minutes, onChange: (e) => setF({ ...f, minutes: +e.target.value }) }, MINUTES.map((x) => /* @__PURE__ */ React.createElement("option", { key: x, value: x }, x, "\uBD84"))))), clash.length > 0 && /* @__PURE__ */ React.createElement("p", { className: "small warn", id: "sch-clash" }, "\uAC19\uC740 \uC2DC\uAC04\uC5D0 ", clash.map((x) => memberName(db, x.memberId)).join(", "), " \uD68C\uC6D0 \uC77C\uC815\uC774 \uC788\uC5B4\uC694."), pst && f.kind === "lesson" && /* @__PURE__ */ React.createElement(PkgLine, { st: pst }), pkg && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC774 \uC218\uC5C5\uC740 ", mdText(pkg.startsOn), "\uC5D0 \uC2DC\uC791\uD55C ", pkg.productName || pkg.total + "\uD68C", " \uC0C1\uD488\uC5D0 \uB4E4\uC5B4\uAC00\uC694."), /* @__PURE__ */ React.createElement(Field, { label: "\uBA54\uBAA8" }, /* @__PURE__ */ React.createElement("textarea", { id: "sch-note", rows: "2", value: f.note, onChange: (e) => setF({ ...f, note: e.target.value }), placeholder: "\uC608: \uD558\uCCB4 \uC704\uC8FC, \uBB34\uB98E \uC0C1\uD0DC \uD655\uC778" })), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uBBF8\uB9AC \uD560 \uC6B4\uB3D9 (\uC218\uC5C5 \uB0A0 \uC6B4\uB3D9 \uAE30\uB85D\uC73C\uB85C \uC774\uC5B4\uC838\uC694)"), /* @__PURE__ */ React.createElement(PlanEditor, { items: f.plan, onChange: (plan) => setF({ ...f, plan }) })), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "sch-save", disabled: busy || !f.memberId, onClick: save }, busy ? "\uC800\uC7A5 \uC911\u2026" : s0 ? "\uC800\uC7A5" : "\uC77C\uC815 \uC7A1\uAE30")), s0 && !isMem && mine && /* @__PURE__ */ React.createElement("div", { className: "sch-acts" }, s0.kind === "lesson" && past && st !== "canceled" && /* @__PURE__ */ React.createElement("button", { className: "btn small" + (st === "noshow" ? " ghost" : " danger"), id: "sch-noshow", disabled: busy, onClick: () => setStatus(st === "noshow" ? "planned" : "noshow") }, st === "noshow" ? "\uB178\uC1FC \uD574\uC81C" : "\uB178\uC1FC \uCCB4\uD06C"), past && st !== "canceled" && (logged ? /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC6B4\uB3D9 \uAE30\uB85D\uC744 \uB0A8\uACBC\uC5B4\uC694.") : /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "sch-log", onClick: toLog }, "\uC6B4\uB3D9 \uAE30\uB85D \uC4F0\uAE30")), !past && st === "planned" && (ask !== "cancel" ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "sch-cancel", onClick: () => setAsk("cancel") }, "\uC77C\uC815 \uCDE8\uC18C") : /* @__PURE__ */ React.createElement("span", { className: "row wrap" }, /* @__PURE__ */ React.createElement("span", { className: "small" }, "\uCDE8\uC18C\uD558\uBA74 \uC138\uC158\uC774 \uC18C\uC9C4\uB418\uC9C0 \uC54A\uC544\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn danger small", id: "sch-cancel-ok", disabled: busy, onClick: () => setStatus("canceled") }, "\uCDE8\uC18C\uD558\uAE30"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(null) }, "\uB3CC\uC544\uAC00\uAE30"))), ask !== "del" ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "sch-del", onClick: () => setAsk("del") }, "\uC0AD\uC81C") : /* @__PURE__ */ React.createElement("span", { className: "row wrap" }, /* @__PURE__ */ React.createElement("span", { className: "small" }, s0.kind === "lesson" && past && st !== "canceled" ? "\uC9C0\uB09C \uC218\uC5C5\uC744 \uC9C0\uC6B0\uBA74 \uC18C\uC9C4\uB41C \uC138\uC158 1\uD68C\uAC00 \uBCF5\uAD6C\uB3FC\uC694." : "\uC774 \uC77C\uC815\uC744 \uC9C0\uC6CC\uC694."), /* @__PURE__ */ React.createElement("button", { className: "btn danger small", id: "sch-del-ok", disabled: busy, onClick: del }, "\uC0AD\uC81C"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(null) }, "\uB3CC\uC544\uAC00\uAE30")), st === "noshow" && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uB178\uC1FC\uB85C \uD45C\uC2DC\uB41C \uC2DC\uAC04\uC5D0\uB294 \uB2E4\uB978 \uC218\uC5C5\uC744 \uC0C8\uB85C \uC7A1\uC744 \uC218 \uC788\uC5B4\uC694. \uB178\uC1FC\uB3C4 \uC138\uC158 1\uD68C\uAC00 \uC18C\uC9C4\uB3FC\uC694.")), s0 && isMem && st === "planned" && !past && /* @__PURE__ */ React.createElement("div", { className: "sch-acts" }, myReq ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("span", { className: "pill", id: "req-pending" }, "\uCDE8\uC18C \uC694\uCCAD\uB428 \xB7 \uAC15\uC0AC \uD655\uC778 \uC911"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "req-withdraw", disabled: busy, onClick: withdraw }, "\uC694\uCCAD \uAC70\uB450\uAE30")) : ask !== "creq" ? /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "req-cancel", onClick: () => setAsk("creq") }, "\uCDE8\uC18C \uC694\uCCAD") : /* @__PURE__ */ React.createElement("div", { className: "form" }, /* @__PURE__ */ React.createElement(Field, { label: "\uCDE8\uC18C \uC0AC\uC720 (\uC120\uD0DD)" }, /* @__PURE__ */ React.createElement("input", { id: "req-reason", value: reason, maxLength: 100, onChange: (e) => setReason(e.target.value), placeholder: "\uC608: \uC57C\uADFC\uC774 \uC7A1\uD614\uC5B4\uC694" })), /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("button", { className: "btn small", id: "req-send", disabled: busy, onClick: askCancel }, "\uCDE8\uC18C \uC694\uCCAD \uBCF4\uB0B4\uAE30"), /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", onClick: () => setAsk(null) }, "\uB3CC\uC544\uAC00\uAE30")), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uAC15\uC0AC\uAC00 \uC2B9\uC778\uD558\uBA74 \uCDE8\uC18C\uB418\uACE0 \uC138\uC158\uC740 \uC18C\uC9C4\uB418\uC9C0 \uC54A\uC544\uC694. \uD655\uC778 \uC804\uC5D0 \uC218\uC5C5 \uC2DC\uAC04\uC774 \uC9C0\uB098\uBA74 \uC77C\uB2E8 \uC18C\uC9C4\uB418\uACE0, \uB098\uC911\uC5D0 \uC2B9\uC778\uB418\uBA74 \uB3CC\uC544\uC640\uC694."))));
 }
 function PlanEditor({ items, onChange }) {
   const { db } = useStore();

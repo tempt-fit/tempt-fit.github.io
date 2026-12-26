@@ -225,6 +225,32 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const T2 = await login(browser, "trA"); await tab(T2, "schedule"); ok(!!(await T2.$("#cal-month")) && await segs(T2) === "월간,일간,주간", "다른 기기에서 로그인해도 첫 화면과 순서가 같음");
   await T2.click("#cal-gear"); await T2.click('#cal-first [data-v="last"]'); await wait(400); await T2.click(".calbar .seg >> text=주간"); await tab(T2, "home"); await tab(T2, "schedule"); ok(!!(await T2.$("#cal-week")), "마지막에 본 화면으로 되돌리기");
   await T2.context().route("**/auth/v1/user*", (r) => r.fulfill({ status: 500, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"msg":"x"}' })); await T2.click("#cal-gear"); await T2.click('#cal-first [data-v="day"]'); await T2.waitForSelector("#cal-set-err"); ok((await T2.getAttribute('#cal-first [data-v="last"]', "aria-checked")) === "true", "저장 실패: 안내가 뜨고 고르기 전으로 돌아감");
+  // ── 캘린더 필터: 수업(전체·수업·보강·과제), 담당(전체·등록된 강사)
+  const fd = addD(1), mAll = (await q1("select id from members where name='A2담당'"))[0].id;
+  for (const [id, tr, m, kind, t] of [["cf1", "trA", "m1", "lesson", "10:00"], ["cf2", "trA2", mAll, "bonus", "10:20"], ["cf3", "adminA", "m1", "lesson", "14:00"], ["cf4", "trA2", mAll, "lesson", "17:00"], ["cf5", "trB", "m1", "lesson", "19:00"]])
+    await q1("insert into schedules(id, trainer_id, member_id, kind, starts_at, minutes) values ($1,$2,$3,$4,$5,50)", [id, ID[tr], m, kind, at(fd, t)]);
+  await q1("insert into assignments(id, trainer_id, member_id, title, due_on) values ('ca1',$1,'m1','스쿼트',$2)", [ID.trA, fd]);
+  const evs = (p) => p.$$eval("[data-sch]", (L) => L.map((x) => x.dataset.sch).filter((x) => x.startsWith("cf")).sort().join()), cb = (p, row, v) => p.click(`#cal-f-${row} [data-f="${v}"]`), chk = (p, row) => p.$$eval(`#cal-f-${row} input`, (L) => L.map((x) => +x.checked).join(""));
+  const toDay = async (p) => { await refresh(p); await tab(p, "schedule"); await p.click(".calbar .seg >> text=일간"); await p.click(".calbar >> text=오늘"); await p.click('button[aria-label="다음"]'); await wait(150); };
+  await toDay(A);
+  ok((await A.$$eval("#cal-f-kind label", (L) => L.map((x) => x.textContent).join())) === "전체보기,수업,보강,과제" && (await A.$$eval("#cal-f-trainer label", (L) => L.map((x) => x.textContent))).length === 4 && (await A.textContent("#cal-f-trainer")).includes("(나)"), "관리자 캘린더 필터: 수업 줄과 담당 줄(전체보기 + 등록된 강사)");
+  ok(await evs(A) === "cf1,cf2,cf3,cf4" && await chk(A, "kind") === "1111" && await chk(A, "trainer") === "1111", "처음엔 전체보기: 우리 센터 강사 일정만 모두 보임 " + await evs(A));
+  const bx = (id) => A.$eval(`[data-sch="${id}"]`, (e) => { const r = e.getBoundingClientRect(); return [r.left, r.right]; }); const [b1, b2] = [await bx("cf1"), await bx("cf2")]; ok(b1[1] <= b2[0] || b2[1] <= b1[0], "같은 시간의 다른 강사 수업은 나란히");
+  ok((await A.textContent('[data-sch="cf4"]')).includes("trA2") && (await A.textContent("#cal-counts")).replace(/\s/g, "") === "수업3보강1과제1", "다른 강사 일정에 담당 강사 이름, 개수도 함께"); await both(A, "캘린더 필터 관리자");
+  await A.click('[data-sch="cf4"]'); await A.waitForSelector("#sch-owner"); ok(!(await A.$("#sch-save")), "관리자: 다른 강사 일정은 보기만"); await A.keyboard.press("Escape"); await wait(150);
+  await A.click(`[data-slot="${fd} 17:00"]`, { position: { x: await A.$eval(`[data-slot="${fd} 17:00"]`, (e) => e.offsetWidth - 12), y: 8 } }); await A.waitForSelector("#quick-add"); ok(true, "다른 강사 수업이 있는 시간에도 내 일정을 잡을 수 있음"); await A.keyboard.press("Escape"); await wait(150);
+  await cb(A, "kind", "lesson"); ok(await evs(A) === "cf2" && await chk(A, "kind") === "0011" && (await A.textContent("#cal-counts")).replace(/\s/g, "") === "수업0보강1과제1", "수업을 끄면 보강·과제만, 전체보기는 풀림");
+  await cb(A, "kind", "all"); ok(await chk(A, "kind") === "1111" && await evs(A) === "cf1,cf2,cf3,cf4", "전체보기를 누르면 모두 켜짐");
+  await cb(A, "kind", "task"); ok(!(await A.$(".tg-task")), "과제를 끄면 과제 기한이 안 보임"); await cb(A, "kind", "task");
+  await cb(A, "trainer", "all"); ok(await chk(A, "trainer") === "0000" && await evs(A) === "" && (await A.textContent("#cal-f-none")).includes("담당"), "담당 전체보기를 끄면 모두 꺼지고 안내가 나옴");
+  await cb(A, "trainer", ID.trA2); ok(await evs(A) === "cf2,cf4", "강사 한 명만 보기"); await A.click(".calbar .seg >> text=주간"); ok(!(await A.$('[data-sch="cf1"]')), "주간에도 같은 필터");
+  await A.click(".calbar .seg >> text=월간"); ok(!!(await A.$("#cal-month")) && !!(await A.$("#cal-f-kind")), "월간에도 필터 줄 유지"); await both(A, "캘린더 필터 월간");
+  await toDay(A); ok(await evs(A) === "cf2,cf4" && await chk(A, "trainer") !== "1111", "다시 열어도 고른 필터 그대로"); await cb(A, "trainer", "all"); ok(await evs(A) === "cf1,cf2,cf3,cf4", "담당 전체보기로 되돌리기");
+  await toDay(T); ok(!(await T.$("#cal-f-trainer")) && await evs(T) === "cf1", "강사: 내 일정만 보이므로 담당 줄 없음"); await cb(T, "kind", "lesson"); ok(await evs(T) === "" && await T.isDisabled(`[data-slot="${fd} 10:00"]`), "강사: 가려 둔 내 수업 시간에는 겹쳐 잡히지 않음"); await cb(T, "kind", "all");
+  await toDay(M); ok(await evs(M) === "cf1,cf3,cf5" && (await M.$$("#cal-f-trainer label")).length === 4, "회원: 내 수업을 맡은 강사들로 담당 필터 " + await evs(M)); await cb(M, "trainer", ID.trA); ok(await evs(M) === "cf3,cf5", "회원: 강사별로 보기"); await cb(M, "trainer", "all"); await both(M, "캘린더 필터 회원");
+  await toDay(MS); ok((await evs(MS)).includes("cf1,cf2,cf3,cf4") && (await MS.$$("#cal-f-trainer label")).length >= 4, "마스터: 고른 센터 강사로 담당 필터 " + await evs(MS));
+  await A.setViewportSize({ width: 1440, height: 900 }); await wait(200); for (const v of ["일간", "주간", "월간"]) { await A.click(`.calbar .seg >> text=${v}`); await wait(100); await overflowCheck(A, "1440px 캘린더 필터 " + v); await shot(A, "desktop-calfilter-" + v); } await A.setViewportSize({ width: 440, height: 956 });
+  await q1("delete from schedules where id like 'cf%'"); await q1("delete from assignments where id='ca1'");
   // ── 넓은 화면 (데스크탑 웹): 왼쪽 메뉴, 회원 목록과 정보 나란히, 좁히면 휴대폰 배치
   const DK = await login(browser, "adminA"); await DK.setViewportSize({ width: 1440, height: 900 }); await wait(200);
   const box = (sel) => DK.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
