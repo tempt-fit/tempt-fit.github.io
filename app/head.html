@@ -369,6 +369,7 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .mbtns{display:flex;gap:6px;flex:none;padding-right:4px}.mbtns .btn{min-width:52px;padding-left:10px;padding-right:10px}
 .mbtns .btn:disabled{opacity:1;color:var(--gold-hi);border-color:var(--gold-lo);cursor:default}
 .curbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;margin-bottom:10px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,.02);font-size:13px}
+.stack>.curbar{margin-bottom:0}
 .curbar b{color:var(--gold-hi)}.curbar span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gold{color:var(--gold-hi)}
 .ml1{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -607,7 +608,7 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 #tplan-btns{margin-top:8px}
 /* ═════ 넓은 화면 (데스크탑 웹, 1024px 이상): 왼쪽 메뉴 + 나란히 보기. 좁은 화면에서는 .pcols 등이 없는 것처럼 동작 ═════ */
 .ptitle{display:none}
-.pcols,.pcol,.duo,.mdsplit,.mdlist{display:contents}
+.pcols,.pcol,.duo,.mdsplit,.mdlist,.mdbody{display:contents}
 @media (min-width:1024px){
 body{margin:0}
 .app.shell{--side:216px;max-width:none;position:relative;padding-left:var(--side)}
@@ -647,6 +648,7 @@ body{margin:0}
 .shell .cal{gap:6px}.shell .cal-d{min-height:72px;padding:8px 0 6px}.shell .cal-d .t{font-size:12px;letter-spacing:0}
 /* 회원: 목록과 회원 정보를 나란히 */
 .shell .mdsplit{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+.shell .mdbody{display:block;min-width:0}
 .shell .mdlist{display:block;min-width:0;position:sticky;top:0}.shell .mdlist .mlist{max-height:calc(100vh - 330px);min-height:180px;overflow-y:auto}
 .shell .mdsplit .pcols{grid-template-columns:minmax(0,1fr)}
 .shell .mdlist .mbtns{display:none}.shell .mdlist .mlrow{border-radius:6px}

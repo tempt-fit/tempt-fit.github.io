@@ -59,9 +59,10 @@ async function refresh(p) {
   await p.click('button[aria-label="계정과 저장 상태"]');
   await p.click("text=서버에서 새로고침"); await wait(700); await p.click(".sheet >> text=닫기"); await wait(300);
 }
-const SUB = { assign: ["schedule", "과제"], usage: ["member", "소진률"], inbox: ["member", "문의"] };
+const SUB = { assign: ["schedule", "과제"], usage: ["member", "소진률"], inbox: ["member", "문의"], workout: ["member", "운동"], nutrition: ["member", "영양"], stats: ["member", "분석"] };
 const tab = async (p, k) => {
-  if (SUB[k]) { await p.click(`nav [data-tab=${SUB[k][0]}]`); await wait(250); await p.click(`#sub-${SUB[k][0]} > .seg button:has-text("${SUB[k][1]}")`); }
+  if (SUB[k] && !(await p.$(`nav [data-tab=${k}]`))) { // 회원은 운동·영양·분석이 메뉴에 따로 있음
+    await p.click(`nav [data-tab=${SUB[k][0]}]`); await wait(250); await p.click(`#sub-${SUB[k][0]} > .seg button:has-text("${SUB[k][1]}")`); }
   else await p.click(`nav [data-tab=${k}]`);
   await wait(250);
 };
@@ -102,6 +103,7 @@ async function signup(browser, tag, role, name, code) {
   await p.click("button[type=submit]"); return p;
 }
 const names = (p) => p.$$eval(".mlist .mlrow", (L) => L.map((x) => x.dataset.member).sort().join());
+const navOn = (p) => p.$eval("nav button.on", (b) => b.dataset.tab);
 const navs = (p) => p.$$eval("nav button span", (s) => s.map((x) => x.textContent).join());
 const both = async (p, tag) => { await overflowCheck(p, "440px " + tag); await shot(p, tag.replace(/[ ·]/g, "-")); await p.setViewportSize({ width: 320, height: 640 }); await wait(200); await overflowCheck(p, "320px " + tag); await shot(p, tag.replace(/[ ·]/g, "-") + "-320"); await p.setViewportSize({ width: 440, height: 956 }); await wait(150); };
 const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelector(".cal"); for (let i = 0; i < 24 && !(await p.$(`[data-date="${date}"]`)); i++) { await p.click('button[aria-label="이전 달"]'); await wait(60); } await p.click(`[data-date="${date}"]`); await wait(150); };
@@ -110,7 +112,7 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const browser = await chromium.launch();
   // ── 센터 관리자
   const A = await login(browser, "adminA");
-  ok(await navs(A) === "홈,일정,회원,강사,운동,영양,분석,관리", "관리자: 회원 다음에 강사 탭, 끝에 관리, 잠금 없음");
+  ok(await navs(A) === "홈,일정,회원 관리,강사,관리", "관리자: 운동·영양·분석은 회원 관리 안, 그다음 강사, 끝에 관리, 잠금 없음");
   await tab(A, "member"); ok(await names(A) === "A2담당,배정없음,회원", "관리자: 센터 회원 전부"); await both(A, "관리자 회원");
   await tab(A, "staff"); await A.waitForSelector("#staff-tab"); ok((await A.$$eval("[data-staff]", (L) => L.map((x) => x.dataset.staff).sort().join())) === "adminA,trA,trA2", "강사 탭: 우리 센터 강사만"); await both(A, "강사 탭");
   await A.click('[data-staff="trA"] .mrow'); await A.waitForSelector("#st-phone"); ok(!(await A.$('#st-role option[value="admin"]')), "관리자는 강사를 관리자로 못 올림");
@@ -139,8 +141,12 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   await tab(A, "usage"); ok(!!(await A.$('#usage-list [data-member="새회원"]')) && !(await A.$('#usage-list [data-member="A2담당"]')), "소진률: 내가 수업을 개설한 회원만");
   // ── 센터 강사
   const T = await login(browser, "trA");
-  ok(await navs(T) === "홈,일정,회원,강사,운동,영양,분석", "센터 강사: 관리 탭 없음, 구독 없이 열림");
+  ok(await navs(T) === "홈,일정,회원 관리,강사", "센터 강사: 관리 탭 없음, 구독 없이 열림");
   await tab(T, "member"); ok(await names(T) === "배정없음,회원", "센터 강사: 배정받은 회원만");
+  await T.click('.mlrow[data-member="배정없음"] [data-act="select"]').catch(() => {}); await T.click("#sub-member > .seg >> text=영양"); await wait(200);
+  ok((await T.textContent("#cur-member")).includes("배정없음") && await navOn(T) === "member", "휴대폰: 회원 관리 안에서 고른 회원의 영양");
+  await T.click("#cur-member >> text=회원 바꾸기"); await wait(200); ok(await names(T) === "배정없음,회원", "휴대폰: 회원 바꾸기 → 목록");
+  await tab(T, "home"); await T.click(".card >> text=최근 운동"); await wait(200); ok(await navOn(T) === "member" && !!(await T.$("#sub-member .seg >> text=기록하기")), "홈 최근 운동 → 회원 관리 › 운동"); await tab(T, "member");
   await T.click('button[aria-label="계정과 저장 상태"]'); ok((await T.textContent("#tplan-state")) === "센터 소속" && (await T.textContent(".sheet")).includes("센터A") && !(await T.$("#join-code")), "계정: 센터 소속 표시, 구독 권유 없음"); await shot(T, "trainer-account"); await T.click(".sheet >> text=닫기");
   await T.click('.mlrow[data-member="회원"] [data-act="edit"]'); await T.waitForSelector("#m-away"); ok((await T.textContent("#m-leave")) === "내 담당에서 빼기", "강사 연결 카드: 담당에서 빼기 · 다른 센터 안내");
   await calTo(T, "2026-11-01"); ok((await T.textContent('[data-session="s_priv"]')).includes("3일이 지난"), "강사: 3일 지난 기록은 보기만"); ok((await T.textContent('[data-session="s_priv"]')).includes("벤치프레스"), "옮긴 뒤에도 지난 기록의 운동 이름");
@@ -176,7 +182,7 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   // ── 새 관리자
   const N = await signup(browser, "newadmin", "관리자", "김원장"); await N.waitForSelector("#act-code"); ok(!(await N.$("nav.nav")), "관리자 가입: 코드 넣기 전에는 활성화 화면만"); await both(N, "관리자 활성화");
   await N.fill("#act-code", "NOPE"); await N.fill("#act-center", "새센터"); await N.click("#act-go"); await N.waitForSelector("#act-err"); await N.fill("#act-code", code); await N.click("#act-go"); await N.waitForSelector("nav.nav");
-  ok(await navs(N) === "홈,일정,회원,강사,운동,영양,분석,관리", "코드로 센터 열림"); await tab(N, "admin"); ok((await N.textContent("#adm-center")).includes("새센터"), "새 센터 관리");
+  ok(await navs(N) === "홈,일정,회원 관리,강사,관리", "코드로 센터 열림"); await tab(N, "admin"); ok((await N.textContent("#adm-center")).includes("새센터"), "새 센터 관리");
   // ── 새 강사: 틀린 코드 / 센터 코드 / 개인 강사 → 나중에 센터로
   const W = await signup(browser, "wrong", "강사", "틀림", "XXXX"); await W.waitForSelector("#a-msg"); ok((await W.textContent("#a-msg")).includes("코드가 맞지") && !(await q1("select 1 from profiles where display_name='틀림'")).length, "틀린 강사 코드는 가입 안 됨"); await both(W, "강사 가입");
   const C = await signup(browser, "newtr", "강사", "새강사", "codebbbbbb"); await C.waitForSelector("nav.nav"); ok(!(await C.$("#trainer-lock")), "센터 코드로 가입한 강사: 바로 열림");
@@ -198,9 +204,11 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const DK = await login(browser, "adminA"); await DK.setViewportSize({ width: 1440, height: 900 }); await wait(200);
   const box = (sel) => DK.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
   const nb = await box("nav.nav"), mb = await box("main.main"); ok(nb.x === 0 && nb.h > nb.w && mb.x >= nb.w - 1 && mb.w > 1100, "데스크탑: 메뉴는 왼쪽, 본문은 나머지 폭 전부 " + JSON.stringify([nb, mb]));
-  for (const [w, h] of [[1024, 768], [1440, 900]]) { await DK.setViewportSize({ width: w, height: h }); for (const k of ["home", "schedule", "assign", "member", "usage", "inbox", "workout", "nutrition", "stats", "staff", "admin"]) { await tab(DK, k); await overflowCheck(DK, `${w}px ${k}`); if (k === "staff") { await DK.waitForSelector("#st-save"); await shot(DK, "desktop-staff-" + w); } } }
+  for (const [w, h] of [[1024, 768], [1440, 900]]) { await DK.setViewportSize({ width: w, height: h }); for (const k of ["home", "schedule", "assign", "member", "usage", "inbox", "workout", "nutrition", "stats", "staff", "admin"]) { await tab(DK, k); await overflowCheck(DK, `${w}px ${k}`); if (["member", "workout", "nutrition", "stats"].includes(k)) await shot(DK, `desktop-${k}-${w}`); if (k === "staff") { await DK.waitForSelector("#st-save"); await shot(DK, "desktop-staff-" + w); } } }
   await tab(DK, "member"); const other = await DK.$eval(".mlrow:not(.on)", (e) => e.dataset.member); await DK.click(`.mlrow[data-member="${other}"] .minfo`); await wait(200);
   ok(await DK.inputValue("#m-name") === other && (await box(".mdlist")).x < (await box("#m-name")).x, "데스크탑: 목록에서 고르면 옆에 그 회원 정보");
+  await DK.click('#sub-member > .seg >> text=운동'); await wait(200); ok(await names(DK) === "A2담당,배정없음,혼자,회원" && !!(await DK.$('.mdbody .seg >> text=기록하기')) && (await navOn(DK)) === "member", "데스크탑: 운동을 열어도 왼쪽에 회원 목록");
+  await DK.click('.mlrow[data-member="회원"] .minfo'); await wait(200); ok((await DK.textContent(".mlrow.on .mname")).startsWith("회원") && !!(await DK.$('.mdbody .seg >> text=기록하기')), "데스크탑: 운동을 보면서 회원 바꾸기"); await tab(DK, "member");
   await DK.click('button[aria-label="계정과 저장 상태"]'); await DK.waitForSelector(".sheet"); await DK.keyboard.press("Escape"); await wait(200); ok(!(await DK.$(".sheet")), "데스크탑: Esc로 옆 창 닫기");
   await DK.setViewportSize({ width: 440, height: 956 }); await wait(200); ok((await box("nav.nav")).y > 850 && !!(await DK.$('[data-act="edit"]')), "창을 좁히면 휴대폰 배치로");
   ok(errors.length === 0, "페이지 오류 없음 " + errors.join(" | "));

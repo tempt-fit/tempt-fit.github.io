@@ -1249,7 +1249,7 @@ const sortMembers = (list) => list.slice().sort(byName);
 const matchMember = (m, q) => { const t = q.trim().toLowerCase(); if (!t) return true; const dg = t.replace(/\D/g, ""); return (m.name || "").toLowerCase().includes(t) || (dg.length >= 3 && (m.phone || "").replace(/\D/g, "").includes(dg)); };
 
 /* 회원 목록: 검색 + 가나다·ABC 순, 누르면 그 회원 정보 화면으로 */
-// 회원 탭 첫 화면
+// 회원 관리 탭 첫 화면
 function MemberListView({ onPick, onEdit, onAdd }) {
   const { db } = useStore();
   const cur = db.members.find((m) => m.id === db.activeId);
@@ -1257,7 +1257,7 @@ function MemberListView({ onPick, onEdit, onAdd }) {
   return (
     <Card title={`회원 목록 · ${db.members.length}명`} right={onAdd && <button className="btn small" aria-label="회원 추가" onClick={onAdd}>+ 회원 추가</button>}>
       {q && q.plan && <p className={"small" + (q.full ? " warn" : " muted")} id="quota">{q.plan.name} 등급 · <QuotaText q={q} />{q.full ? (STORE_APP ? " · 한도가 다 찼어요." : " · 더 등록하려면 사람 아이콘 › 내 구독에서 등급을 올려 주세요.") : ""}</p>}
-      <p className="small muted" id="ml-cur">{cur ? <>지금 선택: <b className="gold">{cur.name || "(이름 없음)"}</b> · 홈·운동·영양·분석 탭이 이 회원 기준으로 바뀌어요.</> : "회원을 선택하면 모든 탭이 그 회원 기준으로 바뀌어요."}</p>
+      <p className="small muted" id="ml-cur">{cur ? <>지금 선택: <b className="gold">{cur.name || "(이름 없음)"}</b> · 홈·운동·영양·분석이 이 회원 기준으로 바뀌어요.</> : "회원을 선택하면 홈·운동·영양·분석이 그 회원 기준으로 바뀌어요."}</p>
       <MemberBrowser onPick={onPick} onEdit={onEdit} />
     </Card>
   );
@@ -1726,7 +1726,7 @@ function MemberTab({ d, onBack }) {
     <div className="stack">
       {onBack && <button className="btn ghost small back" id="m-back" onClick={onBack}>‹ 회원 목록</button>}
       <div className="pcols"><div className="pcol">
-      <Card title="회원 정보" right={<span className="muted small">한 번 입력하면 영양·분석 탭에 반영</span>}>
+      <Card title="회원 정보" right={<span className="muted small">한 번 입력하면 영양·분석에 반영</span>}>
         <div className="form">
           <Field label="이름"><input id="m-name" value={m.name} onChange={(e) => up("name", e.target.value)} /></Field>
           <Field label="성별"><Seg value={m.sex} options={[["M", "남"], ["F", "여"]]} onChange={(v) => up("sex", v)} small /></Field>
@@ -2690,7 +2690,7 @@ function NutritionTab({ d, go }) {
   const { update } = useStore();
   const { m, body, energy } = d;
   const up = (k, v) => update((x) => { x.members = x.members.map((mm) => (mm.id === m.id ? { ...mm, [k]: v } : mm)); });
-  if (!body || !energy) return <div className="stack"><MealLog d={d} e={null} /><Card title="영양 가이드"><p className="muted">회원 탭에서 키·체중을 입력하면 계산됩니다.</p><button className="btn" onClick={() => go("member")}>신체 정보 입력</button></Card></div>;
+  if (!body || !energy) return <div className="stack"><MealLog d={d} e={null} /><Card title="영양 가이드"><p className="muted">키·체중을 입력하면 계산됩니다.</p><button className="btn" onClick={() => go("member")}>신체 정보 입력</button></Card></div>;
   const e = energy, kc = [e.protein * 4, e.carb * 4, e.fat * 9], tot = kc[0] + kc[1] + kc[2];
   const meals = m.meals || 4;
   return (
@@ -3160,7 +3160,7 @@ function ScheduleTab() {
       </Card>
       {!isMem && <Card title="여러 날 한꺼번에 잡기">
         <p className="small muted">회원을 고르면 월간 달력이 떠요. 날짜를 누르고 시간을 고르는 걸 반복해 한 번에 등록해요.</p>
-        <div className="chips" id="bulk-members">{myMembers.length ? myMembers.map((m) => <button key={m.id} type="button" className="chip tog" data-m={m.name} onClick={() => setBulk({ memberId: m.id })}>{m.name}</button>) : <span className="small muted">연결된 회원이 없어요. 회원 탭에서 먼저 등록하세요.</span>}</div>
+        <div className="chips" id="bulk-members">{myMembers.length ? myMembers.map((m) => <button key={m.id} type="button" className="chip tog" data-m={m.name} onClick={() => setBulk({ memberId: m.id })}>{m.name}</button>) : <span className="small muted">연결된 회원이 없어요. 회원 관리 탭에서 먼저 등록하세요.</span>}</div>
       </Card>}
       {open && <ScheduleSheet id={open.id} draft={open.draft} onClose={() => setOpen(null)} />}
       {quick && (isMem ? <RequestBook date={quick.date} time={quick.time} onClose={() => setQuick(null)} /> : <QuickAdd date={quick.date} time={quick.time} onClose={() => setQuick(null)} onMore={(dft) => { setQuick(null); setOpen({ draft: dft }); }} />)}
@@ -3267,7 +3267,7 @@ function QuickAdd({ date, time, onClose, onMore }) {
       <div className="field"><span>회원</span>
         {members.length > 6 && <input className="search" type="search" placeholder="이름 검색" value={q} onChange={(e) => setQ(e.target.value)} />}
         <div className="chips" id="qa-members">{shown.map((m) => <button key={m.id} type="button" className={"chip tog" + (mid === m.id ? " on" : "")} aria-pressed={mid === m.id} data-m={m.name} onClick={() => setMid(m.id)}>{m.name}</button>)}</div>
-        {!members.length && <em>연결된 회원이 없어요. 회원 탭에서 먼저 등록하세요.</em>}
+        {!members.length && <em>연결된 회원이 없어요. 회원 관리 탭에서 먼저 등록하세요.</em>}
       </div>
       {st && kind === "lesson" && <PkgLine st={st} />}
       <p className="small muted">수업 길이는 {DEF_MIN}분이에요. 10분 단위로 바꾸려면 ‘자세히’를 누르세요.</p>
@@ -4014,7 +4014,7 @@ function ChatRoom({ rid, onBack }) {
   );
 }
 
-/* 강사: 회원 탭 › 문의 (받은 상담 요청서 + 채팅) */
+/* 강사: 회원 관리 탭 › 문의 (받은 상담 요청서 + 채팅) */
 const consultLimitOf = (planId) => { const p = planOf(planId); return p ? p.consult : 0; };
 function InboxTab() {
   const { srv } = useStore();
@@ -4199,7 +4199,7 @@ function JoinCenterCard() {
   const go = async () => {
     if (!code.trim()) return; setBusy(true); setErr("");
     const { error } = await srv.sb.rpc("join_center", { code: code.trim() });
-    if (error) setErr(errMsg(error)); else { alertMsg("센터에 들어왔어요. 배정받은 회원이 회원 탭에 보여요."); await srv.reload(); }
+    if (error) setErr(errMsg(error)); else { alertMsg("센터에 들어왔어요. 배정받은 회원이 회원 관리 탭에 보여요."); await srv.reload(); }
     setBusy(false);
   };
   return (
@@ -4333,7 +4333,7 @@ function AdminTab() {
       {srv.master && <div id="adm-top"><Seg value={accounts ? view : "center"} options={[["center", "센터 관리"], ["centers", "모든 센터"], ["accounts", "계정·구독"]]} onChange={(v) => { setView(v === "center" ? "assign" : v); setErr(""); }} /></div>}
       {view === "centers" && srv.master && <MasterAdmins />}
       {view === "accounts" && srv.master && <MasterTab />}
-      {!accounts && !center && <Card title="센터를 골라 주세요"><p className="small muted">오른쪽 위 ‘센터 없음’을 눌러 관리할 센터를 고르세요. 센터 없는 회원은 회원 탭에, 개인 강사는 계정·구독에 있어요.</p></Card>}
+      {!accounts && !center && <Card title="센터를 골라 주세요"><p className="small muted">오른쪽 위 ‘센터 없음’을 눌러 관리할 센터를 고르세요. 센터 없는 회원은 회원 관리 탭에, 개인 강사는 계정·구독에 있어요.</p></Card>}
       {!accounts && center && <>
       <p className="small muted" id="adm-center">센터: <b>{srv.centerNames[srv.act]}</b></p>
       <div id="adm-view"><Seg value={view} options={[["assign", "회원 배정"], ["codes", "가입 코드"]]} onChange={(v) => { setView(v); setErr(""); }} /></div>
@@ -4846,13 +4846,14 @@ function TrainerPlanCard() {
 
 /* ───────── 앱 셸 ───────── */
 // 탭: 강사·회원·이 기기 전용이 서로 다름 (센터 관리자·마스터는 강사 탭 + 관리)
-const TABS_LOCAL = [["home", "홈"], ["member", "회원"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
-const TABS_TRAINER = [["home", "홈"], ["schedule", "일정"], ["member", "회원"], ["staff", "강사"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
+const TABS_LOCAL = [["home", "홈"], ["member", "회원 관리"]];
+const TABS_TRAINER = [["home", "홈"], ["schedule", "일정"], ["member", "회원 관리"], ["staff", "강사"]];
 const TABS_MEMBER = [["home", "홈"], ["schedule", "일정"], ["trainers", "강사"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"], ["member", "내 정보"]];
 const TABS_ADMIN = [...TABS_TRAINER, ["admin", "관리"]]; // 센터 관리자·마스터
-// 한 탭 안에서 위쪽 버튼으로 나눠 보는 화면 (아래 탭 수 줄이기)
-const SUBTABS = { schedule: [["schedule", "캘린더"], ["assign", "과제"]], memberT: [["member", "회원"], ["usage", "소진률"], ["inbox", "문의"]] };
-const PARENT = { assign: "schedule", usage: "member", inbox: "member" };
+// 한 탭 안에서 위쪽 버튼으로 나눠 보는 화면 (아래 탭 수 줄이기). 회원 관리: 운동·영양·분석은 고른 회원의 기록, 소진률·문의는 회원 전체
+const RECORD_TABS = [["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
+const SUBTABS = { schedule: [["schedule", "캘린더"], ["assign", "과제"]], memberT: [["member", "회원"], ...RECORD_TABS, ["usage", "소진률"], ["inbox", "문의"]], memberL: [["member", "회원"], ...RECORD_TABS] };
+const PARENT = { assign: "schedule", workout: "member", nutrition: "member", stats: "member", usage: "member", inbox: "member" };
 const ANA = [["heart", "심박"], ["recovery", "회복"]];
 /* 처음 쓰는 사람용 사용법 (첫 로그인 때 한 번 물어봄). 탭을 하나씩 열어 보여 주고, 하든 안 하든 마지막에 안내서 위치를 알려 줌 */
 const TOUR_KEY = KEY + ".tour";
@@ -4871,11 +4872,11 @@ const TOUR_STEPS = {
   trainer: [
     ["home", "홈", "오늘 수업, 재등록이 다가온 회원, 회원 기록 요약을 한눈에 봐요."],
     ["schedule", "일정", "수업·보강을 잡고(빈 칸 누르기, 한 달 일괄 잡기), 회원 요청을 처리해요. ‘과제’에서 회원에게 운동 과제를 줘요."],
-    ["member", "회원", "회원을 추가하면 초대 코드가 생겨요. 수업 개설, 소진률·재등록 예정, 문의·채팅도 여기서 봐요."],
+    ["member", "회원 관리", "회원을 추가하면 초대 코드가 생겨요. 여기서 회원을 고르면 위쪽 운동·영양·분석이 그 회원 기록으로 바뀌어요. 수업 개설, 소진률·재등록 예정, 문의·채팅도 여기 있어요."],
+    ["workout", "회원 관리 › 운동", "고른 회원의 운동을 기록해요. 세트마다 무게·횟수·RIR을 적으면 1RM과 회복이 자동으로 계산돼요."],
+    ["nutrition", "회원 관리 › 영양", "회원 목표에 맞는 하루 열량과 탄단지를 계산해요."],
+    ["stats", "회원 관리 › 분석", "회원의 심박 존과 부위별 회복(신체 그림)을 봐요."],
     ["staff", "강사", "사진·경력·자격 같은 강사 프로필을 올리고 고쳐요. 담당 회원에게 보여요."],
-    ["workout", "운동", "고른 회원의 운동을 기록해요. 세트마다 무게·횟수·RIR을 적으면 1RM과 회복이 자동으로 계산돼요."],
-    ["nutrition", "영양", "회원 목표에 맞는 하루 열량과 탄단지를 계산해요."],
-    ["stats", "분석", "회원의 심박 존과 부위별 회복(신체 그림)을 봐요."],
   ],
 };
 function Tour({ role, go, onDone }) {
@@ -5073,7 +5074,7 @@ function App() {
   const update = (fn) => setDB((prev) => { const next = deepCopy(prev); fn(next); next.sample = false; return next; });
   setCatalog(db.server ? [...smeta.extraEx, ...db.exercises] : db.exercises); setPeople(smeta.people);
   const d = useMemo(() => derive(db, db.activeId), [db]);
-  const [mview, setMview] = useState("list"); // 회원 탭: 목록 → 정보
+  const [mview, setMview] = useState("list"); // 회원 관리 탭: 목록 → 정보
   const role = mode === "server" ? profile.role : null;
   // 탭 이동 기록 (뒤로가기로 이전 탭·화면으로). 뒤로가기 중의 이동은 기록하지 않음
   const navHist = useRef([]), navNow = useRef(null), backing = useRef(false), lastBack = useRef(0);
@@ -5174,11 +5175,13 @@ function App() {
   };
   const ctx = { db, setDB, update, srv, toast, sync, favs, toggleFav, openMember: (id) => { update((x) => { x.activeId = id; }); go("member"); }, openAdd: () => setAdding(true), staff: srv ? staff : [], openRefs: (ids) => setRefs({ ids }) };
   const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : srv.admin ? TABS_ADMIN : TABS_TRAINER;
-  const subOk = (k) => PARENT[k] && tabs.some(([t]) => t === PARENT[k]) && ((k !== "usage" && k !== "inbox") || (mode === "server" && role === "trainer"));
-  const cur = tabs.some(([k]) => k === tab) || subOk(tab) ? tab : "home";
-  const navOn = PARENT[cur] && subOk(cur) ? PARENT[cur] : cur;
+  const onNav = (k) => tabs.some(([t]) => t === k);
+  // 메뉴에 따로 있는 탭(회원의 운동·영양·분석)은 다른 탭 안에 넣지 않음
+  const subOk = (k) => PARENT[k] && !onNav(k) && onNav(PARENT[k]) && ((k !== "usage" && k !== "inbox") || (mode === "server" && role === "trainer"));
+  const cur = onNav(tab) || subOk(tab) ? tab : "home";
+  const navOn = subOk(cur) ? PARENT[cur] : cur;
   navNow.current = { tab: cur, mview, ana };
-  const subSeg = (parent) => parent === "member" && role === "member" ? null : <Seg value={cur} options={SUBTABS[parent === "member" ? "memberT" : parent]} onChange={(k) => go(k, "list")} />;
+  const subSeg = (parent) => parent === "member" && role === "member" ? null : <Seg value={cur} options={SUBTABS[parent !== "member" ? parent : srv ? "memberT" : "memberL"]} onChange={(k) => go(k, "list")} />;
   const unread = notes.filter((n) => !n.read).length;
   useBillingReturn(srv, alertMsg);
   const locked = !!srv && role === "trainer" && !srv.covered && !subState(profile.sub_until).on;
@@ -5228,26 +5231,27 @@ function App() {
     }
     if (!d) {
       if (role === "member") return <div className="stack" id={cur === "member" ? "sub-member" : undefined}>{cur === "home" && <TodayCard go={go} />}{cur === "member" && subSeg("member")}<MemberStart /></div>;
-      if (srv && cur === "member") return <div className="stack" id="sub-member">{subSeg("member")}<Card title="회원이 없습니다" right={<button className="btn small" aria-label="회원 추가" onClick={() => setAdding(true)}>+ 회원 추가</button>}><p className="muted">+ 회원 추가 버튼으로 회원을 등록하세요. 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요.</p></Card></div>;
+      if (navOn === "member") return <div className="stack" id="sub-member">{subSeg("member")}<Card title="회원이 없습니다" right={<button className="btn small" aria-label="회원 추가" onClick={() => setAdding(true)}>+ 회원 추가</button>}><p className="muted">+ 회원 추가 버튼으로 회원을 등록하세요.{srv ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
       return <div className="stack">{srv && cur === "home" && <TodayCard go={go} />}<Card title="회원이 없습니다" right={<button className="btn small" aria-label="회원 추가" onClick={() => setAdding(true)}>+ 회원 추가</button>}><p className="muted">+ 회원 추가 버튼으로 회원을 등록하세요.{role === "trainer" ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
     }
     const multi = role !== "member" || db.members.length > 1;
     const curBar = multi ? <div className="curbar" id="cur-member"><span><b>{d.m.name || "(이름 없음)"}</b> 회원 기록</span><button className="linkbtn small" onClick={() => go("member", "list")}>회원 바꾸기</button></div> : null;
+    const hasList = multi, inMember = navOn === "member" && role !== "member"; // 강사·관리자·이 기기: 회원 관리 탭 안
+    const pickMember = (id) => { const nm = db.members.find((m) => m.id === id)?.name || "회원"; update((x) => { x.activeId = id; }); alertMsg(`${nm} 회원을 선택했어요. ${inMember ? "운동·영양·분석도" : "다른 탭도"} 이 회원 기준으로 바뀌어요.`); };
+    // 넓은 화면: 왼쪽 회원 목록은 그대로 두고 오른쪽만 회원 정보·운동·영양·분석으로 바뀜
+    const beside = (el) => <div className="stack" id="sub-member">{role !== "member" && subSeg("member")}<div className="mdsplit">
+      <div className="mdlist"><MemberListView onPick={pickMember} onAdd={role !== "member" ? () => setAdding(true) : null} /></div><div className="mdbody">{el}</div></div></div>;
+    const record = (el) => (!inMember ? <>{curBar}{el}</> : wide ? beside(el) : <div className="stack" id="sub-member">{subSeg("member")}{curBar}{el}</div>);
     switch (cur) {
       case "member": {
-        const hasList = role !== "member" || db.members.length > 1;
-        const segT = srv && role !== "member" ? subSeg("member") : null;
-        const pickMember = (id) => { const nm = db.members.find((m) => m.id === id)?.name || "회원"; update((x) => { x.activeId = id; }); alertMsg(`${nm} 회원을 선택했어요. 다른 탭도 이 회원 기준으로 바뀌어요.`); };
-        if (hasList && wide) return <div className="stack" id="sub-member">{segT}<div className="mdsplit">
-          <div className="mdlist"><MemberListView onPick={pickMember} onAdd={role !== "member" ? () => setAdding(true) : null} /></div><MemberTab key={d.m.id} d={d} /></div></div>;
-        if (hasList && mview === "list") return <div className="stack" id="sub-member">{segT}<MemberListView onPick={pickMember} onEdit={(id) => { update((x) => { x.activeId = id; }); go("member"); }} onAdd={role !== "member" ? () => setAdding(true) : null} /></div>;
-        const mt = <MemberTab key={d.m.id} d={d} onBack={hasList ? () => go("member", "list") : null} />;
-        return role === "member" || segT ? <div className="stack" id="sub-member">{subSeg("member")}{mt}</div> : mt;
+        if (hasList && wide) return beside(<MemberTab key={d.m.id} d={d} />);
+        if (hasList && mview === "list") return <div className="stack" id="sub-member">{subSeg("member")}<MemberListView onPick={pickMember} onEdit={(id) => { update((x) => { x.activeId = id; }); go("member"); }} onAdd={role !== "member" ? () => setAdding(true) : null} /></div>;
+        return <div className="stack" id="sub-member">{subSeg("member")}<MemberTab key={d.m.id} d={d} onBack={hasList ? () => go("member", "list") : null} /></div>;
       }
-      case "workout": return <>{curBar}<WorkoutTab key={d.m.id} d={d} sub={sub} setSub={setSub} /></>;
-      case "nutrition": return <>{curBar}<NutritionTab d={d} go={go} /></>;
-      case "stats": return <div className="stack">{curBar}<Seg value={ana} options={ANA} onChange={setAna} />
-        {ana === "recovery" ? <RecoveryTab d={d} /> : <HeartTab key={d.m.id} d={d} go={go} />}</div>;
+      case "workout": return record(<WorkoutTab key={d.m.id} d={d} sub={sub} setSub={setSub} />);
+      case "nutrition": return record(<NutritionTab d={d} go={go} />);
+      case "stats": return record(<div className="stack"><Seg value={ana} options={ANA} onChange={setAna} />
+        {ana === "recovery" ? <RecoveryTab d={d} /> : <HeartTab key={d.m.id} d={d} go={go} />}</div>);
       default: return <div className="stack">{srv && <div className="duo"><TodayCard go={go} />{role === "trainer" && <RenewHomeCard go={go} />}</div>}<Home d={d} go={go} /></div>;
     }
   };
