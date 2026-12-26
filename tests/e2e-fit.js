@@ -507,63 +507,23 @@ async function overflowCheck(p, tag) {
   ok(!(await M.$("#sub-state")) && !(await M.textContent(".sheet")).includes("500원"), "회원 계정 화면: 구독 카드 없음 (회원 무료)");
   await shot(M, "m-account"); await M.click(".sheet >> text=닫기");
 
-  // ── 강사 찾기 (문의·채팅·상담 요청은 없앰)
+  // ── 문의·채팅·상담 요청·강사 찾기는 없앰
   await tab(T, "member"); ok((await T.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent))).join() === "회원,운동,영양,분석,소진률", "강사 회원 관리 탭 위에 [회원 | 운동 | 영양 | 분석 | 소진률]");
-  await tab(T, "staff"); await T.waitForSelector("#tp-find");
-  await T.selectOption("#tp-reg-sido", "서울"); await T.selectOption("#tp-reg-sgg", "강남구"); await T.click("#tp-reg-add");
-  await T.selectOption("#tp-reg-sido", "경기"); await T.click("#tp-reg-add");
-  ok((await T.$$eval("#tp-regions li span", (s) => s.map((x) => x.textContent))).join() === "서울 강남구,경기 전체", "강사 프로필: 활동 지역 시·군·구 / 시·도 전체로 추가");
-  await T.click('#tp-svc [data-svc="diet"]'); await T.click('#tp-svc [data-svc="rehab"]'); await T.check("#tp-listed");
-  await overflowCheck(T, "440px 강사 찾기 설정"); await shot(T, "t-find-settings");
-  await T.click("#tp-save"); await T.waitForSelector("#tp-msg");
-  const tp1 = (await q1("select tprofile from profiles where id=$1", [tid]))[0].tprofile;
-  ok(tp1.listed === true && tp1.regions.join() === "서울 강남구,경기" && tp1.services.join() === "diet,rehab" && tp1.philosophy.includes("다치지"), "서버: 지역·서비스·공개 저장 (기존 프로필 유지)");
-  // 다른 강사들: 베이직(서울 전체·다이어트), 비공개, 구독 끝남
-  const mkT = async (name, plan, until, tpj) => { const id = (await q1("insert into auth.users(raw_user_meta_data) values ($1) returning id", [{ role: "trainer", display_name: name }]))[0].id; await q1("update profiles set plan=$2, sub_until=$3, tprofile=$4 where id=$1", [id, plan, until, tpj]); return id; };
-  const bid = await mkT("최베이직", "basic", addD(30), { nickname: "최베이직", regions: ["서울"], services: ["diet"], listed: true });
-  await mkT("숨은강사", "pro", addD(30), { nickname: "숨은강사", regions: ["서울 강남구"], services: ["diet"], listed: false });
-  await mkT("만료강사", "pro", addD(-2), { nickname: "만료강사", regions: ["서울 강남구"], services: ["diet"], listed: true });
-  const sid = await mkT("스탠강사", "standard", addD(30), { nickname: "스탠강사", regions: ["부산 해운대구"], services: ["diet"], listed: true });
-
-  // 강사 없는 회원: 내 강사 › 강사 찾기
+  // 예전에 적어 둔 지역·찾기 공개 값은 프로필을 고쳐도 지워지지 않음 (화면에만 안 보임)
+  await q1("update profiles set tprofile = tprofile || '{\"regions\":[\"서울\"],\"listed\":true}' where id=$1", [tid]); await refresh(T);
+  await tab(T, "home"); await tab(T, "staff"); await T.waitForSelector("#tp-career-in"); ok(!(await T.$("#tp-find")) && !(await T.textContent("#my-profile")).includes("강사 찾기"), "강사 프로필: 찾기 설정 없음");
+  await T.fill("#tp-career-in", "퍼스널 트레이너 8년"); await T.click("#tp-save"); await T.waitForSelector("#tp-msg");
+  const tp1 = (await q1("select tprofile from profiles where id=$1", [tid]))[0].tprofile; ok(tp1.career.includes("8년") && tp1.listed === true && tp1.regions.join() === "서울", "프로필 저장: 고친 칸만 바뀜");
+  // 강사 없는 회원
   const M3 = await open(browser, "member3");
-  await signup(M3, "회원", "정회원", "m3@test.kr");
-  const m3 = (await q1("select id from profiles where display_name='정회원'"))[0].id;
-  await tab(M3, "trainers"); await M3.waitForSelector("#trainers");
-  ok((await M3.$$eval("#trainers > .seg button", (b) => b.map((x) => x.textContent))).join() === "내 강사,강사 찾기", "회원 강사 화면: [내 강사 | 강사 찾기]");
-  await M3.click('#trainers > .seg button:has-text("강사 찾기")'); await M3.waitForSelector("#f-go");
-  await M3.selectOption("#f-sido", "서울"); await M3.selectOption("#f-sgg", "강남구"); await M3.selectOption("#f-svc", "diet"); await M3.click("#f-go"); await M3.waitForSelector("#find-list"); await wait(300);
-  let names = await M3.$$eval("#find-list [data-trainer]", (l) => l.map((x) => x.dataset.trainer));
-  ok(names.join() === "최베이직,코치K", "서울 강남구 · 다이어트: 강남구 강사 + 서울 전체 강사 (비공개·구독 끝난 강사 빠짐)");
-  await M3.selectOption("#f-svc", "rehab"); await M3.click("#f-go"); await wait(500);
-  ok((await M3.$$eval("#find-list [data-trainer]", (l) => l.map((x) => x.dataset.trainer))).join() === "코치K", "서비스로 거르기 (재활·통증)");
-  await M3.selectOption("#f-sido", "경기"); await M3.selectOption("#f-sgg", "수원시"); await M3.selectOption("#f-svc", ""); await M3.click("#f-go"); await wait(500);
-  ok((await M3.$$eval("#find-list [data-trainer]", (l) => l.map((x) => x.dataset.trainer))).join() === "코치K", "경기 전체 강사는 경기 수원시 검색에도 나옴");
-  await M3.selectOption("#f-sido", "부산"); await M3.click("#f-go"); await wait(500);
-  ok((await M3.$$eval("#find-list [data-trainer]", (l) => l.map((x) => x.dataset.trainer))).join() === "스탠강사", "부산 전체 검색 → 부산 해운대구 강사");
-  const ft = (await asRole(m3, "select * from public.find_trainers('서울', '강남구', null)")).rows || [];
-  ok(ft.length === 2 && ft.every((r) => !("display_name" in r) && !("plan" in r) && !("sub_until" in r)), "서버: 찾기 결과엔 공개 프로필만 (실명·등급·구독 없음)");
+  await signup(M3, "회원", "정회원", "m3@test.kr"); const m3 = (await q1("select id from profiles where display_name='정회원'"))[0].id;
+  await tab(M3, "trainers"); await M3.waitForSelector("#trainers"); ok(!/강사 찾기|채팅|상담|문의/.test(await M3.textContent("#trainers")) && !!(await M3.$("#claim-code")), "회원 강사 화면: 내 강사와 초대 코드만"); await overflowCheck(M3, "440px 회원 강사 화면"); await shot(M3, "m-notrainer");
   ok(((await asRole(m3, "select id from public.profiles where id=$1", [tid])).rows || []).length === 0, "서버: 연결 안 된 회원은 강사 profiles 표를 직접 못 봄");
-  await M3.selectOption("#f-sido", "서울"); await M3.selectOption("#f-sgg", "강남구"); await M3.click("#f-go"); await wait(500);
-  await overflowCheck(M3, "440px 강사 찾기"); await shot(M3, "m-find");
-  await M3.click('#find-list [data-trainer="코치K"] .minfo'); await M3.waitForSelector("#pub-profile");
-  ok((await M3.textContent("#pub-regions")).includes("서울 강남구") && (await M3.textContent("#pub-regions")).includes("경기 전체") && (await M3.textContent("#pub-svc")).includes("재활·통증") && (await M3.textContent("#pub-philo")).includes("다치지"), "공개 프로필: 지역·서비스·철학");
-  await overflowCheck(M3, "440px 공개 프로필"); await shot(M3, "m-pub-profile");
-
-  ok(!/문의하기|채팅|상담/.test(await M3.textContent("#pub-profile")), "공개 프로필: 문의·채팅 버튼 없음");
-  // 예전에 쌓인 문의·상담 알림은 세지도 보이지도 않음, 채팅을 보던 휴대폰은 내 강사로 열림
+  // 예전에 쌓인 문의·상담 알림은 세지도 보이지도 않음
   await refresh(T); const nb = await T.getAttribute("#bell", "aria-label");
   await q1("insert into notifications(user_id, kind, title, body, ref) values ($1, 'chat', '새 문의', 'x', 'r'), ($1, 'consult', '새 상담 요청', 'x', 'c')", [tid]);
   await refresh(T); ok((await T.getAttribute("#bell", "aria-label")) === nb, "예전 문의 알림은 종 숫자에 안 셈");
   await T.click("#bell"); await T.waitForSelector(".nlist, .sheet"); ok(!(await T.$('[data-kind="chat"], [data-kind="consult"]')), "알림 창에 예전 문의 알림 없음"); await T.keyboard.press("Escape"); await T.click(".sheet >> text=닫기", { timeout: 1500 }).catch(() => {});
-  await tab(M3, "home"); await M3.evaluate(() => localStorage.setItem("crackgym.guide.v1.trv", "chat")); await tab(M3, "trainers"); ok((await M3.textContent("#trainers > .seg button.on")) === "내 강사", "채팅을 마지막으로 본 회원도 내 강사로 열림");
-  for (const w of [320]) {
-    await M3.setViewportSize({ width: w, height: 640 }); await T.setViewportSize({ width: w, height: 640 });
-    await M3.click('#trainers > .seg button:has-text("강사 찾기")'); await M3.click("#f-go"); await wait(500); await overflowCheck(M3, `${w}px 강사 찾기`); await shot(M3, `m-find-${w}`);
-    await M3.click('#find-list [data-trainer="코치K"] .minfo'); await overflowCheck(M3, `${w}px 공개 프로필`);
-    await tab(T, "staff"); await T.waitForSelector("#tp-find"); await overflowCheck(T, `${w}px 강사 찾기 설정`);
-    await M3.setViewportSize({ width: 440, height: 956 }); await T.setViewportSize({ width: 440, height: 956 });
-  }
 
   // ── 화면 검사: 440px(아이폰 17 Pro Max) · 320px, 강사·회원·마스터
   const views = [["T", T, ["home", "schedule", "assign", "member", "staff", "usage", "workout", "nutrition", "stats"]], ["M", M, ["home", "schedule", "assign", "trainers", "workout", "nutrition", "stats", "member"]], ["MS", T2, ["admin", "schedule"]]];

@@ -3683,14 +3683,8 @@ function AssignSheet({ a, onClose, onEdit }) {
 }
 
 /* ───────── 회원 강사 탭 (연결된 강사 목록 → 강사 프로필) ───────── */
-const TR_VIEWS = [["mine", "내 강사"], ["find", "강사 찾기"]];
 function TrainersTab() {
-  const [view, setView] = useState(() => (lsGet(KEY + ".trv") === "find" ? "find" : "mine"));
-  const pick = (v) => { setView(v); lsSet(KEY + ".trv", v); };
-  return <div className="stack" id="trainers">
-    <Seg value={view} options={TR_VIEWS} onChange={pick} small />
-    {view === "find" ? <FindTrainers /> : <MyTrainers />}
-  </div>;
+  return <div className="stack" id="trainers"><MyTrainers /></div>;
 }
 function MyTrainers() {
   const { db, srv } = useStore();
@@ -3748,136 +3742,11 @@ function TrainerProfile({ t, me, onBack }) {
   );
 }
 
-/* ───────── 강사 찾기 (2026-11-30. 문의 채팅·상담 요청은 2026-12-27 뺌) ───────── */
-// 활동 지역: "서울 강남구" 또는 시·도 전체 "경기". 세종은 시·도 전체만
-const REGIONS = {
-  서울: "강남구 강동구 강북구 강서구 관악구 광진구 구로구 금천구 노원구 도봉구 동대문구 동작구 마포구 서대문구 서초구 성동구 성북구 송파구 양천구 영등포구 용산구 은평구 종로구 중구 중랑구",
-  부산: "강서구 금정구 기장군 남구 동구 동래구 부산진구 북구 사상구 사하구 서구 수영구 연제구 영도구 중구 해운대구",
-  대구: "군위군 남구 달서구 달성군 동구 북구 서구 수성구 중구",
-  인천: "강화군 계양구 남동구 동구 미추홀구 부평구 서구 연수구 옹진군 중구",
-  광주: "광산구 남구 동구 북구 서구",
-  대전: "대덕구 동구 서구 유성구 중구",
-  울산: "남구 동구 북구 울주군 중구",
-  세종: "",
-  경기: "가평군 고양시 과천시 광명시 광주시 구리시 군포시 김포시 남양주시 동두천시 부천시 성남시 수원시 시흥시 안산시 안성시 안양시 양주시 양평군 여주시 연천군 오산시 용인시 의왕시 의정부시 이천시 파주시 평택시 포천시 하남시 화성시",
-  강원: "강릉시 고성군 동해시 삼척시 속초시 양구군 양양군 영월군 원주시 인제군 정선군 철원군 춘천시 태백시 평창군 홍천군 화천군 횡성군",
-  충북: "괴산군 단양군 보은군 영동군 옥천군 음성군 제천시 증평군 진천군 청주시 충주시",
-  충남: "계룡시 공주시 금산군 논산시 당진시 보령시 부여군 서산시 서천군 아산시 예산군 천안시 청양군 태안군 홍성군",
-  전북: "고창군 군산시 김제시 남원시 무주군 부안군 순창군 완주군 익산시 임실군 장수군 전주시 정읍시 진안군",
-  전남: "강진군 고흥군 곡성군 광양시 구례군 나주시 담양군 목포시 무안군 보성군 순천시 신안군 여수시 영광군 영암군 완도군 장성군 장흥군 진도군 함평군 해남군 화순군",
-  경북: "경산시 경주시 고령군 구미시 김천시 문경시 봉화군 상주시 성주군 안동시 영덕군 영양군 영주시 영천시 예천군 울릉군 울진군 의성군 청도군 청송군 칠곡군 포항시",
-  경남: "거제시 거창군 고성군 김해시 남해군 밀양시 사천시 산청군 양산시 의령군 진주시 창녕군 창원시 통영시 하동군 함안군 함양군 합천군",
-  제주: "서귀포시 제주시",
-};
-const SIDOS = Object.keys(REGIONS);
-const sggOf = (sido) => (REGIONS[sido] ? REGIONS[sido].split(" ").filter(Boolean) : []);
-const regionLabel = (r) => (r && !r.includes(" ") ? r + " 전체" : r);
-const SERVICES = [["diet", "다이어트"], ["muscle", "근력·벌크업"], ["rehab", "재활·통증"], ["posture", "체형 교정"], ["bodyprofile", "바디프로필"], ["senior", "시니어"], ["maternity", "산전·산후"], ["sports", "스포츠 퍼포먼스"], ["pilates", "필라테스"], ["beginner", "운동 입문"]];
-const SVC = Object.fromEntries(SERVICES);
-const REGION_MAX = 3;
-// 여러 항목은 앞 2개 + "외 N개"
-const moreText = (list, unit = "개") => (list.length <= 2 ? list.join(" · ") : `${list.slice(0, 2).join(" · ")} 외 ${list.length - 2}${unit}`);
-
-// 시·도 + 시·군·구 고르기 (all: "전체" 선택지 표시)
-function RegionSelect({ sido, sgg, onChange, idp, all = true, need }) {
-  const list = sggOf(sido);
-  return (
-    <div className="grid2 regsel">
-      <Field label="시·도"><select id={idp + "-sido"} value={sido} onChange={(e) => onChange(e.target.value, "")}>
-        {!need && <option value="">{all ? "전국" : "선택"}</option>}{need && !sido && <option value="">선택</option>}
-        {SIDOS.map((s) => <option key={s} value={s}>{s}</option>)}</select></Field>
-      <Field label="시·군·구"><select id={idp + "-sgg"} value={sgg} disabled={!sido || !list.length} onChange={(e) => onChange(sido, e.target.value)}>
-        <option value="">{sido ? sido + " 전체" : "—"}</option>{list.map((s) => <option key={s} value={s}>{s}</option>)}</select></Field>
-    </div>
-  );
-}
-function ServiceTiles({ value, onChange, id, max }) {
-  const tog = (k) => onChange(value.includes(k) ? value.filter((x) => x !== k) : max && value.length >= max ? value : [...value, k]);
-  return <div className="svc" id={id} role="group" aria-label="전문 서비스">{SERVICES.map(([k, l]) =>
-    <button key={k} type="button" data-svc={k} className={"chip tog" + (value.includes(k) ? " on" : "")} aria-pressed={value.includes(k)} onClick={() => tog(k)}>{l}</button>)}</div>;
-}
-
-/* 강사 프로필에 붙는 찾기 설정: 활동 지역 · 전문 서비스 · 찾기에 보이기 */
-function FindSettings({ f, setF }) {
-  const [sido, setSido] = useState(""), [sgg, setSgg] = useState("");
-  const regions = f.regions || [];
-  const add = () => {
-    const r = sgg ? sido + " " + sgg : sido;
-    if (!sido || regions.includes(r) || regions.length >= REGION_MAX) return;
-    setF({ ...f, regions: [...regions.filter((x) => !(sgg ? x === sido : x.startsWith(sido + " "))), r] }); setSgg("");
-  };
-  return (
-    <div className="findset" id="tp-find">
-      <div className="field"><span>활동 지역 <em className="muted">최대 {REGION_MAX}곳</em></span>
-        {regions.length > 0 && <ul className="clist" id="tp-regions">{regions.map((r) => <li key={r}><span>{regionLabel(r)}</span><button type="button" className="btn ghost small" onClick={() => setF({ ...f, regions: regions.filter((x) => x !== r) })}>빼기</button></li>)}</ul>}
-        {regions.length < REGION_MAX && <><RegionSelect sido={sido} sgg={sgg} idp="tp-reg" all={false} onChange={(a, b) => { setSido(a); setSgg(b); }} />
-          <button type="button" className="btn ghost small" id="tp-reg-add" disabled={!sido} onClick={add}>지역 추가</button></>}
-      </div>
-      <div className="field"><span>전문 서비스</span><ServiceTiles value={f.services || []} onChange={(v) => setF({ ...f, services: v })} id="tp-svc" /></div>
-      <label className="row nowrap check" id="tp-listed-row"><input type="checkbox" id="tp-listed" checked={!!f.listed} onChange={(e) => setF({ ...f, listed: e.target.checked })} /><span className="small">강사 찾기에 내 프로필 보이기</span></label>
-      {f.listed && !regions.length && <p className="small warn">활동 지역을 넣어야 회원 검색에 나와요.</p>}
-    </div>
-  );
-}
-
-/* 회원: 강사 찾기 → 공개 프로필 */
-function FindTrainers() {
-  const { srv } = useStore();
-  const [q, setQ] = useState(() => { try { return JSON.parse(lsGet(KEY + ".find")) || { sido: "", sgg: "", svc: "" }; } catch (e) { return { sido: "", sgg: "", svc: "" }; } });
-  const [list, setList] = useState(null), [busy, setBusy] = useState(false), [open, setOpen] = useState(null);
-  const search = async (x = q) => {
-    setBusy(true); lsSet(KEY + ".find", JSON.stringify(x));
-    const { data, error } = await srv.sb.rpc("find_trainers", { sido: x.sido || null, sigungu: x.sgg || null, service: x.svc || null });
-    setBusy(false); if (error) { alertMsg(errMsg(error)); return; }
-    setList(data || []);
-  };
-  useEffect(() => { search(); }, []);
-  const t0 = open && (list || []).find((t) => t.id === open);
-  if (t0) return <PublicTrainer t={t0} onBack={() => setOpen(null)} />;
-  const where = q.sido ? (q.sgg ? q.sido + " " + q.sgg : q.sido + " 전체") : "전국";
-  return (
-    <div className="stack" id="find">
-      <Card title="강사 찾기">
-        <div className="form">
-          <RegionSelect sido={q.sido} sgg={q.sgg} idp="f" onChange={(a, b) => setQ({ ...q, sido: a, sgg: b })} />
-          <Field label="전문 서비스"><select id="f-svc" value={q.svc} onChange={(e) => setQ({ ...q, svc: e.target.value })}><option value="">모든 서비스</option>{SERVICES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></Field>
-          <button className="btn" id="f-go" disabled={busy} onClick={() => search()}>{busy ? "찾는 중…" : "검색"}</button>
-        </div>
-      </Card>
-      {list && <Card title={`${where} · ${list.length}명`}>
-        {list.length ? <ul className="mlist" id="find-list">{list.map((t) => { const rg = (t.regions || []).map(regionLabel), sv = (t.services || []).map((k) => SVC[k]).filter(Boolean); return (
-          <li key={t.id} className="mlrow" data-trainer={t.name}>
-            <button type="button" className="minfo" onClick={() => setOpen(t.id)}>
-              <span className="mname">{t.name}</span>
-              <span className="muted small ml1">{rg.length ? moreText(rg, "곳") : "지역 미입력"}</span>
-              <span className="muted small ml1">{sv.length ? moreText(sv) : "서비스 미입력"}</span>
-            </button>
-            <div className="mbtns"><button type="button" className="btn ghost small" onClick={() => setOpen(t.id)}>프로필</button></div>
-          </li>); })}</ul> : <p className="small muted" id="find-empty">이 조건에 맞는 강사가 아직 없어요. 지역이나 서비스를 넓혀 보세요.</p>}
-      </Card>}
-    </div>
-  );
-}
-function PublicTrainer({ t, onBack }) {
-  useBack(onBack);
-  const sec = (label, v, id) => v ? <div className="tp-sec" id={id}><span>{label}</span><p>{v}</p></div> : null;
-  return (
-    <div className="stack" id="pub-profile">
-      <button className="btn ghost small back" onClick={onBack}>‹ 검색 결과</button>
-      <Card title={t.name} tone="feature" right={<span className="muted small">강사</span>}>
-        <div className="tp-sec" id="pub-regions"><span>활동 지역</span><ul className="vlist">{(t.regions || []).map((r) => <li key={r}>{regionLabel(r)}</li>)}</ul></div>
-        {(t.services || []).length > 0 && <div className="tp-sec" id="pub-svc"><span>전문 서비스</span><ul className="vlist">{t.services.map((k) => SVC[k] && <li key={k}>{SVC[k]}</li>)}</ul></div>}
-        {sec("강사로서 철학", t.philosophy, "pub-philo")}{sec("경력", t.career, "pub-career")}{sec("자격", t.certs, "pub-certs")}
-      </Card>
-    </div>
-  );
-}
-/* 강사 프로필 쓰기: 강사 본인(강사 탭)과 센터 관리자(강사 탭 › 회원에게 보이는 프로필)가 같은 프로필을 고침. 지역·서비스·찾기 공개는 본인만 */
+/* 강사 프로필 쓰기: 강사 본인(강사 탭)과 센터 관리자(강사 탭 › 회원에게 보이는 프로필)가 같은 프로필을 고침. */
 function TrainerProfileForm({ tid, locked, preview }) {
   const { srv } = useStore();
-  const self = tid === srv.user.id, P = PEOPLE[tid] || {}, tp = P.tprofile || {};
-  const base = { photo: tp.photo || "", nickname: tp.nickname || P.realName || "", philosophy: tp.philosophy || "", career: tp.career || "", certs: tp.certs || "",
-    ...(self ? { regions: tp.regions || [], services: tp.services || [], listed: !!tp.listed } : {}) };
+  const P = PEOPLE[tid] || {}, tp = P.tprofile || {};
+  const base = { photo: tp.photo || "", nickname: tp.nickname || P.realName || "", philosophy: tp.philosophy || "", career: tp.career || "", certs: tp.certs || "", };
   const [f, setF] = useState(base), k0 = JSON.stringify(base);
   useEffect(() => { setF(base); }, [k0]);
   const [busy, setBusy] = useState(false), [msg, setMsg] = useState(""), [err, setErr] = useState("");
@@ -3905,7 +3774,7 @@ function TrainerProfileForm({ tid, locked, preview }) {
     const old = base.photo, ok = await runSrv(srv, () => srv.sb.rpc("save_trainer_profile", { tid, prof: ch }));
     setBusy(false); if (ok === null) return; // 반환값 없는 함수는 빈 값일 수 있음
     if (old && "photo" in ch) drop(old);
-    setMsg(f.listed ? "저장했어요. 연결된 회원과 강사 찾기에 보여요." : "저장했어요. 담당 회원의 강사 탭에 보여요.");
+    setMsg("저장했어요. 담당 회원의 강사 탭에 보여요.");
   };
   const form = (
     <fieldset className="plain" disabled={locked}><div className="form" id="tp-form">
@@ -3916,7 +3785,6 @@ function TrainerProfileForm({ tid, locked, preview }) {
       <Field label="강사로서 철학"><textarea id="tp-philo-in" rows="3" maxLength={2000} value={f.philosophy} onChange={(e) => setF({ ...f, philosophy: e.target.value })} placeholder="예: 다치지 않고 오래 운동하는 몸을 만듭니다" /></Field>
       <Field label="경력"><textarea id="tp-career-in" rows="3" maxLength={2000} value={f.career} onChange={(e) => setF({ ...f, career: e.target.value })} placeholder="예: 2018~ 퍼스널 트레이너, 재활 PT 5년" /></Field>
       <Field label="자격"><textarea id="tp-certs-in" rows="2" maxLength={2000} value={f.certs} onChange={(e) => setF({ ...f, certs: e.target.value })} placeholder="예: 생활스포츠지도사 2급, NASM-CPT" /></Field>
-      {self && <FindSettings f={f} setF={setF} />}
       {!locked && <button className="btn" id="tp-save" disabled={busy || !dirty || !f.nickname.trim()} onClick={save}>{busy ? "잠시만요…" : "프로필 저장"}</button>}
       {msg && !dirty && <p className="small" id="tp-msg">{msg}</p>}{err && <p className="small errtxt" id="tp-err">{err}</p>}
     </div></fieldset>);
@@ -4675,7 +4543,7 @@ const TOUR_STEPS = {
   member: [
     ["home", "홈", "오늘 수업·과제와 부위별 회복 상태, 최근 인바디를 한눈에 봐요."],
     ["schedule", "일정", "강사가 잡은 수업을 캘린더로 보고, 빈 시간에 수업을 요청하거나 취소를 요청해요. ‘과제’에서는 강사가 준 운동을 하고 도장을 받아요."],
-    ["trainers", "강사", "담당 강사의 프로필과 남은 세션을 봐요. 초대 코드 연결과 강사 찾기도 여기 있어요."],
+    ["trainers", "강사", "담당 강사의 프로필과 남은 세션을 봐요. 초대 코드 연결도 여기 있어요."],
     ["workout", "운동", "‘기록하기’에서 헬스·필라테스·유산소를 적어요. 세트마다 무게·횟수와 RIR(몇 번 더 할 수 있었는지)을 적으면 1RM과 회복이 자동으로 계산돼요."],
     ["nutrition", "영양", "목표(다이어트·린매스업 등)에 맞는 하루 열량과 탄수화물·단백질·지방 양을 알려 줘요."],
     ["stats", "분석", "심박 존과 부위별 회복을 봐요. 회복은 신체 그림에 색으로 표시되고, 부위를 누르면 어디 근육인지 알려 줘요."],
