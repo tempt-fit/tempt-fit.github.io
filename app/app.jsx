@@ -1051,7 +1051,7 @@ async function loadServer(sb, user) {
   const staffOf = (id) => cstaff.filter((s) => s.user_id === id);
   const people = Object.fromEntries(profs.map((p) => [p.id, { name: tNameOf(p), realName: p.display_name || "", role: isT(p) ? "trainer" : "member", master: !!p.is_master, admin: p.role === "admin", centers: staffOf(p.id).map((s) => s.center_id), plan: p.plan || null, tprofile: p.tprofile || {}, subUntil: p.sub_until || null }]));
   const staff = profs.filter(isT).map((p) => ({ id: p.id, name: tNameOf(p), role: "trainer", tprofile: p.tprofile || {} }));
-  // 강사 관리 탭: 지금 센터의 직원 (이름은 실명, 역할은 이 센터에서의 역할)
+  // 직원 관리 탭: 지금 센터의 직원 (이름은 실명, 역할은 이 센터에서의 역할)
   const centerStaff = cstaff.filter((s) => s.center_id === act).map((s) => ({ id: s.user_id, name: people[s.user_id]?.realName || people[s.user_id]?.name || "강사", role: s.role }));
   const allMembers = mem.map((r) => fromMemberRow(r, user.id, links, cmem));
   const members = !master ? allMembers : allMembers.filter((m) => (act === NO_CENTER ? !m.centers.length : m.centers.includes(act)));
@@ -3956,7 +3956,7 @@ function TrainerProfile({ t, me, onBack }) {
   );
 }
 
-/* 강사 프로필 쓰기: 강사 본인(강사 탭)과 센터 관리자(강사 관리 탭 › 회원에게 보이는 프로필)가 같은 프로필을 고침. */
+/* 강사 프로필 쓰기: 강사 본인(강사 탭)과 센터 관리자(직원 관리 탭 › 회원에게 보이는 프로필)가 같은 프로필을 고침. */
 function TrainerProfileForm({ tid, locked, preview }) {
   const { srv } = useStore();
   const P = PEOPLE[tid] || {}, tp = P.tprofile || {};
@@ -4147,7 +4147,7 @@ function CenterCard({ m }) {
   );
 }
 
-/* 강사 관리·회원 정보 공용: 서버 함수 부르기, 여러 회원 한 번에 배정 */
+/* 직원 관리·회원 정보 공용: 서버 함수 부르기, 여러 회원 한 번에 배정 */
 function useAdminCalls() {
   const { srv } = useStore();
   const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
@@ -4172,7 +4172,7 @@ function useAdminCalls() {
 }
 const openStaff = (id) => { tabCmd("tempt-staff", { open: id }); window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "staff" } })); };
 
-/* 강사 가입 코드 (강사 관리 탭) */
+/* 강사 가입 코드 (직원 관리 탭) */
 function SignupCode() {
   const { srv } = useStore();
   const { call, busy, err, setErr } = useAdminCalls();
@@ -4189,7 +4189,7 @@ function SignupCode() {
     </Card>
   );
 }
-// 마스터가 센터를 고르지 않았을 때 (상품 관리·강사 관리)
+// 마스터가 센터를 고르지 않았을 때 (상품 관리·직원 관리)
 const PickCenter = ({ what }) => <Card title="센터를 골라 주세요"><p className="small muted">오른쪽 위 ‘센터 없음’을 눌러 {what} 센터를 고르세요.</p></Card>;
 
 /* 상품 관리 탭 (관리자): 종목 카테고리와 상품을 만들고 고치고 지움. 판매는 회원 관리 › 레슨 상품 */
@@ -4260,7 +4260,7 @@ function ProductAdmin() {
   );
 }
 
-/* 회원 여러 명을 골라 한 강사에게 배정 (강사 관리 탭) */
+/* 회원 여러 명을 골라 한 강사에게 배정 (직원 관리 탭) */
 function PickMembers({ members, who, busy, onAssign, onClose }) {
   const { staff } = useStore();
   const hasNone = members.some((m) => !(m.trainerIds || []).length);
@@ -4291,7 +4291,7 @@ function PickMembers({ members, who, busy, onAssign, onClose }) {
   );
 }
 
-/* 강사 관리 탭 (관리자용. 강사 본인은 TrainerProfileForm, 회원은 TrainersTab): 센터 강사의 정보 적기, 담당 회원, 수업 기록. 연락처·메모는 staff_notes, 이 센터에서의 근무 정보는 staff_info */
+/* 직원 관리 탭 (관리자용. 강사 본인은 TrainerProfileForm, 회원은 TrainersTab): 센터 강사의 정보 적기, 담당 회원, 수업 기록. 연락처·메모는 staff_notes, 이 센터에서의 근무 정보는 staff_info */
 const STAFF_WORK = ["정규", "프리랜서", "파트타임"];
 const INFO_BLANK = { joined: "", work: "", hours: "", cats: [], certs: "" };
 function StaffTab() {
@@ -4322,17 +4322,17 @@ function StaffTab() {
   };
   const qq = q.trim().replace(/\s/g, "").toLowerCase();
   const list = sortMembers(trainers.filter((t) => !qq || t.name.replace(/\s/g, "").toLowerCase().includes(qq) || (N[t.id]?.phone || "").replace(/\D/g, "").includes(qq.replace(/\D/g, "") || "#")));
-  const detail = (t) => (bad ? <p className="small errtxt" id="st-bad">강사 정보를 불러오지 못했어요. <button type="button" className="linkbtn" onClick={load}>다시 시도</button></p>
+  const detail = (t) => (bad ? <p className="small errtxt" id="st-bad">직원 정보를 불러오지 못했어요. <button type="button" className="linkbtn" onClick={load}>다시 시도</button></p>
     : !notes ? <p className="small muted">불러오는 중…</p>
     : <StaffDetail key={t.id} t={t} note={N[t.id] || {}} st={stat(t)} call={call} assignMany={assignMany} busy={busy} onSaved={load} />);
   const hasTrainer = trainers.some((t) => t.role === "trainer");
   // 넓은 화면은 늘 한 명을 옆에 펼쳐 둠
   const sel = wide ? list.find((t) => t.id === open) || list.find((t) => t.role === "trainer") || list[0] : null;
   const listCard = (
-    <Card title="강사" right={<span className="muted small">{srv.centerNames[srv.act]} · {trainers.length}명</span>}>
-      <input id="st-q" className="search" type="search" placeholder="강사 이름·연락처 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+    <Card title="직원" right={<span className="muted small">{srv.centerNames[srv.act]} · {trainers.length}명</span>}>
+      <input id="st-q" className="search" type="search" placeholder="직원 이름·연락처 검색" value={q} onChange={(e) => setQ(e.target.value)} />
       {!hasTrainer && <p className="small muted" id="st-none">아직 이 센터에 들어온 강사가 없어요. 아래 강사 가입 코드를 보내 주세요.</p>}
-      {list.length === 0 && <p className="small muted center">조건에 맞는 강사가 없습니다.</p>}
+      {list.length === 0 && <p className="small muted center">조건에 맞는 직원이 없습니다.</p>}
       <ul className="mlist">{list.map((t) => { const st = stat(t), i = N[t.id]?.info || {}, isOpen = wide ? sel === t : open === t.id; return (
         <li key={t.id} className={"exrow" + (isOpen ? " open" : "")} data-staff={t.name}>
           <button className="mrow" onClick={() => setOpen(isOpen && !wide ? null : t.id)} aria-expanded={isOpen}>
@@ -4348,6 +4348,48 @@ function StaffTab() {
     <div className="stack" id="staff-tab">
       {wide ? <div className="mdsplit"><div className="mdlist stack">{listCard}<SignupCode /></div>{sel && <Card title={sel.name} right={<span className="muted small">{ROLE_NAME[sel.role]}</span>}>{detail(sel)}</Card>}</div> : <>{listCard}<SignupCode /></>}
       {err && <p className="small errtxt" id="adm-err">{err}</p>}
+    </div>
+  );
+}
+/* 근무 요일·시간: 요일 체크 + 시작·종료 시각 선택. 저장은 한 줄 글자로 (staff_info.info.hours, 예: "월·수·금 14:00~22:00, 토 09:00~14:00") */
+const WORK_TIMES = Array.from({ length: (DAY_END - DAY_START) * 2 + 1 }, (_, i) => `${pad2(DAY_START + Math.floor(i / 2))}:${i % 2 ? "30" : "00"}`);
+// 글자 → { 월: ["14:00", "22:00"], … }. 예전에 자유롭게 적은 글이면 null
+function parseHours(text) {
+  const out = {};
+  for (const seg of (text || "").split(", ").filter(Boolean)) {
+    const m = seg.match(/^([월화수목금토일](?:·[월화수목금토일])*)(?: (\d\d:\d\d)?~(\d\d:\d\d)?)?$/);
+    if (!m) return null;
+    m[1].split("·").forEach((d) => { out[d] = [m[2] || "", m[3] || ""]; });
+  }
+  return out;
+}
+function hoursText(map) {
+  const groups = new Map(); // 시간이 같은 요일끼리 묶음
+  WD_MON.filter((d) => map[d]).forEach((d) => { const [s, e] = map[d], k = s || e ? ` ${s}~${e}` : ""; groups.set(k, [...(groups.get(k) || []), d]); });
+  return [...groups].map(([k, ds]) => ds.join("·") + k).join(", ");
+}
+const hoursOk = (text) => Object.values(parseHours(text) || {}).every(([s, e]) => (!s && !e) || (s && e && s < e));
+function WorkHours({ value, onChange }) {
+  const [split, setSplit] = useState(false);
+  const old = parseHours(value) === null, map = parseHours(value) || {};
+  const days = WD_MON.filter((d) => map[d]), first = days.length ? map[days[0]] : ["", ""];
+  const each = days.length > 1 && (split || days.some((d) => map[d].join() !== first.join()));
+  const put = (m) => onChange(hoursText(m));
+  const setTime = (ds, [s, e]) => put({ ...map, ...Object.fromEntries(ds.map((d) => [d, [s, s && e && e <= s ? "" : e]])) });
+  const pick = (id, label, ds, [s, e]) => (
+    <div className="wh-time" id={id}>
+      {label && <b>{label}</b>}
+      <select aria-label={(label ? label + "요일 " : "") + "시작 시간"} disabled={!days.length} value={s} onChange={(ev) => setTime(ds, [ev.target.value, e])}><option value="">시작 시간</option>{WORK_TIMES.slice(0, -1).map((x) => <option key={x}>{x}</option>)}</select>
+      <span>~</span>
+      <select aria-label={(label ? label + "요일 " : "") + "종료 시간"} disabled={!days.length} value={e} onChange={(ev) => setTime(ds, [s, ev.target.value])}><option value="">종료 시간</option>{WORK_TIMES.filter((x) => x > (s || WORK_TIMES[0])).map((x) => <option key={x}>{x}</option>)}</select>
+    </div>);
+  return (
+    <div className="field" id="st-hours"><span>근무 요일·시간</span>
+      {old && <p className="small muted" id="wh-old">전에 적은 내용: {value} · 요일을 고르면 새 내용으로 바뀌어요.</p>}
+      <div className="wh-days" role="group" aria-label="근무 요일">{WD_MON.map((d) => <label key={d} className="check small"><input type="checkbox" data-wd={d} checked={!!map[d]} onChange={(e) => { const m = { ...map }; if (e.target.checked) m[d] = first; else delete m[d]; put(m); }} />{d}</label>)}</div>
+      {each ? days.map((d) => <React.Fragment key={d}>{pick("wh-" + WD_MON.indexOf(d), d, [d], map[d])}</React.Fragment>) : pick("wh-all", "", days, first)}
+      {days.length > 1 && <label className="check small"><input type="checkbox" id="wh-each" checked={each} onChange={(e) => { setSplit(e.target.checked); if (!e.target.checked) setTime(days, first); }} />요일마다 시간 다르게</label>}
+      {!hoursOk(value) && <p className="small warn" id="wh-warn">시작 시간과 종료 시간을 모두 골라 주세요.</p>}
     </div>
   );
 }
@@ -4393,13 +4435,13 @@ function StaffDetail({ t, note, st, call, assignMany, busy, onSaved }) {
       </div>
       <div className="field"><span>담당 종목</span><div className="chips" id="st-cats">{CATS.map(([k, l]) => <button key={k} type="button" className={"chip tog" + (info.cats.includes(k) ? " on" : "")} aria-pressed={info.cats.includes(k)}
         onClick={() => setI("cats", CATS.map(([c]) => c).filter((c) => (c === k) !== info.cats.includes(c)))}>{l}</button>)}</div></div>
-      <Field label="근무 요일·시간"><input id="st-hours" maxLength={200} placeholder="예: 월·수·금 14:00~22:00" value={info.hours} onChange={(e) => setI("hours", e.target.value)} /></Field>
+      <WorkHours key={t.id} value={info.hours} onChange={(v) => setI("hours", v)} />
       {info0.certs && <Field label="자격·경력 (관리자 기록)" hint="회원에게 보여 줄 자격·경력은 ‘회원용 프로필’에 적으세요"><textarea id="st-certs" rows="2" maxLength={1000} value={info.certs} onChange={(e) => setI("certs", e.target.value)} /></Field>}
       <Field label="관리자 메모"><textarea id="st-memo" rows="2" maxLength={2000} placeholder="예: 신규 상담 가능, 12월 휴가 예정" value={f.memo} onChange={(e) => setF({ ...f, memo: e.target.value })} /></Field>
       </fieldset>
       {out && <p className="warn small">해제하면 이 센터에서 빠지고 여기 적은 근무 정보가 지워지며, 담당 회원 {st.members.length}명의 배정과 앞으로의 수업 일정이 모두 풀려요. 회원과 지난 기록은 센터에 남고, 그 강사는 센터 없는 개인 강사가 돼요.</p>}
       {!locked && <div className="row">
-        <button className={"btn small" + (out ? " danger" : "")} id="st-save" disabled={busy || !dirty || !f.name.trim()} onClick={save}>{out ? "강사 해제" : "저장"}</button>
+        <button className={"btn small" + (out ? " danger" : "")} id="st-save" disabled={busy || !dirty || !f.name.trim() || (!out && !hoursOk(info.hours))} onClick={save}>{out ? "강사 해제" : "저장"}</button>
         {msg && !dirty && <span className="small muted" id="st-msg">{msg}</span>}
       </div>}
       </div>
@@ -4719,12 +4761,12 @@ function TrainerPlanCard() {
 }
 
 /* ───────── 앱 셸 ───────── */
-// 탭: 강사·회원·이 기기 전용이 서로 다름 (센터 관리자: 상품 관리·강사 관리, 마스터: 모든 센터를 보는 관리까지)
+// 탭: 강사·회원·이 기기 전용이 서로 다름 (센터 관리자: 상품 관리·직원 관리, 마스터: 모든 센터를 보는 권한 관리까지)
 const TABS_LOCAL = [["home", "홈"], ["member", "회원 관리"]];
 const TABS_TRAINER = [["home", "홈"], ["schedule", "일정"], ["member", "회원 관리"], ["staff", "강사"]];
 const TABS_MEMBER = [["home", "홈"], ["schedule", "일정"], ["trainers", "강사"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"], ["member", "내 정보"]];
-const TABS_ADMIN = [...TABS_TRAINER.slice(0, 3), ["products", "상품 관리"], ["staff", "강사 관리"]]; // 센터 관리자
-const TABS_MASTER = [...TABS_ADMIN, ["admin", "관리"]];
+const TABS_ADMIN = [...TABS_TRAINER.slice(0, 3), ["products", "상품 관리"], ["staff", "직원 관리"]]; // 센터 관리자
+const TABS_MASTER = [...TABS_ADMIN, ["admin", "권한 관리"]];
 // 한 탭 안에서 위쪽 버튼으로 나눠 보는 화면 (아래 탭 수 줄이기). 회원 관리: 운동·영양·분석은 고른 회원의 기록, 소진률은 회원 전체
 const RECORD_TABS = [["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
 const SUBTABS = { schedule: [["schedule", "캘린더"], ["assign", "과제"]], memberT: [["member", "회원"], ...RECORD_TABS, ["lesson", "레슨 상품"], ["usage", "소진률"]], memberL: [["member", "회원"], ...RECORD_TABS] };
@@ -4756,7 +4798,7 @@ const TOUR_STEPS = {
 };
 const TOUR_ADMIN = [
   ["products", "상품 관리", "종목 카테고리와 레슨 상품(수업 수·수업 기한·가격)을 만들고 고쳐요. 판매는 회원 관리 › 레슨 상품에서 해요."],
-  ["staff", "강사 관리", "센터 강사의 정보와 담당 회원을 관리하고, 강사 가입 코드를 확인해요."],
+  ["staff", "직원 관리", "센터 직원의 정보와 담당 회원을 관리하고, 강사 가입 코드를 확인해요."],
 ];
 function Tour({ role, admin, go, onDone }) {
   const steps = role === "member" ? TOUR_STEPS.member : admin ? [...TOUR_STEPS.trainer.filter(([k]) => k !== "staff"), ...TOUR_ADMIN] : TOUR_STEPS.trainer;
@@ -5008,7 +5050,7 @@ function App() {
     if (quota && quota.full) { alertMsg(`${quota.plan ? quota.plan.name + " 등급은 " : ""}회원 ${quota.limit}명까지 연결할 수 있어요.${upgradeHint()}`); return; }
     if (srv && srv.act === NO_CENTER && srv.centersAll.length > 1) { alertMsg("오른쪽 위에서 회원을 등록할 센터를 먼저 골라 주세요."); return; }
     const id = uid();
-    // 관리자가 등록하면 담당은 비워 두고 회원 정보나 강사 관리에서 배정. _center: 마스터가 고른 센터로 등록하기 위해
+    // 관리자가 등록하면 담당은 비워 두고 회원 정보나 직원 관리에서 배정. _center: 마스터가 고른 센터로 등록하기 위해
     const real = srv && srv.act !== NO_CENTER ? srv.act : null;
     const own = srv ? { trainerIds: srv.admin && real ? [] : [userId], centers: real ? [real] : [], ...(real ? { _center: real } : {}) } : {};
     update((x) => { x.members.push({ id, name: newName.trim(), sex: "M", birth: "1995-01-01", phone: "", goal: "maintain", restingHR: "", hrFormula: "tanaka", zoneMethod: "karvonen", activityMode: "auto", activityManual: 1.55, meals: 4, memo: "", ...own }); x.activeId = id; });

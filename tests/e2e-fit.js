@@ -477,7 +477,7 @@ async function overflowCheck(p, tag) {
   // ── 마스터: 구독 지정
   await q1("update profiles set is_master = true where id=$1", [t2]);
   await refresh(T2);
-  ok((await T2.$$eval("nav button span", (s) => s.map((x) => x.textContent))).includes("관리"), "마스터: 관리 탭 보임");
+  ok((await T2.$$eval("nav button span", (s) => s.map((x) => x.textContent))).includes("권한 관리"), "마스터: 권한 관리 탭 보임");
   await tab(T2, "admin"); await T2.waitForSelector("#adm-centers");
   ok(!(await T2.textContent(".main")).includes("구독") && !(await T2.$("#ms-trainers, #ms-members")), "마스터: 계정·구독 화면 없음");
   ok(+(await asRoleCommit(tid, "select count(*) from (select public.request_subscription()) x")).rows[0].count === 1 && (await count(`notifications where user_id='${t2}' and kind='subreq'`)) === 1, "강사 구독 신청 → 마스터에게 알림");
