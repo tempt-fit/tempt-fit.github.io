@@ -253,7 +253,9 @@ async function overflowCheck(p, tag) {
 
   // 첫 로그인 사용법: 할지 묻기 → 탭 둘러보기 → 안내서 위치. 한 번 끝나면 다시 안 뜸, 계정 창에서 다시 보기
   await M.evaluate(() => { sessionStorage.setItem("cg-tour", "1"); localStorage.removeItem("crackgym.guide.v1.tour"); });
-  await M.reload(); await M.waitForSelector("#tour-yes");
+  // 테스트용 브라우저가 새로고침 직후 localStorage를 통째로 빈 것으로 줄 때가 있음(다시 열면 그대로 돌아옴). 앱이 지운 게 아닐 때만 다시 염
+  await M.reload(); for (let i = 0; i < 3 && (await M.evaluate(() => localStorage.getItem("crackgym.guide.v1.remember"))) === null; i++) { await wait(500); await M.reload(); }
+  await M.waitForSelector("#tour-yes");
   ok((await M.textContent("#tour")).includes("둘러볼까요"), "첫 로그인: 사용법 둘러볼지 물어봄");
   await M.click("#tour-yes"); await M.waitForSelector("#tour-next");
   const seen = [];

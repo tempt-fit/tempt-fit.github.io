@@ -3539,7 +3539,7 @@ const isInt = (v, lo, hi) => /^\d+$/.test(String(v).trim()) && +v >= lo && +v <=
 const priceOk = (v) => String(v).trim() === "" || isInt(v, 0, 100000000);
 const toPrice = (v) => (String(v).trim() === "" ? null : +v);
 const prodLine = (p) => `수업 ${p.total}회 · 기한 ${p.days}일 · ${p.price == null ? "가격 미정" : won(p.price)}`;
-const byKo = (a, b) => a.name.localeCompare(b.name, "ko");
+const byKo = (a, b) => a.name.localeCompare(b.name, "ko", { numeric: true }); // 11회, 22회, 100회 순
 // 종목 카테고리별로 묶기 (만든 순서, 종목 없는 상품은 끝)
 function prodGroups(db, list, cids) {
   const cats = (db.prodCats || []).filter((c) => cids.includes(c.centerId));
@@ -4389,7 +4389,7 @@ const TOSS_CLIENT_KEY = "";
 const tossKey = () => (typeof window !== "undefined" && window.CG_TOSS_CK) || TOSS_CLIENT_KEY;
 const billingOn = () => !!tossKey();
 // 판매자 정보: 사업자등록·통신판매업 신고 뒤 채워 주세요 (빈칸이면 "등록 중"으로 보여요). 약관 페이지(legal)도 같이
-const BIZ = { name: "", owner: "", regNo: "", mailOrder: "", addr: "", tel: "", email: "" };
+const BIZ = { name: "템트 필라테스&PT", owner: "", regNo: "", mailOrder: "", addr: "서울 마포구 새창로 40, 3층 (도화동)", tel: "010-5565-7551", email: "" };
 const LEGAL = [["terms", "이용약관"], ["refund", "환불 정책"], ["privacy", "개인정보처리방침"]];
 const LegalLinks = ({ id, keys }) => <span className="legal" id={id}>{LEGAL.filter(([k]) => !keys || keys.includes(k)).map(([k, l], i) => <React.Fragment key={k}>{i > 0 && " · "}<DocLink path={`legal/${k}.html`} className="nw">{l}</DocLink></React.Fragment>)}</span>;
 function BizInfo() {
