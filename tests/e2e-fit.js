@@ -114,14 +114,10 @@ async function overflowCheck(p, tag) {
   ok(await T.$("#trainer-lock") && !(await T.$("nav.nav")), "구독 전 강사: 자물쇠 잠금 화면 (탭 없음)");
   ok(!!(await asRole(tid, "insert into public.members(id, name, trainer_id) values ('lockx', 'x', $1)", [tid])).error, "서버: 구독 전 강사는 회원 등록 불가");
   await overflowCheck(T, "440px 강사 잠금 화면"); await shot(T, "t-lock");
-  ok((await T.$$("#plan-pick .plan")).length === 3, "잠금 화면: 등급 3개 (5명·10명·무제한)");
-  await T.click('#plan-pick [data-plan="basic"]');
-  ok((await T.textContent("#lock-sub")).includes("베이직 · 월 9,000원"), "등급 고르면 신청 버튼에 요금");
-  await T.click("#lock-sub"); await T.waitForSelector("#lock-msg");
-  ok((await T.textContent("#lock-msg")).includes("구독 신청을 보냈어요"), "구독 신청하기 버튼");
+  ok(!(await T.$("#plan-pick")) && !(await T.$("#lock-sub")) && !!(await T.$("#join-code")) && (await T.textContent("#store-lock-line")).includes("센터 관리자에게 받은 강사 코드"), "결제가 꺼져 있으면: 구독 신청 없이 센터 강사 코드 칸만");
   await T.click("#lock-check"); await wait(500);
   ok(await T.$("#trainer-lock"), "구독 전에는 계속 잠김");
-  await q1("update profiles set sub_until = current_date + 30, plan = 'basic' where id=$1", [tid]); // 실서버에서는 마스터가 등급 + 1개월
+  await q1("update profiles set sub_until = current_date + 30, plan = 'basic' where id=$1", [tid]); // 이미 열려 있던 개인 강사
   await T.click("#lock-check"); await T.waitForSelector("nav.nav");
   ok(!(await T.$("#trainer-lock")), "구독되면 잠금이 풀림");
   ok((await T.$$eval("nav button span", (s) => s.map((x) => x.textContent))).join() === "홈,일정,회원 관리,강사", "강사 탭: 홈·일정(캘린더·과제)·회원 관리(운동·영양·분석 포함)·강사");
@@ -473,14 +469,12 @@ async function overflowCheck(p, tag) {
   await q1("update profiles set is_master = true where id=$1", [t2]);
   await refresh(T2);
   ok((await T2.$$eval("nav button span", (s) => s.map((x) => x.textContent))).includes("관리"), "마스터: 관리 탭 보임");
-  await tab(T2, "admin"); await T2.waitForSelector('#ms-members [data-user="박회원"]');
-  ok((await T2.textContent('#ms-members [data-user="박회원"]')).includes("연결") && !(await T2.$('#ms-members [data-user="박회원"] >> text=+1개월')), "마스터: 회원 계정은 구독 없이 목록만 (회원 무료)");
+  await tab(T2, "admin"); await T2.waitForSelector("#adm-centers");
+  ok(!(await T2.textContent("#adm-top")).includes("구독") && !(await T2.$("#ms-trainers, #ms-members")), "마스터: 계정·구독 화면 없음");
   ok(+(await asRoleCommit(tid, "select count(*) from (select public.request_subscription()) x")).rows[0].count === 1 && (await count(`notifications where user_id='${t2}' and kind='subreq'`)) === 1, "강사 구독 신청 → 마스터에게 알림");
   ok((await asRoleCommit(tid, "select public.request_subscription() v")).rows[0].v === "already", "구독 신청은 하루 한 번");
-  await refresh(T2); await tab(T2, "admin");
-  ok(await T2.$('#ms-trainers [data-user="코치K"] >> text=+1개월'), "마스터: 강사 구독도 +1개월로 지정");
-  await T2.selectOption('#ms-trainers [data-user="코치K"] select', "pro"); await T2.click('#ms-trainers [data-user="코치K"] >> text=+1개월'); await wait(900);
-  ok((await q1("select plan from profiles where id=$1", [tid]))[0].plan === "pro", "마스터: 강사 등급 지정 (프로)");
+  await asRoleCommit(t2, "select public.set_subscription($1, current_date + 60, 'pro')", [tid]);
+  ok((await q1("select plan from profiles where id=$1", [tid]))[0].plan === "pro", "서버: 마스터만 등급을 지정할 수 있음 (프로)");
   ok(!!(await asRole(tid, "update public.profiles set plan='basic' where id=$1 returning plan", [tid])).rows?.every((r) => r.plan === "pro"), "서버: 강사가 스스로 등급을 못 바꿈");
   ok(!!(await q1("update profiles set plan='unlimited' where id=$1", [tid]).catch((e) => ({ error: e.message }))).error, "서버: 없어진 등급(무제한·20명)은 지정 불가");
   // 등급 한도: 베이직(회원 15명)으로 내려서 확인. 강사 회원 목록 전체(대기 포함)로 셈
@@ -493,11 +487,10 @@ async function overflowCheck(p, tag) {
   ok((await T.textContent("#quota")).replace(/\s/g, "").includes("15/15명"), "회원 목록에 회원 수 / 한도");
   await overflowCheck(T, "440px 회원 한도"); await shot(T, "t-quota");
   await T.click('[aria-label="회원 추가"]'); await T.fill("#new-name", "여섯째"); await T.press("#new-name", "Enter"); await wait(500);
-  ok((await count("members where name='여섯째'")) === 0 && (await T.textContent(".toast")).includes("15명까지"), "화면: 한도 넘으면 추가 막고 등급 올리기 안내");
+  ok((await count("members where name='여섯째'")) === 0 && (await T.textContent(".toast")).includes("15명까지"), "화면: 한도 넘으면 추가 막고 안내");
   await T.click('button[aria-label="계정과 저장 상태"]'); await T.waitForSelector("#tplan-line");
   ok((await T.textContent("#tplan-state")) === "베이직", "강사 계정 화면: 내 구독 등급");
-  await T.click("#tplan-change"); await overflowCheck(T, "440px 내 구독 등급 바꾸기");
-  ok(!(await T.textContent("#plan-pick")).includes("상담"), "등급 고르기: 상담 요청 문구 없음");await shot(T, "t-plan"); await T.click(".sheet >> text=닫기");
+  ok(!(await T.$("#tplan-change")), "결제가 꺼져 있으면 등급 바꾸기 신청 없음"); await shot(T, "t-plan"); await T.click(".sheet >> text=닫기");
   await q1("DELETE FROM members WHERE id LIKE 'lim%'");
   await q1("update profiles set plan='pro' where id=$1", [tid]);
   await refresh(T);

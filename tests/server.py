@@ -146,6 +146,18 @@ check("관리자가 등록한 회원은 센터 회원, 배정은 비어 있음",
 check("강사 해제: 담당 풀리고 회원은 센터에 남음", ok("해제", "adminA", f"select save_staff('{U['trA2']}','','member','','')", f"select (select count(*) from member_trainers where trainer_id='{U['trA2']}')||'/'||(select count(*) from members where id='m3')"), "\n0/1".strip("\n"))
 no("하나뿐인 관리자는 계정 삭제 전 넘겨야 함", "adminA", "select delete_my_account()", "last_admin")
 
+prod = lambda i, c: f"insert into products(id, center_id, name, total, price) values ('{i}','{c}','PT',10,500000)"
+ok("관리자: 상품 만들기", "adminA", prod("pa", A), keep=True); ok("마스터: 다른 센터 상품", "master", prod("pb", B), keep=True)
+no("다른 센터 상품 만들기", "adminA", prod("px", B), "row-level security"); no("강사는 상품을 못 만듦", "trA", prod("px", A), "row-level security")
+no("강사는 상품을 못 고침", "trA", "update products set price=1 where id='pa' returning id"); no("다른 센터 상품 지우기", "adminA", "delete from products where id='pb' returning id")
+check("상품은 자기 센터 것만 봄", [ids(w, "products") for w in ("adminA", "trA", "trB", "master", "mem")], ["pa", "pa", "pb", "pa,pb", ""])
+pkg = lambda p, m="m1": f"insert into packages(id, member_id, total, expires_on, product_id, product_name) values ('pp','{m}',10,'2027-12-31','{p}','가짜')"
+check("상품으로 개설: 이름은 서버가 적음", ok("개설", "trA", pkg("pa"), "select product_id||product_name from packages where id='pp'"), "paPT")
+no("다른 센터 상품으로 개설", "trA", pkg("pb"), "bad_product")
+no("회원이 다니지 않는 센터 상품", "master", pkg("pb", "m2"), "bad_product")
+check("상품을 지워도 수업은 남음", ok("삭제", "adminA", pkg("pa"), "delete from products where id='pa'", "select coalesce(product_id,'없음')||product_name||total from packages where id='pp'"), "없음PT10")
+sql("delete from products")
+
 print("4. 강사")
 check("다른 센터의 비공개 기록은 날짜만", as_("trB", "select string_agg(id||center_name, ',' order by id) from private_records()")[0], "b1센터A,s_ownpriv,s_priv센터A")
 no("3일 지난 기록", "trA", "update sessions set note='x' where id='s_priv' returning id")

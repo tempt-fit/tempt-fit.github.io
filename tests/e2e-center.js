@@ -128,16 +128,26 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   await A.click("#st-part >> text=회원용 프로필"); await A.waitForSelector("#tp-career-in"); ok(!(await A.$("#tp-find")), "관리자: 강사 프로필 수정 칸 (찾기 설정은 본인만)"); await A.fill("#tp-career-in", "센터 경력 5년"); await A.click("#tp-save"); await A.waitForSelector("#tp-msg"); await both(A, "관리자 프로필 수정");
   ok((await q1("select tprofile->>'career' c from profiles where id=$1", [ID.trA]))[0].c === "센터 경력 5년", "관리자가 고친 강사 프로필 저장");
   await A.click("#st-invite"); await A.waitForSelector("#trainer-code"); ok(true, "강사 탭 → 가입 코드로 바로 이동");
-  await tab(A, "home"); await tab(A, "admin"); await A.waitForSelector("#adm-center"); ok((await A.textContent("#adm-center")).includes("센터A") && !(await A.$("#adm-top")) && !(await A.$("[data-staff]")), "관리 탭: 자기 센터만, 강사 정보는 겹치지 않음");
-  await A.click('#adm-view >> text=회원 배정'); await A.waitForSelector('[data-member="배정없음"]');
+  await tab(A, "home"); await tab(A, "admin"); await A.waitForSelector("#adm-center"); ok((await A.textContent("#adm-center")).includes("센터A") && (await A.textContent("#adm-top")) === "상품 관리센터 관리" && !(await A.$("[data-staff]")), "관리 탭: 자기 센터만, 강사 정보는 겹치지 않음");
+  // ── 상품 관리 (수업 개설과 연동)
+  await both(A, "상품 관리 비어 있음"); await A.click("#prod-new"); ok(await A.isDisabled("#prod-save"), "상품: 이름 없으면 저장 잠김");
+  await A.fill("#prod-name", "1:1 PT 20회"); await A.fill("#prod-total", "20"); await A.fill("#prod-per", "5"); await A.fill("#prod-price", "1100000"); await A.click('#prod-form >> text=헬스'); await both(A, "상품 추가"); await A.click("#prod-save"); await A.waitForSelector('[data-product="1:1 PT 20회"]');
+  ok((await A.textContent('[data-product="1:1 PT 20회"]')).includes("20회 · 1회당 5일 · 1,100,000원"), "상품 저장");
+  await A.click("#prod-new"); await A.fill("#prod-name", "그룹 필라테스"); await A.click('#prod-form >> text=필라테스'); await A.click("#prod-save"); await A.waitForSelector('[data-product="그룹 필라테스"]'); ok((await A.textContent('[data-product="그룹 필라테스"]')).includes("가격 미정"), "가격을 비우면 가격 미정");
+  await A.click('[data-product="그룹 필라테스"] >> text=판매 중지'); await A.waitForSelector('[data-product="그룹 필라테스"].used'); await both(A, "상품 관리");
+  await A.click('#adm-top >> text=센터 관리'); await A.click('#adm-view >> text=회원 배정'); await A.waitForSelector('[data-member="배정없음"]');
   await A.selectOption('.assign[data-member="배정없음"] select', { label: "trA" }); await A.waitForSelector('.assign[data-member="배정없음"] .chip.t');
   ok((await q1("select center_id is not null c from member_trainers where member_id='m2'"))[0].c, "회원 배정 저장 (센터 배정)"); await both(A, "관리 회원 배정");
   await A.click('.assign[data-member="배정없음"] .chip.t .linkbtn'); await A.waitForSelector('[data-staff="trA"].open #st-members'); ok((await A.textContent("#st-members")).includes("배정없음"), "회원 배정에서 강사 이름 → 강사 탭, 새 담당 회원 보임"); await tab(A, "admin");
-  await A.click('#adm-view >> text=가입 코드'); await A.waitForSelector("#trainer-code"); ok(await A.textContent("#trainer-code") === "CODEAAAAAA", "가입 코드 보임"); await both(A, "관리 가입 코드");
+  await A.click('#adm-top >> text=센터 관리'); await A.click('#adm-view >> text=가입 코드'); await A.waitForSelector("#trainer-code"); ok(await A.textContent("#trainer-code") === "CODEAAAAAA", "가입 코드 보임"); await both(A, "관리 가입 코드");
   await tab(A, "member"); await A.click('button[aria-label="회원 추가"]'); await A.fill("#new-name", "새회원"); await A.click(".addbar >> text=추가"); await A.waitForSelector("#invite-code"); await wait(900);
   const nm = (await q1("select m.id, m.invite_code, (select count(*) from center_members c where c.member_id=m.id) c, (select count(*) from member_trainers t where t.member_id=m.id) t from members m where name='새회원'"))[0];
   ok(+nm.c === 1 && +nm.t === 0, "관리자가 등록: 센터 회원, 담당은 비어 있음"); await both(A, "관리자 회원 정보");
-  await A.click("#pkg-new"); await A.click("#pkg-save"); await wait(900); ok((await q1("select trainer_id from packages where member_id=$1", [nm.id]))[0].trainer_id === ID.adminA, "관리자도 직접 수업 개설 (구독 없이)");
+  await A.click("#pkg-new"); ok((await A.$$eval("#pkg-product option", (o) => o.map((x) => x.textContent.split(" · ")[0]).join())) === "직접 입력,1:1 PT 20회", "수업 개설: 판매 중인 상품만 고를 수 있음");
+  await A.selectOption("#pkg-product", { index: 1 }); ok(await A.inputValue("#pkg-total") === "20" && await A.inputValue("#pkg-per") === "5" && await A.inputValue("#pkg-exp") === addD(100), "상품을 고르면 수업 수·기한이 채워짐"); await both(A, "상품으로 수업 개설");
+  await A.click("#pkg-save"); await wait(900); ok((await A.textContent("#pkg-list")).includes("1:1 PT 20회"), "개설한 수업에 상품 이름"); await tab(A, "admin"); await A.click("#adm-top >> text=상품 관리"); ok((await A.textContent('[data-product="1:1 PT 20회"]')).includes("개설 1건"), "상품 관리에 개설 건수");
+  await A.click('[data-product="1:1 PT 20회"] >> text=고치기'); await A.fill("#prod-name", "PT 20"); await A.click("#prod-save"); await A.waitForSelector('[data-product="PT 20"]'); await A.click('[data-product="PT 20"] [aria-label="상품 삭제"]'); await A.click('[data-product="PT 20"] >> text="삭제"'); await wait(900); ok(!(await A.$('[data-product="PT 20"]')) && (await q1("select product_id, product_name, total from packages where member_id=$1", [nm.id]).then((r) => JSON.stringify(r[0]))) === '{"product_id":null,"product_name":"1:1 PT 20회","total":20}', "상품을 고치고 지워도 개설한 수업은 그대로");
+  ok((await q1("select trainer_id from packages where member_id=$1", [nm.id]))[0].trainer_id === ID.adminA, "관리자도 직접 수업 개설 (구독 없이)");
   await tab(A, "usage"); ok(!!(await A.$('#usage-list [data-member="새회원"]')) && !(await A.$('#usage-list [data-member="A2담당"]')), "소진률: 내가 수업을 개설한 회원만");
   // ── 센터 강사
   const T = await login(browser, "trA");
@@ -173,12 +183,14 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const S = await login(browser, "solo"); await tab(S, "trainers"); await S.fill("#claim-code", nm.invite_code); await S.click("#claim-go"); await S.waitForSelector("#my-centers");
   ok((await q1("select member_id from packages where trainer_id=$1", [ID.adminA]))[0].member_id === "solo", "초대 코드 연결: 관리자가 만든 수업까지 내 기록으로 합쳐짐");
   // ── 마스터
-  const MS = await login(browser, "master"); await MS.click("#act-chip"); await MS.waitForSelector("#master-menu"); await both(MS, "마스터 센터 고르기"); await MS.click('#master-menu [data-center="센터A"]'); await wait(900);
+  const MS = await login(browser, "master"); await MS.click("#act-chip"); await MS.waitForSelector("#master-menu"); ok((await MS.$$eval("#master-menu .mitem", (L) => L.map((x) => x.dataset.center).join())) === "센터A,센터B,새 센터", "마스터: 개인 회원 센터는 목록에 없음"); await both(MS, "마스터 센터 고르기"); await MS.click('#master-menu [data-center="센터A"]'); await wait(900);
   ok((await MS.textContent("#act-chip")).includes("센터A"), "마스터: 센터 고르기"); await tab(MS, "member"); ok(await names(MS) === "A2담당,배정없음,혼자,회원", "마스터: 고른 센터 회원");
   await both(MS, "마스터 회원"); await tab(MS, "staff"); await MS.click('[data-staff="trA"] .mrow'); await MS.waitForSelector("#st-hours"); ok(await MS.inputValue("#st-hours") === "월·수·금 14:00~22:00", "마스터: 고른 센터 강사 정보"); await tab(MS, "admin"); await MS.click("#adm-top >> text=모든 센터"); await MS.waitForSelector("#adm-centers"); await both(MS, "마스터 모든 센터");
   await MS.click("#inv-issue"); await MS.waitForSelector("#inv-list li:not(.used)"); const code = await MS.$eval("#inv-list li:not(.used)", (x) => x.dataset.code);
-  await MS.click("#adm-top >> text=계정·구독"); await MS.waitForSelector("#ms-trainers"); ok((await MS.textContent('#ms-trainers [data-user="trA"]')).includes("구독 없이") && !(await MS.$('#ms-trainers [data-user="trA"] select')), "마스터: 센터 강사는 구독 단추 없음"); await both(MS, "마스터 계정 구독");
+  ok((await MS.textContent("#adm-top")) === "상품 관리센터 관리모든 센터", "마스터 관리 탭: 상품 관리·센터 관리·모든 센터, 계정·구독 없음"); await MS.click("#adm-top >> text=상품 관리"); await MS.waitForSelector('[data-product="그룹 필라테스"]'); await both(MS, "마스터 상품 관리");
   await calTo(MS, "2026-11-04"); ok(!(await MS.textContent(".main")).includes("비공개 기록 ·"), "마스터: 비공개 기록도 모두 보임");
+  await q1("insert into members(id, name) values ('own1', '직속회원')"); await q1("insert into center_members(center_id, member_id) select id, 'own1' from centers where name='TEMPT PT'"); await refresh(MS); await MS.click("#act-chip"); await MS.click('#master-menu [data-center="센터 없음"]'); await wait(900); await tab(MS, "member"); ok(await names(MS) === "직속회원", "숨긴 센터에 남은 회원은 ‘센터 없음’에서 보임"); await tab(MS, "admin"); await both(MS, "마스터 센터 없음 관리");
+  await q1("delete from members where id='own1'"); await refresh(MS); await MS.click("#act-chip"); await MS.click('#master-menu [data-center="센터A"]').catch(() => {}); await wait(900);
   // ── 새 관리자
   const N = await signup(browser, "newadmin", "관리자", "김원장"); await N.waitForSelector("#act-code"); ok(!(await N.$("nav.nav")), "관리자 가입: 코드 넣기 전에는 활성화 화면만"); await both(N, "관리자 활성화");
   await N.fill("#act-code", "NOPE"); await N.fill("#act-center", "새센터"); await N.click("#act-go"); await N.waitForSelector("#act-err"); await N.fill("#act-code", code); await N.click("#act-go"); await N.waitForSelector("nav.nav");

@@ -847,6 +847,43 @@ $$;
 drop trigger if exists exercises_stamp on public.exercises;
 create trigger exercises_stamp before insert or update on public.exercises for each row execute function public.exercise_stamp();
 
+-- ───────── 5-1. 상품 (센터 관리자가 만드는 수업 상품: 수업 수 · 1회당 기한 · 가격) ─────────
+-- 회원에게 수업을 개설할 때 골라서 패키지를 채움. 남은 세션·기한은 패키지에만 있고, 상품을 고치거나 지워도 이미 개설한 패키지는 그대로
+create table if not exists public.products (
+  id text primary key,
+  center_id uuid not null references public.centers(id) on delete cascade,
+  name text not null check (length(trim(name)) between 1 and 40),
+  category text not null default '' check (category in ('', 'gym', 'pilates')),
+  total int not null check (total between 1 and 500),
+  per_days int not null default 7 check (per_days between 1 and 365),
+  price int check (price between 0 and 100000000),   -- 비어 있으면 가격 미정
+  note text not null default '' check (length(note) <= 200),
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create index if not exists products_center_idx on public.products(center_id);
+create or replace function public.product_stamp() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  new.name := trim(new.name);
+  if tg_op = 'INSERT' then new.created_at := now(); else new.id := old.id; new.center_id := old.center_id; new.created_at := old.created_at; end if;
+  return new;
+end $$;
+drop trigger if exists products_stamp on public.products;
+create trigger products_stamp before insert or update on public.products for each row execute function public.product_stamp();
+-- 보기: 그 센터 직원. 만들기·고치기·지우기: 그 센터 관리자와 마스터
+alter table public.products enable row level security;
+revoke all on public.products from anon;
+grant select, insert, update, delete on public.products to authenticated;
+drop policy if exists products_select on public.products;
+create policy products_select on public.products for select to authenticated using (public.is_center_staff(center_id));
+drop policy if exists products_insert on public.products;
+create policy products_insert on public.products for insert to authenticated with check (public.is_center_admin(center_id));
+drop policy if exists products_update on public.products;
+create policy products_update on public.products for update to authenticated using (public.is_center_admin(center_id)) with check (public.is_center_admin(center_id));
+drop policy if exists products_delete on public.products;
+create policy products_delete on public.products for delete to authenticated using (public.is_center_admin(center_id));
+
 -- ───────── 5. 수업 패키지 (강사가 회원에게 개설: 수업 수 · 1회당 기한 · 소진 기한) ─────────
 create table if not exists public.packages (
   id text primary key,
@@ -874,6 +911,29 @@ begin
 end $$;
 drop trigger if exists packages_stamp on public.packages;
 create trigger packages_stamp before insert or update on public.packages for each row execute function public.owner_stamp();
+-- 어떤 상품으로 개설했는지. 이름은 개설할 때 것을 남겨 상품이 바뀌거나 지워져도 그대로 보임
+alter table public.packages add column if not exists product_id text references public.products(id) on delete set null;
+alter table public.packages add column if not exists product_name text not null default '';
+create index if not exists packages_product_idx on public.packages(product_id);
+create or replace function public.package_product() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare p public.products;
+begin
+  if tg_op = 'UPDATE' then
+    new.product_name := old.product_name;
+    if new.product_id is not null then new.product_id := old.product_id; end if;  -- 상품이 지워질 때 비는 것만 허용
+    return new;
+  end if;
+  new.product_name := '';
+  if new.product_id is null then return new; end if;
+  select * into p from public.products where id = new.product_id;
+  if p.id is null or (auth.uid() is not null and not public.is_center_staff(p.center_id))
+    or not exists (select 1 from public.center_members c where c.center_id = p.center_id and c.member_id = new.member_id) then raise exception 'bad_product'; end if;
+  new.product_name := p.name;
+  return new;
+end $$;
+drop trigger if exists packages_product on public.packages;
+create trigger packages_product before insert or update on public.packages for each row execute function public.package_product();
 
 -- ───────── 6. 일정 (수업 · 보강). 과제는 7절 ─────────
 -- 상태: planned(예정·시간 지나면 완료) / noshow(노쇼) / canceled(취소)

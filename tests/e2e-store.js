@@ -195,10 +195,10 @@ const deleteMe = async (p) => {
   await S.click("#acct-logout"); await S.waitForSelector("text=로그인 없이 이 기기에서만 쓰기");
   ok((await count(`push_tokens where user_id='${sid}'`)) === 0, "스토어 앱: 로그아웃하면 이 기기로 푸시 안 감(토큰 지움)");
 
-  // 웹은 그대로: 잠금 화면에 가격·결제
+  // 웹: 결제가 꺼져 있으면 센터 강사 코드만
   const W = await open(browser, "web-trainer");
   await signup(W, "강사", "웹강사", "wt@test.kr");
-  ok(/\d[\d,]*원/.test(await W.textContent("#trainer-lock")) && !!(await W.$("#plan-pick")), "웹: 잠금 화면에 등급·요금 그대로");
+  ok(!/\d[\d,]*원|구독 신청|구독하기/.test(await W.textContent("#trainer-lock")) && !(await W.$("#plan-pick")) && !!(await W.$("#join-code")), "웹: 결제가 꺼져 있으면 요금·구독 없이 센터 강사 코드 칸");
   ok((await count("push_tokens")) === 0, "웹: 푸시 토큰 저장 안 함");
 
   // 320px 계정 삭제 확인
