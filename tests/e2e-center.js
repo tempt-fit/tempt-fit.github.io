@@ -90,7 +90,7 @@ async function overflowCheck(p, tag) {
 
 const ID = Object.fromEntries(["master", "adminA", "trA", "trA2", "trB", "mem", "solo", "indie", "adminB"].map((k, i) => [k, `00000000-0000-0000-0000-00000000000${i + 1}`]));
 async function login(browser, k) {
-  if (!users.has(k + "@x")) { const r = (await q1("select id, raw_user_meta_data m from auth.users where id=$1", [ID[k]]))[0]; users.set(k + "@x.kr", { id: r.id, password: "secret12", meta: r.m }); }
+  if (!users.has(k + "@x.kr")) { const r = (await q1("select id, raw_user_meta_data m from auth.users where id=$1", [ID[k]]))[0]; users.set(k + "@x.kr", { id: r.id, password: "secret12", meta: r.m }); }
   const p = await open(browser, k);
   await p.fill("#a-email", k + "@x.kr"); await p.fill("#a-pw", "secret12"); await p.click("button[type=submit]"); await p.waitForSelector("nav.nav, #trainer-lock"); await wait(400);
   return p;
@@ -164,6 +164,18 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const C = await signup(browser, "newtr", "강사", "새강사", "codebbbbbb"); await C.waitForSelector("nav.nav"); ok(!(await C.$("#trainer-lock")), "센터 코드로 가입한 강사: 바로 열림");
   const I = await signup(browser, "solotr", "강사", "개인강사"); await I.waitForSelector("#trainer-lock"); ok(!!(await I.$("#join-code")), "개인 강사: 구독 잠금 + 센터 코드 칸"); await both(I, "개인 강사 잠금");
   await I.fill("#join-code", "codebbbbbb"); await I.click("#join-go"); await I.waitForSelector("nav.nav"); ok(true, "개인 강사가 센터 코드로 들어가면 바로 열림");
+  // ── 일정 첫 화면 · 일간/주간/월간 순서 (계정에 저장)
+  const segs = (p) => p.$$eval(".calbar .seg button", (b) => b.map((x) => x.textContent).join());
+  for (const [p, who, first] of [[T, "강사", "month"], [M, "회원", "week"], [N, "관리자", "week"], [MS, "마스터", "month"]]) {
+    await tab(p, "schedule"); ok(await segs(p) === "일간,주간,월간", who + ": 기본 순서"); await p.click("#cal-gear"); await p.waitForSelector("#cal-set");
+    await p.click(`#cal-first [data-v="${first}"]`); await p.click(`#cal-order [data-v="month"] >> button[aria-label="월간 앞으로"]`); await p.click(`#cal-order [data-v="month"] >> button[aria-label="월간 앞으로"]`); await wait(400);
+    ok(await segs(p) === "월간,일간,주간" && !(await p.$("#cal-set-err")), who + ": 순서가 위쪽 버튼에 바로 적용"); await both(p, who + " 일정 화면 설정"); await p.click("#cal-gear");
+    await p.setViewportSize({ width: 375, height: 812 }); ok(await p.$eval(".calbar", (b) => b.children[0].getBoundingClientRect().bottom > b.children[1].getBoundingClientRect().top), who + ": 375px에서도 위쪽 버튼이 한 줄"); await p.setViewportSize({ width: 440, height: 956 });
+    await p.click(".calbar .seg >> text=일간"); await tab(p, "home"); await tab(p, "schedule"); ok(!!(await p.$("#cal-" + first)), who + ": 다른 화면을 보다 나가도 고른 첫 화면으로 열림");
+  }
+  const T2 = await login(browser, "trA"); await tab(T2, "schedule"); ok(!!(await T2.$("#cal-month")) && await segs(T2) === "월간,일간,주간", "다른 기기에서 로그인해도 첫 화면과 순서가 같음");
+  await T2.click("#cal-gear"); await T2.click('#cal-first [data-v="last"]'); await wait(400); await T2.click(".calbar .seg >> text=주간"); await tab(T2, "home"); await tab(T2, "schedule"); ok(!!(await T2.$("#cal-week")), "마지막에 본 화면으로 되돌리기");
+  await T2.context().route("**/auth/v1/user*", (r) => r.fulfill({ status: 500, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"msg":"x"}' })); await T2.click("#cal-gear"); await T2.click('#cal-first [data-v="day"]'); await T2.waitForSelector("#cal-set-err"); ok((await T2.getAttribute('#cal-first [data-v="last"]', "aria-checked")) === "true", "저장 실패: 안내가 뜨고 고르기 전으로 돌아감");
   ok(errors.length === 0, "페이지 오류 없음 " + errors.join(" | "));
   console.log(`\n${passed}개 통과`); await browser.close(); await pool.end();
 })().catch(async (e) => { console.error(e); for (const [t, p] of PAGES) { try { console.log("--", t, (await p.innerText(".app")).slice(0, 300).replace(/\n+/g, " / ")); } catch (x) {} } console.log("errors:", errors); process.exit(1); });

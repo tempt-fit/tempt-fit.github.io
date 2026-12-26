@@ -3030,11 +3030,53 @@ function Counts({ c }) {
 }
 
 /* ───────── 일정 탭 ───────── */
+// 일정 첫 화면과 일간·주간·월간 순서. 계정(user_metadata.cal)에 저장해 다른 기기에서도 같음
+const CAL_VIEWS = { day: "일간", week: "주간", month: "월간" };
+const CAL_DEF = { first: "last", order: ["day", "week", "month"] }; // last = 마지막에 본 화면
+const calSaved = {}; // 저장이 끝나기 전에 탭을 옮겨도 방금 고른 값이 보이게
+function calPref(user) {
+  const c = calSaved[user.id] || (user.user_metadata || {}).cal || {};
+  const order = Array.isArray(c.order) ? [...new Set(c.order)].filter((v) => CAL_VIEWS[v]) : [];
+  return { first: CAL_VIEWS[c.first] ? c.first : "last", order: order.length === 3 ? order : CAL_DEF.order };
+}
+function calFirst(user) {
+  const { first } = calPref(user);
+  if (first !== "last") return first;
+  const v = lsGet(KEY + ".calview"); return CAL_VIEWS[v] ? v : "day";
+}
+function CalSettings({ pref, onChange, err }) {
+  const { first, order } = pref;
+  const move = (i, n) => { const o = [...order]; [o[i], o[i + n]] = [o[i + n], o[i]]; onChange({ first, order: o }); };
+  return (
+    <div className="calset" id="cal-set">
+      <div className="calset-b"><b className="small">일정을 열 때 먼저 볼 화면</b>
+        <div className="chips" id="cal-first" role="radiogroup" aria-label="일정을 열 때 먼저 볼 화면">
+          {[...order, "last"].map((v) => <button key={v} type="button" role="radio" aria-checked={first === v} data-v={v} className={"chip tog" + (first === v ? " on" : "")} onClick={() => onChange({ first: v, order })}>{CAL_VIEWS[v] || "마지막에 본 화면"}</button>)}
+        </div></div>
+      <div className="calset-b"><b className="small">위쪽 버튼 순서</b>
+        <ol id="cal-order">{order.map((v, i) => (
+          <li key={v} data-v={v}><span>{i + 1}. {CAL_VIEWS[v]}</span>
+            <span className="row nowrap">
+              <button type="button" className="btn ghost small" aria-label={CAL_VIEWS[v] + " 앞으로"} disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
+              <button type="button" className="btn ghost small" aria-label={CAL_VIEWS[v] + " 뒤로"} disabled={i === 2} onClick={() => move(i, 1)}>↓</button>
+            </span></li>))}
+        </ol></div>
+      {err ? <p className="small errtxt" id="cal-set-err">{err}</p> : <p className="small muted">바꾸면 바로 저장되고, 같은 계정으로 로그인한 다른 기기에도 적용돼요.</p>}
+    </div>
+  );
+}
 function ScheduleTab() {
   const { db, srv } = useStore();
   const role = srv.profile.role;
   const { sch, asg, mine } = useMySchedules();
-  const [view, setView] = useState(() => lsGet(KEY + ".calview") || "day");
+  const [view, setView] = useState(() => calFirst(srv.user));
+  const [pref, setPref] = useState(() => calPref(srv.user));
+  const [setting, setSetting] = useState(false), [prefErr, setPrefErr] = useState("");
+  const savePref = async (p) => {
+    const old = pref; calSaved[srv.user.id] = p; setPref(p); setPrefErr("");
+    const { error } = await srv.sb.auth.updateUser({ data: { cal: p } });
+    if (error && calSaved[srv.user.id] === p) { calSaved[srv.user.id] = old; setPref(old); setPrefErr("저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요."); }
+  };
   const [date, setDate] = useState(todayISO());
   const [open, setOpen] = useState(null);   // 일정 상세 (id 또는 {new})
   const [quick, setQuick] = useState(null); // 빈 칸 터치 {date, time}
@@ -3054,13 +3096,15 @@ function ScheduleTab() {
       {pending.length > 0 && <RequestList list={pending} />}
       <Card title={title} tone="calcard" right={<Counts c={countIn(sch, asg, range[0], range[1])} />}>
         <div className="calbar">
-          <Seg value={view} options={[["day", "일간"], ["week", "주간"], ["month", "월간"]]} onChange={setView} small />
+          <Seg value={view} options={pref.order.map((v) => [v, CAL_VIEWS[v]])} onChange={setView} small />
           <div className="row nowrap">
             <button className="btn ghost small" aria-label="이전" onClick={() => shift(-1)}>‹</button>
             <button className="btn ghost small" onClick={() => setDate(todayISO())}>오늘</button>
             <button className="btn ghost small" aria-label="다음" onClick={() => shift(1)}>›</button>
+            <button className={"btn ghost small calgear" + (setting ? " on" : "")} id="cal-gear" aria-label="일정 화면 설정" aria-expanded={setting} onClick={() => { setSetting(!setting); setPrefErr(""); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg></button>
           </div>
         </div>
+        {setting && <CalSettings pref={pref} onChange={savePref} err={prefErr} />}
         {view === "day" && <TimeGrid days={[date]} sch={sch} asg={asg} onTap={tap} onOpen={setOpen} />}
         {view === "week" && <TimeGrid days={Array.from({ length: 7 }, (_, i) => addDays(range[0], i))} sch={sch} asg={asg} onTap={tap} onOpen={setOpen} onDay={(d) => { setDate(d); setView("day"); }} />}
         {view === "month" && <MonthGrid ym={date.slice(0, 7)} sch={sch} asg={asg} onDay={(d) => { setDate(d); setView("day"); }} />}
