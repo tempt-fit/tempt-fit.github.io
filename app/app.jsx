@@ -3536,6 +3536,8 @@ function BulkSchedule({ memberId, onClose }) {
 /* ───────── 레슨 상품 ─────────
    상품(products)은 관리 › 상품 관리에서 만들고, 회원 관리 › 레슨 상품과 회원 정보에서 같은 판매 창(SellSheet)으로 팖. 판매하면 그 회원의 수업 패키지(packages)가 생김 */
 const isInt = (v, lo, hi) => /^\d+$/.test(String(v).trim()) && +v >= lo && +v <= hi;
+const DAYS_PER = 5; // 수업 기한 기본값: 1회당 5일 (센터 기준). 따로 고친 기한은 그대로 둠
+const daysFor = (total, old, days) => (isInt(total, 1, 500) && (String(days).trim() === "" || !isInt(old, 1, 500) || +days === +old * DAYS_PER) ? +total * DAYS_PER : days);
 const priceOk = (v) => String(v).trim() === "" || isInt(v, 0, 100000000);
 const toPrice = (v) => (String(v).trim() === "" ? null : +v);
 const prodLine = (p) => `수업 ${p.total}회 · 기한 ${p.days}일 · ${p.price == null ? "가격 미정" : won(p.price)}`;
@@ -3555,7 +3557,7 @@ function pkgOwners(db, srv, mid) {
 function SellSheet({ product, member, onClose }) {
   const { db, srv, openMember } = useStore();
   const [mid, setMid] = useState(member ? member.id : ""), [q, setQ] = useState(""), [busy, setBusy] = useState(false), [done, setDone] = useState(false);
-  const fill = (p, start) => ({ productId: p ? p.id : "", total: p ? p.total : 10, days: p ? p.days : 70, price: p && p.price != null ? p.price : "", startsOn: start, expiresOn: addDays(start, p ? p.days : 70) });
+  const fill = (p, start) => ({ productId: p ? p.id : "", total: p ? p.total : 10, days: p ? p.days : 10 * DAYS_PER, price: p && p.price != null ? p.price : "", startsOn: start, expiresOn: addDays(start, p ? p.days : 10 * DAYS_PER) });
   const [f, setF] = useState(() => ({ ...fill(product, todayISO()), note: "" })), [tid, setTid] = useState("");
   const m = db.members.find((x) => x.id === mid);
   const can = db.members.filter((x) => isMyMember(srv, x) && (!product || (x.centers || []).includes(product.centerId)));
@@ -3564,7 +3566,7 @@ function SellSheet({ product, member, onClose }) {
   // 관리자가 팔 때는 어느 강사의 수업인지 정함 (그 강사가 잡는 수업에서 세션이 빠짐). 강사는 항상 본인
   const owners = !m || !srv.admin ? [] : [...(m.trainerIds || []).filter((t) => t !== srv.user.id && (srv.master || srv.centerStaff.some((s) => s.id === t))), srv.user.id];
   const owner = owners.includes(tid) ? tid : owners[0] || srv.user.id;
-  const upd = (k, v) => setF((x) => { const n = { ...x, [k]: v }; if ((k === "days" || k === "startsOn") && isInt(n.days, 1, 3650) && n.startsOn) n.expiresOn = addDays(n.startsOn, +n.days); if (k === "expiresOn" && v && n.startsOn) n.days = Math.max(0, dayDiff(n.startsOn, v)); return n; });
+  const upd = (k, v) => setF((x) => { const n = { ...x, [k]: v }; if (k === "total" && !x.productId) n.days = daysFor(v, x.total, x.days); if ((k === "total" || k === "days" || k === "startsOn") && isInt(n.days, 1, 3650) && n.startsOn) n.expiresOn = addDays(n.startsOn, +n.days); if (k === "expiresOn" && v && n.startsOn) n.days = Math.max(0, dayDiff(n.startsOn, v)); return n; });
   const good = m && isInt(f.total, 1, 500) && f.startsOn && f.expiresOn && f.expiresOn >= f.startsOn && priceOk(f.price);
   const sell = async () => {
     setBusy(true);
@@ -4130,8 +4132,8 @@ function ProductAdmin() {
     <Field label="종목"><select id="prod-cat" value={cats.some((c) => c.id === f.cat) ? f.cat : ""} onChange={set("cat")}><option value="">종목 없음</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
     <Field label="상품 이름"><input id="prod-name" value={f.name} maxLength={40} onChange={set("name")} placeholder="예: 1:1 PT 20회" /></Field>
     <div className="form cols">
-      <Field label="수업 수"><input id="prod-total" type="number" inputMode="numeric" min="1" max="500" value={f.total} onChange={set("total")} /></Field>
-      <Field label="수업 기한 (일)" hint="시작일부터 며칠"><input id="prod-days" type="number" inputMode="numeric" min="1" max="3650" value={f.days} onChange={set("days")} /></Field>
+      <Field label="수업 수"><input id="prod-total" type="number" inputMode="numeric" min="1" max="500" value={f.total} onChange={(e) => setF({ ...f, total: e.target.value, days: daysFor(e.target.value, f.total, f.days) })} /></Field>
+      <Field label="수업 기한 (일)" hint="1회당 5일로 자동 계산, 고쳐도 돼요"><input id="prod-days" type="number" inputMode="numeric" min="1" max="3650" value={f.days} onChange={set("days")} /></Field>
       <Field label="가격 (원)" hint="비워 두면 가격 미정"><input id="prod-price" type="number" inputMode="numeric" min="0" value={f.price} onChange={set("price")} /></Field>
     </div>
     <Field label="메모 (선택)"><input id="prod-note" value={f.note} maxLength={200} onChange={set("note")} placeholder="예: 평일 낮 전용" /></Field>
@@ -4148,7 +4150,7 @@ function ProductAdmin() {
   return (
     <>
       <ProductCats cats={cats} count={(id) => list.filter((p) => p.cat === id).length} run={run} busy={busy} />
-      <Card title={`상품 · ${list.length}개`} right={<button className="btn small" id="prod-new" onClick={() => { setAsk(null); setF({ name: "", cat: (cats[0] || {}).id || "", total: 10, days: 70, price: "", note: "" }); }}>+ 상품 추가</button>}>
+      <Card title={`상품 · ${list.length}개`} right={<button className="btn small" id="prod-new" onClick={() => { setAsk(null); setF({ name: "", cat: (cats[0] || {}).id || "", total: 10, days: 10 * DAYS_PER, price: "", note: "" }); }}>+ 상품 추가</button>}>
         <p className="small muted">여기서 만든 상품은 회원 관리 › 레슨 상품에서 판매해요. 상품을 고쳐도 이미 판매한 회원의 상품은 바뀌지 않아요.</p>
         {f && !f.id && form}
         {groups.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}><h4>{g.name}</h4><ul className="clist">{g.items.map(row)}</ul></div>)}
