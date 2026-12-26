@@ -623,6 +623,13 @@ const WEB_BASE = "https://tempt-fit.github.io/";
 const webUrl = (p) => (STORE_APP ? WEB_BASE + p : p);
 const UPGRADE_HINT = STORE_APP ? "" : " 사람 아이콘 › 내 구독에서 등급을 올려 주세요.";
 /* 뒤로가기 (안드로이드 뒤로 버튼): 열린 창·하위 화면을 위에서부터 하나씩 닫음. 다 닫혔으면 App이 이전 탭으로 */
+/* 넓은 화면(데스크탑 웹, 1024px 이상)인지. head.html의 데스크탑 배치와 같은 기준 */
+const WIDE_MQ = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(min-width:1024px)") : null;
+function useWide() {
+  const [w, setW] = useState(!!(WIDE_MQ && WIDE_MQ.matches));
+  useEffect(() => { if (!WIDE_MQ) return; const f = () => setW(WIDE_MQ.matches); f(); if (WIDE_MQ.addEventListener) { WIDE_MQ.addEventListener("change", f); return () => WIDE_MQ.removeEventListener("change", f); } WIDE_MQ.addListener(f); return () => WIDE_MQ.removeListener(f); }, []);
+  return w;
+}
 const BACK = [];
 function useBack(fn, on = true) {
   const ref = useRef(fn); ref.current = fn;
@@ -1276,7 +1283,7 @@ function MemberBrowser({ onPick, onEdit }) {
               </button>
               <div className="mbtns">
                 <button type="button" className={"btn small" + (m.id === db.activeId ? " ghost" : "")} data-act="select" disabled={m.id === db.activeId} onClick={() => onPick(m.id)}>{m.id === db.activeId ? "선택됨" : "선택"}</button>
-                <button type="button" className="btn ghost small" data-act="edit" onClick={() => (onEdit || onPick)(m.id)}>수정</button>
+                {onEdit && <button type="button" className="btn ghost small" data-act="edit" onClick={() => onEdit(m.id)}>수정</button>}
               </div>
             </li>
           ))}
@@ -1625,6 +1632,7 @@ function Home({ d, go }) {
         </Card>
       </div>
 
+      <div className="pcols"><div className="pcol">
       <Card title="부위별 회복 상태" onClick={() => go("recovery")} right={<span className="muted small">운동 가능 {ready.length}/{Object.keys(MUSCLES).length}</span>}>
         <div className="chips">
           {ready.map((k) => <span key={k} className="chip ok">{MUSCLES[k].name}</span>)}
@@ -1633,6 +1641,7 @@ function Home({ d, go }) {
         {lowVol.length > 0 && <p className="small muted" style={{ marginTop: 10 }}>이번 주 10세트 미만: {lowVol.join(", ")}</p>}
       </Card>
 
+      </div><div className="pcol">
       <Card title="심박 존" onClick={() => go("heart")} right={<span className="muted small">최대 {d.hrMax} bpm</span>}>
         <div className="zstrip">{zones.map((z) => <div key={z.z} style={{ background: ZCOL[z.z - 1] }}><b>Z{z.z}</b><span>{z.from}–{z.to}</span></div>)}</div>
         <p className="small muted" style={{ marginTop: 10 }}>이번 주 유산소 {cardioWeek}분 · 템플릿 「{tpl.name}」 목표 <span className="nw">{tpl.total[0]}–{tpl.total[1]}분</span></p>
@@ -1642,6 +1651,7 @@ function Home({ d, go }) {
       <Card title="최근 운동" onClick={() => go("workout")} right={<span className="muted small">{sessions.length}회 기록</span>}>
         {sessions.slice(0, 3).map((s) => <SessionLine key={s.id} s={s} />)}
       </Card>
+      </div></div>
     </div>
   );
 }
@@ -1714,6 +1724,7 @@ function MemberTab({ d, onBack }) {
   return (
     <div className="stack">
       {onBack && <button className="btn ghost small back" id="m-back" onClick={onBack}>‹ 회원 목록</button>}
+      <div className="pcols"><div className="pcol">
       <Card title="회원 정보" right={<span className="muted small">한 번 입력하면 영양·분석 탭에 반영</span>}>
         <div className="form">
           <Field label="이름"><input id="m-name" value={m.name} onChange={(e) => up("name", e.target.value)} /></Field>
@@ -1733,6 +1744,7 @@ function MemberTab({ d, onBack }) {
       <LinkCard m={m} />
       {srv && role === "trainer" && !m.mine && <PackageCard m={m} />}
 
+      </div><div className="pcol">
       <Card title="인바디 · 신체 측정 추가">
         <div className="form cols">
           <Field label="측정일"><input id="b-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
@@ -1770,7 +1782,8 @@ function MemberTab({ d, onBack }) {
         {srv && <p className="small muted">{m.mine ? "내가 쓴 기록만 지울 수 있어요." : srv.admin ? "우리 센터에서 쓴 기록은 언제든 지울 수 있어요." : "강사는 쓴 지 3일 안의 기록만 지울 수 있어요."}</p>}
       </Card>
 
-      {canDelete && <div className="danger-zone">
+      </div></div>
+    {canDelete && <div className="danger-zone">
         {!confirmDel ? <button className="btn ghost small" onClick={() => setConfirmDel(true)}>이 회원 삭제</button> :
           <div className="row"><span className="small">{m.name} 회원의 모든 기록이 삭제됩니다.</span><button className="btn danger small" onClick={delMember}>삭제</button><button className="btn ghost small" onClick={() => setConfirmDel(false)}>취소</button></div>}
       </div>}
@@ -1993,6 +2006,7 @@ function CalendarView({ d, onAdd }) {
   const privList = privBy[sel] || [];
   return (
     <>
+      <div className="pcols wide-l"><div className="pcol">
       <Card title={`${y}년 ${mo}월`} right={<div className="row nowrap">
         <button className="btn ghost small" aria-label="이전 달" onClick={() => shift(-1)}>‹</button>
         <button className="btn ghost small" onClick={() => { setYm(today.slice(0, 7)); setSel(today); }}>오늘</button>
@@ -2016,11 +2030,13 @@ function CalendarView({ d, onAdd }) {
         </div>
         <p className="small muted legend"><span className="cmark pt" /> 강사와 수업 <span className="cmark" /> 개인 운동 · 숫자는 그날 운동 횟수, 아래는 시작 시각</p>
       </Card>
+      </div><div className="pcol">
       <Card title={`${+sel.slice(5, 7)}월 ${+sel.slice(8)}일 ${WD[new Date(sel + "T00:00").getDay()]}요일`} right={<button className="btn small" onClick={() => onAdd(sel)}>이 날 기록하기</button>}>
         {list.map((s) => <SessionDetail key={s.id} s={s} d={d} />)}
         {privList.map((x) => <div key={x.id} className="sdetail private-row"><p className="small muted">비공개 기록{x.centerName ? ` · ${x.centerName}` : ""} · 회원이 비공개로 설정했어요</p></div>)}
         {!list.length && !privList.length && <p className="small muted">이 날은 운동 기록이 없습니다.</p>}
       </Card>
+    </div></div>
     </>
   );
 }
@@ -2165,6 +2181,7 @@ function ReviewList({ d, cat = "gym" }) {
         </div>
       </Card>
       {list.length === 0 && <p className="small muted center">조건에 맞는 운동이 없습니다.</p>}
+      <div className="duo top-al">
       {list.map((it) => { const last = it.items[0]; const isOpen = open === it.k; return (
         <Card key={it.k} title={it.name} onClick={isOpen ? undefined : () => setOpen(it.k)} right={<span className="muted small">{it.items.length}회{it.media ? ` · 첨부 ${it.media}` : ""}</span>}>
           <p className="small">최근 {last.s.date.slice(5).replace("-", ".")} · {sessWho(staff, last.s)}{it.custom && <span className="muted"> · 직접 입력</span>}</p>
@@ -2185,6 +2202,7 @@ function ReviewList({ d, cat = "gym" }) {
             <button className="btn ghost small" onClick={() => setOpen(null)}>접기</button>
           </div>}
         </Card>); })}
+      </div>
     </>
   );
 }
@@ -2271,6 +2289,7 @@ function LogView({ d, preset, clearPreset, editId, clearEdit }) {
   </>;
   return (
     <>
+      <div className="pcols wide-l"><div className="pcol">
       <Card title={editing ? `기록 수정 · ${orig.date.slice(5).replace("-", "/")}` : "새 운동 기록"} tone={editing ? "editing" : undefined} right={editing ? <button className="btn ghost small" id="s-cancel" onClick={cancelEdit}>수정 취소</button> : null}>
         <div className="form cols">
           <Field label="날짜"><input id="s-date" type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} /></Field>
@@ -2335,6 +2354,7 @@ function LogView({ d, preset, clearPreset, editId, clearEdit }) {
         {draft.entries.length > 0 && <button className="btn wide" id="s-save" onClick={save}>{editing ? "수정한 내용 저장" : "운동 저장 · 캘린더·1RM·회복에 반영"}</button>}
       </Card>
 
+      </div><div className="pcol">
       <Card title="기록" right={<Cite ids={["zourdos", "helmsRIR"]} />}>
         {d.sessions.map((s) => (
           <details key={s.id} className="sess">
@@ -2343,6 +2363,7 @@ function LogView({ d, preset, clearPreset, editId, clearEdit }) {
           </details>
         ))}
       </Card>
+    </div></div>
     </>
   );
 }
@@ -2402,6 +2423,7 @@ function CalcView({ d }) {
   const band = (n) => (n <= 5 ? ["근력", "s1", "3–5분"] : n <= 12 ? ["근비대", "s2", "1.5–3분"] : ["근지구력", "s3", "30–90초"]);
   return (
     <>
+      <div className="pcols"><div className="pcol">
       <Card title="운동 고르기" right={<span className="muted small">옆으로 넘겨서 선택</span>}>
         <input id="k-q" className="search" type="search" placeholder="운동 이름 검색" value={kq} onChange={(e) => setKq(e.target.value)} />
         {shown.length ? <ExStrip items={shown} value={exId} onPick={pick} /> : <p className="small muted" style={{ margin: "8px 0 12px" }}>"{kq}"에 맞는 헬스 운동이 없어요. 운동 복기 → 운동 목록에서 추가할 수 있어요.</p>}
@@ -2433,6 +2455,7 @@ function CalcView({ d }) {
         {useR > 10 && <p className="warn small">반복 수가 10회를 넘으면 공식 간 오차가 커집니다. 3–10회 기록으로 추정하는 것이 더 정확합니다.</p>}
       </Card>
 
+      </div><div className="pcol">
       <Card title={src === "log" && b ? `1RM–20RM 강도표 · ${exNm}` : "1RM–20RM 강도표"} right={<Cite ids={["schoenLoad", "schoenRest", "acsm"]} />}>
         <div className="tbl-wrap"><table className="tbl rm">
           <thead><tr><th><Term k="rm">RM</Term></th><th>%<Term k="1rm">1RM</Term></th><th>중량</th><th>목적</th><th>세트 간 휴식</th></tr></thead>
@@ -2441,6 +2464,7 @@ function CalcView({ d }) {
         </table></div>
         <p className="small muted" style={{ marginTop: 8 }}>근비대는 실패 근처까지 수행하면 저중량(약 30% 1RM 이상)·고중량 모두 비슷하게 일어나고, 최대 근력은 고중량에서 더 크게 향상됩니다.</p>
       </Card>
+    </div></div>
     </>
   );
 }
@@ -2457,6 +2481,7 @@ function HeartTab({ d, go }) {
   const days = ["월", "화", "수", "목", "금", "토", "일"];
   return (
     <div className="stack">
+      <div className="pcols"><div className="pcol">
       <Card title="심박이 처음이라면" tone="feature">
         <ol className="list small" id="hr-start">
           <li><b>아무것도 바꾸지 않아도 돼요.</b> 나이만 있으면 아래 설정(권장값)으로 운동 강도 구간이 자동으로 정해져요.</li>
@@ -2482,6 +2507,7 @@ function HeartTab({ d, go }) {
         <p className="small muted">{tx("220−나이 공식은 40세 이상에서 최대심박을 과소평가하는 경향이 있어 Tanaka 공식을 기본으로 씁니다. 안정시 심박이 있으면 개인차를 반영하는 Karvonen 방식이 더 정확합니다.")}</p>
       </Card>
 
+      </div><div className="pcol">
       <Card title="Zone 1–5 가이드">
         {zones.map((z) => (
           <div key={z.z} className="zone">
@@ -2513,6 +2539,7 @@ function HeartTab({ d, go }) {
         })}
         <p className="small muted" style={{ marginTop: 8 }}>운동 일지에 평균 심박과 시간을 기록하면 위 존 기준으로 자동 분류됩니다.</p>
       </Card>
+    </div></div>
     </div>
   );
 }
@@ -2654,6 +2681,7 @@ function NutritionTab({ d, go }) {
   const meals = m.meals || 4;
   return (
     <div className="stack">
+      <div className="pcols"><div className="pcol">
       <MealLog d={d} e={e} />
       <Card title="계산에 쓰인 데이터">
         <div className="srcgrid">
@@ -2675,6 +2703,7 @@ function NutritionTab({ d, go }) {
         </Field>
       </Card>
 
+      </div><div className="pcol">
       <Card title="에너지" right={<Cite ids={["mifflin", "katch"]} />}>
         <div className="kv3">
           <div className={e.method === "mifflin" ? "pick" : ""}><b>{fmt(e.mif)}</b><span><Term k="bmr">BMR</Term></span><span><Term k="mifflin">Mifflin</Term></span></div>
@@ -2729,6 +2758,7 @@ function NutritionTab({ d, go }) {
           {body.cls && <li>현재 체지방률 「{body.cls}」 범위{(body.cls === "평균" || body.cls === "비만") && m.goal === "bulk" ? " · 벌크업 전에 감량 또는 린매스업을 먼저 고려하세요." : ""}</li>}
         </ul>
       </Card>
+    </div></div>
     </div>
   );
 }
@@ -2739,6 +2769,7 @@ function RecoveryTab({ d }) {
   const fmtT = (dt) => `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, "0")}시`;
   return (
     <div className="stack">
+      <div className="pcols"><div className="pcol">
       <Card title="부위별 회복" right={<Cite ids={["acsm", "macdougall"]} />}>
         <p className="small muted">{tx("기본 회복 시간: 큰 근육(가슴·등·하체) 72h, 어깨 60h, 작은 근육(팔·종아리·복근) 48h. 해당 세션에서 8세트 이상이면 +12h, 실패 근접(RIR 0–1)이면 +12h.")}</p>
         <p className="small muted">같은 부위는 48시간 이상 쉬고 다시 운동하라는 ACSM 권고(성인 남녀 공통)에, 큰 근육일수록 더 오래 쉬도록 시간을 늘려 잡았어요. 운동을 막 시작했거나 근육통이 남아 있으면 하루 더 쉬어도 괜찮아요.</p>
@@ -2760,6 +2791,7 @@ function RecoveryTab({ d }) {
         </details>
       </Card>
 
+      </div><div className="pcol">
       <Card title="최근 7일 부위별 볼륨" right={<Cite ids={["schoenVol", "schoenFreq"]} />}>
         <p className="small muted">{tx("주당 10세트 이상에서 근비대가 더 컸고, 같은 볼륨이면 주 2회 이상 나눠 하는 편이 유리했습니다. 보조근은 0.5세트로 계산합니다.")}</p>
         <div className="tbl-wrap"><table className="tbl">
@@ -2783,6 +2815,7 @@ function RecoveryTab({ d }) {
         <p className="small muted" style={{ marginTop: 8 }}>근력운동을 꾸준히 해 온 젊은 남성 21명을 8주 동안 비교한 연구에서, 세트 사이 3분 휴식이 1분 휴식보다 근력·근비대 모두 더 크게 늘었어요.</p>
         <p className="small muted">여성이나 운동을 막 시작한 사람만 따로 본 연구는 아니지만, ACSM 가이드라인은 성별과 관계없이 무거운 다관절 운동은 2–3분 이상, 초보자의 가벼운 운동이나 단관절 운동은 1–2분 휴식을 권해요. 숨이 고르고 다음 세트를 같은 자세로 할 수 있을 때가 기준이에요.</p>
       </Card>
+    </div></div>
     </div>
   );
 }
@@ -3092,7 +3125,7 @@ function ScheduleTab() {
   const isMem = role === "member";
   const myMembers = sortMembers(db.members.filter((m) => isMyMember(srv, m)));
   return (
-    <div className="stack">
+    <div className={"stack" + (pending.length > 0 || !isMem ? " schedgrid" : "")}>
       {pending.length > 0 && <RequestList list={pending} />}
       <Card title={title} tone="calcard" right={<Counts c={countIn(sch, asg, range[0], range[1])} />}>
         <div className="calbar">
@@ -3124,6 +3157,7 @@ function ScheduleTab() {
 /* 일간·주간: 왼쪽 시간 눈금 + 날짜 열. 칸 위쪽 반은 정시, 아래쪽 반은 30분 */
 const HOUR_PX = 52;
 function TimeGrid({ days, sch, asg, onTap, onOpen, onDay }) {
+  const wide = useWide();
   const { db, srv } = useStore();
   const isMem = srv.profile.role === "member";
   const now = new Date(), today = todayISO();
@@ -3155,7 +3189,7 @@ function TimeGrid({ days, sch, asg, onTap, onOpen, onDay }) {
               return (
                 <button type="button" key={s.id} className={`tg-ev k-${s.kind} s-${st}`} style={{ top: top(s.at) + 1, height: h }} data-sch={s.id} data-name={nm}
                   onClick={() => onOpen({ id: s.id })} aria-label={`${hm(s.at)} ${nm} ${SCH_KIND[s.kind]} ${STATE_NAME[st]}`}>
-                  <b>{week ? tinyName(nm) : nm}</b>{!week && <span>{hm(s.at)}–{hm(schEnd(s))} · {SCH_KIND[s.kind]}{st !== "planned" ? " · " + STATE_NAME[st] : ""}</span>}
+                  <b>{week && !wide ? tinyName(nm) : nm}</b>{!week && <span>{hm(s.at)}–{hm(schEnd(s))} · {SCH_KIND[s.kind]}{st !== "planned" ? " · " + STATE_NAME[st] : ""}</span>}
                   {week && <span>{hm(s.at)}</span>}{req && <i className="ev-req">취소 요청</i>}
                 </button>);
             })}
@@ -3169,6 +3203,7 @@ function TimeGrid({ days, sch, asg, onTap, onOpen, onDay }) {
 
 /* 월간: 날짜 칸마다 그날 일정 미리보기, 누르면 일간으로 */
 function MonthGrid({ ym, sch, asg, onDay, pick, picked }) {
+  const wide = useWide() && !pick, max = wide ? 4 : 2;
   const { db, srv } = useStore();
   const isMem = srv.profile.role === "member";
   const [y, mo] = ym.split("-").map(Number);
@@ -3188,8 +3223,8 @@ function MonthGrid({ ym, sch, asg, onDay, pick, picked }) {
             onClick={() => onDay(c)} aria-pressed={pick ? !!pk : undefined} aria-label={`${mo}월 ${+c.slice(8)}일, 일정 ${ss.length}개${due ? `, 과제 ${due}개` : ""}`}>
             <span className="n">{+c.slice(8)}</span>
             {pk ? <span className="mev k-pick">{pk.time || "?"}</span> : <>
-              {ss.slice(0, 2).map((s) => <span key={s.id} className={`mev k-${s.kind} s-${schState(s)}`}><i>{hm(s.at)}</i><em> {tinyName(isMem ? PEOPLE[s.trainerId]?.name || "강사" : memberName(db, s.memberId))}</em></span>)}
-              {ss.length > 2 && <span className="mev more">외 {ss.length - 2}개</span>}
+              {ss.slice(0, max).map((s) => <span key={s.id} className={`mev k-${s.kind} s-${schState(s)}`}><i>{hm(s.at)}</i><em> {(wide ? (x) => x : tinyName)(isMem ? PEOPLE[s.trainerId]?.name || "강사" : memberName(db, s.memberId))}</em></span>)}
+              {ss.length > max && <span className="mev more">외 {ss.length - max}개</span>}
               {due > 0 && <span className="mev k-task">과제 {due}</span>}
             </>}
           </button>
@@ -3999,12 +4034,15 @@ function InboxTab() {
   return (
     <div className="stack" id="inbox">
       {!tp.listed && <Card title="강사 찾기에 아직 안 보여요"><p className="small">사람 아이콘 › 강사 프로필에서 활동 지역·전문 서비스를 넣고 "강사 찾기에 내 프로필 보이기"를 켜면 회원 검색과 상담 요청서를 받을 수 있어요.</p></Card>}
+      <div className="pcols"><div className="pcol">
       <Card title="받은 상담 요청" right={quota && <span className="small nw" id="consult-quota">이번 주 <b>{used}</b>{lim == null ? "건 (무제한)" : ` / ${lim}건`}</span>}>
         {lim != null && used >= lim && <p className="small warn" id="consult-full">이번 주에 받을 수 있는 상담 요청을 다 받았어요. 다음 주 월요일에 다시 받을 수 있어요.{STORE_APP ? "" : " 내 구독에서 등급을 올리면 더 받을 수 있어요."}</p>}
         {!list ? <p className="small muted">불러오는 중…</p> : !list.length ? <p className="small muted">아직 받은 상담 요청이 없어요. 회원이 내 지역·서비스로 요청서를 보내면 여기에 와요.</p>
           : <ul className="clist" id="consult-list">{pending.map(row)}{done.slice(0, 10).map(row)}</ul>}
       </Card>
+      </div><div className="pcol">
       <Card title="채팅"><ChatList key={k} onOpen={setChat} empty="아직 문의 채팅이 없어요." /></Card>
+    </div></div>
     </div>
   );
 }
@@ -4783,6 +4821,11 @@ function App() {
   const [smeta, setSmeta] = useState({ people: {}, master: false, admin: false, covered: false, act: null, myCenters: [], centerNames: {}, centersAll: [], centerStaff: [], allMembers: [], extraEx: [] });
   const [notes, setNotes] = useState([]);
   const [bell, setBell] = useState(false);
+  const wide = useWide();
+  useEffect(() => { // 키보드 Esc로 옆 창 닫기 (.modal은 스스로 닫음)
+    const f = (e) => { if (e.key === "Escape" && BACK.length && document.querySelector(".sheet") && !document.querySelector(".modal-bg, .viewer")) BACK[BACK.length - 1](); };
+    window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f);
+  }, []);
   const [menu, setMenu] = useState(false); // 마스터: 센터 고르기
   const [toast, setToast] = useState("");
   useEffect(() => { // 숫자 범위·날짜(100–150, 2026-11-21)가 줄 끝에서 쪼개지지 않게
@@ -5086,7 +5129,10 @@ function App() {
       case "member": {
         const hasList = role !== "member" || db.members.length > 1;
         const segT = srv && role !== "member" ? subSeg("member") : null;
-        if (hasList && mview === "list") return <div className="stack" id="sub-member">{segT}<MemberListView onPick={(id) => { const nm = db.members.find((m) => m.id === id)?.name || "회원"; update((x) => { x.activeId = id; }); alertMsg(`${nm} 회원을 선택했어요. 다른 탭도 이 회원 기준으로 바뀌어요.`); }} onEdit={(id) => { update((x) => { x.activeId = id; }); go("member"); }} onAdd={role !== "member" ? () => setAdding(true) : null} /></div>;
+        const pickMember = (id) => { const nm = db.members.find((m) => m.id === id)?.name || "회원"; update((x) => { x.activeId = id; }); alertMsg(`${nm} 회원을 선택했어요. 다른 탭도 이 회원 기준으로 바뀌어요.`); };
+        if (hasList && wide) return <div className="stack" id="sub-member">{segT}<div className="mdsplit">
+          <div className="mdlist"><MemberListView onPick={pickMember} onAdd={role !== "member" ? () => setAdding(true) : null} /></div><MemberTab key={d.m.id} d={d} /></div></div>;
+        if (hasList && mview === "list") return <div className="stack" id="sub-member">{segT}<MemberListView onPick={pickMember} onEdit={(id) => { update((x) => { x.activeId = id; }); go("member"); }} onAdd={role !== "member" ? () => setAdding(true) : null} /></div>;
         const mt = <MemberTab key={d.m.id} d={d} onBack={hasList ? () => go("member", "list") : null} />;
         return role === "member" || segT ? <div className="stack" id="sub-member">{subSeg("member")}{mt}</div> : mt;
       }
@@ -5094,14 +5140,16 @@ function App() {
       case "nutrition": return <>{curBar}<NutritionTab d={d} go={go} /></>;
       case "stats": return <div className="stack">{curBar}<Seg value={ana} options={ANA} onChange={setAna} />
         {ana === "recovery" ? <RecoveryTab d={d} /> : <HeartTab key={d.m.id} d={d} go={go} />}</div>;
-      default: return <div className="stack">{srv && <TodayCard go={go} />}{srv && role === "trainer" && <RenewHomeCard go={go} />}<Home d={d} go={go} /></div>;
+      default: return <div className="stack">{srv && <div className="duo"><TodayCard go={go} />{role === "trainer" && <RenewHomeCard go={go} />}</div>}<Home d={d} go={go} /></div>;
     }
   };
+  const hasNav = !locked && !(srv && srv.wantAdmin);
   const dot = mode === "local" ? "" : sync.state === "error" ? " bad" : sync.state === "saving" || sync.state === "loading" ? " busy" : " ok";
   return (
     <Store.Provider value={ctx}>
-      <div className="app">
+      <div className={"app" + (hasNav ? " shell" : "")}>
         <header className="top">
+          {hasNav && <b className="ptitle">{(tabs.find(([k]) => k === navOn) || [])[1]}</b>}
           <div className="brand"><img src={window.TEMPT_MARK} alt="" className="mark" /><div className="wm"><b>TEMPT</b><small>PILATES &amp; PT</small></div></div>
           <div className="row nowrap">
             {srv && srv.master && <button className="actchip" id="act-chip" aria-haspopup="menu" aria-expanded={menu} aria-label="볼 센터 고르기" onClick={() => setMenu(!menu)}><span>{srv.centerNames[srv.act] || "센터"}</span><i aria-hidden="true">▾</i></button>}
@@ -5120,7 +5168,7 @@ function App() {
           <p className="foot" id="foot-legal"><LegalLinks keys={STORE_APP ? ["terms", "privacy"] : null} /></p>
           <BizInfo />
         </main>
-        {!locked && !(srv && srv.wantAdmin) && <nav className={"nav n" + tabs.length} style={{ gridTemplateColumns: `repeat(${tabs.length},1fr)` }}>
+        {hasNav && <nav className={"nav n" + tabs.length} style={{ gridTemplateColumns: `repeat(${tabs.length},1fr)` }}>
           {tabs.map(([k, l]) => <button key={k} data-tab={k} className={navOn === k ? "on" : ""} onClick={() => go(k, "list")} aria-current={navOn === k ? "page" : undefined}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[k]} /></svg><span>{l}</span></button>)}
         </nav>}

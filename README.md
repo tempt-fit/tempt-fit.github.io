@@ -20,6 +20,9 @@
 - `supabase/schema.sql`: 서버 전체 (여러 번 실행해도 됨). `supabase/functions`: 결제·푸시·구글 캘린더 등 (켜지 않아도 앱은 동작)
 - `manual-src/`: 안내서·용어집·약관 원본 → `guide/`, `legal/`
 
+## 화면 크기
+창 너비 1024px 이상이면 데스크탑 배치(왼쪽 메뉴, 나란히 보기), 그보다 좁으면 휴대폰 배치. 기준은 `app/head.html`의 "넓은 화면" 구역과 `app.jsx`의 `useWide()` 두 곳이 같아야 합니다. `.pcols`·`.pcol`·`.duo`는 좁은 화면에서 없는 것처럼 동작합니다.
+
 ## 2026-11-23 서버를 새 구조로 올리기 (한 번만)
 1. Supabase → Database → Backups에서 백업 확인
 2. SQL Editor에서 `supabase/upgrade-check.sql` 전체 실행: 끝까지 시험하고 전부 되돌림

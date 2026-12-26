@@ -176,6 +176,15 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const T2 = await login(browser, "trA"); await tab(T2, "schedule"); ok(!!(await T2.$("#cal-month")) && await segs(T2) === "월간,일간,주간", "다른 기기에서 로그인해도 첫 화면과 순서가 같음");
   await T2.click("#cal-gear"); await T2.click('#cal-first [data-v="last"]'); await wait(400); await T2.click(".calbar .seg >> text=주간"); await tab(T2, "home"); await tab(T2, "schedule"); ok(!!(await T2.$("#cal-week")), "마지막에 본 화면으로 되돌리기");
   await T2.context().route("**/auth/v1/user*", (r) => r.fulfill({ status: 500, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"msg":"x"}' })); await T2.click("#cal-gear"); await T2.click('#cal-first [data-v="day"]'); await T2.waitForSelector("#cal-set-err"); ok((await T2.getAttribute('#cal-first [data-v="last"]', "aria-checked")) === "true", "저장 실패: 안내가 뜨고 고르기 전으로 돌아감");
+  // ── 넓은 화면 (데스크탑 웹): 왼쪽 메뉴, 회원 목록과 정보 나란히, 좁히면 휴대폰 배치
+  const DK = await login(browser, "adminA"); await DK.setViewportSize({ width: 1440, height: 900 }); await wait(200);
+  const box = (sel) => DK.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
+  const nb = await box("nav.nav"), mb = await box("main.main"); ok(nb.x === 0 && nb.h > nb.w && mb.x >= nb.w - 1 && mb.w > 1100, "데스크탑: 메뉴는 왼쪽, 본문은 나머지 폭 전부 " + JSON.stringify([nb, mb]));
+  for (const [w, h] of [[1024, 768], [1440, 900]]) { await DK.setViewportSize({ width: w, height: h }); for (const k of ["home", "schedule", "assign", "member", "usage", "inbox", "workout", "nutrition", "stats", "admin"]) { await tab(DK, k); await overflowCheck(DK, `${w}px ${k}`); } }
+  await tab(DK, "member"); const other = await DK.$eval(".mlrow:not(.on)", (e) => e.dataset.member); await DK.click(`.mlrow[data-member="${other}"] .minfo`); await wait(200);
+  ok(await DK.inputValue("#m-name") === other && (await box(".mdlist")).x < (await box("#m-name")).x, "데스크탑: 목록에서 고르면 옆에 그 회원 정보");
+  await DK.click('button[aria-label="계정과 저장 상태"]'); await DK.waitForSelector(".sheet"); await DK.keyboard.press("Escape"); await wait(200); ok(!(await DK.$(".sheet")), "데스크탑: Esc로 옆 창 닫기");
+  await DK.setViewportSize({ width: 440, height: 956 }); await wait(200); ok((await box("nav.nav")).y > 850 && !!(await DK.$('[data-act="edit"]')), "창을 좁히면 휴대폰 배치로");
   ok(errors.length === 0, "페이지 오류 없음 " + errors.join(" | "));
   console.log(`\n${passed}개 통과`); await browser.close(); await pool.end();
 })().catch(async (e) => { console.error(e); for (const [t, p] of PAGES) { try { console.log("--", t, (await p.innerText(".app")).slice(0, 300).replace(/\n+/g, " / ")); } catch (x) {} } console.log("errors:", errors); process.exit(1); });
