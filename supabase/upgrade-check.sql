@@ -2261,6 +2261,50 @@ end $$;
 revoke all on function public.save_staff_info(uuid, uuid, jsonb) from public, anon;
 grant execute on function public.save_staff_info(uuid, uuid, jsonb) to authenticated;
 
+-- 강사 프로필(profiles.tprofile, 연결된 회원에게 보임): 본인과 센터 관리자가 함께 고침. 관리자끼리는 못 고치고 마스터는 모두
+create or replace function public.can_edit_trainer(tid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p where p.id = tid and (p.role in ('trainer', 'admin') or p.is_master)
+    and (tid = auth.uid() or public.is_master()
+      or (not p.is_master and not exists (select 1 from public.center_staff a where a.user_id = tid and a.role = 'admin')
+        and exists (select 1 from public.center_staff s where s.user_id = tid and public.is_center_admin(s.center_id)))));
+$$;
+-- 보낸 칸만 바꿈. 활동 지역·서비스·강사 찾기 공개(regions, services, listed)는 본인만
+create or replace function public.save_trainer_profile(tid uuid, prof jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare k text; ch jsonb := '{}'::jsonb;
+begin
+  if auth.uid() is null or not public.can_edit_trainer(tid) then raise exception 'not_allowed'; end if;
+  foreach k in array array['nickname', 'philosophy', 'career', 'certs', 'photo'] loop
+    if prof ? k then ch := ch || jsonb_build_object(k, left(trim(coalesce(prof->>k, '')), case k when 'nickname' then 20 when 'photo' then 200 else 2000 end)); end if;
+  end loop;
+  if coalesce(ch->>'photo', '') <> '' and split_part(ch->>'photo', '/', 1) <> tid::text then raise exception 'bad_photo'; end if;
+  if tid = auth.uid() then
+    foreach k in array array['regions', 'services'] loop
+      if jsonb_typeof(prof->k) = 'array' then ch := ch || jsonb_build_object(k, prof->k); end if;
+    end loop;
+    if jsonb_typeof(prof->'listed') = 'boolean' then ch := ch || jsonb_build_object('listed', prof->'listed'); end if;
+  end if;
+  update public.profiles set tprofile = coalesce(tprofile, '{}'::jsonb) || ch where id = tid;
+end $$;
+revoke all on function public.can_edit_trainer(uuid) from public, anon;
+revoke all on function public.save_trainer_profile(uuid, jsonb) from public, anon;
+grant execute on function public.can_edit_trainer(uuid) to authenticated;
+grant execute on function public.save_trainer_profile(uuid, jsonb) to authenticated;
+-- 프로필 사진: <강사 id>/<파일>. 연결된 사람만 보고, 고칠 수 있는 사람만 올리고 지움
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('trainer-photo', 'trainer-photo', false, 5242880, array['image/jpeg', 'image/png', 'image/webp']) on conflict (id) do nothing;
+drop policy if exists trainer_photo_select on storage.objects;
+create policy trainer_photo_select on storage.objects for select to authenticated
+  using (bucket_id = 'trainer-photo' and exists (select 1 from public.profiles p where p.id::text = (storage.foldername(name))[1] and public.connected(auth.uid(), p.id)));
+drop policy if exists trainer_photo_insert on storage.objects;
+create policy trainer_photo_insert on storage.objects for insert to authenticated
+  with check (bucket_id = 'trainer-photo' and exists (select 1 from public.profiles p where p.id::text = (storage.foldername(name))[1] and public.can_edit_trainer(p.id)));
+drop policy if exists trainer_photo_delete on storage.objects;
+create policy trainer_photo_delete on storage.objects for delete to authenticated
+  using (bucket_id = 'trainer-photo' and ((storage.foldername(name))[1] = auth.uid()::text
+    or exists (select 1 from public.profiles p where p.id::text = (storage.foldername(name))[1] and public.can_edit_trainer(p.id))));
+
 do $$ declare f text; begin
   foreach f in array array['issue_admin_code(text)', 'activate_admin(text, text)', 'join_center(text)', 'my_center_codes()', 'regen_signup_code(text, uuid)',
     'assign_trainer(text, uuid)', 'unassign_trainer(text, uuid)', 'leave_center(text, uuid)', 'save_staff(uuid, text, text, text, text)'] loop

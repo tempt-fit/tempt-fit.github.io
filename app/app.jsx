@@ -966,7 +966,7 @@ const NO_CENTER = "none"; // 마스터가 고르는 "센터 없는 회원·개�
 // 내가 맡은 회원인지: 담당 강사, 또는 지금 센터의 관리자. 회원 본인 기록은 아님
 const isMyMember = (srv, m) => !m.mine && ((m.trainerIds || []).includes(srv.user.id) || (srv.admin && (m.centers || []).includes(srv.act)));
 const roleLabel = (srv) => (srv.master ? "마스터" : srv.admin ? "관리자" : ROLE_NAME[srv.profile.role] || "회원");
-const BUCKET = "session-media";
+const BUCKET = "session-media", PHOTO_BUCKET = "trainer-photo"; // 강사 프로필 사진은 연결된 사람만 봄
 const memberRow = (m) => { const data = { ...m }; delete data.id; delete data.name; SERVER_ONLY.forEach((k) => delete data[k]); return { id: m.id, name: m.name || "", data }; };
 // 서버에서 온 회원에 빠진 값이 있어도 화면이 멈추지 않게 기본값으로 채움
 const MEMBER_BLANK = { sex: "", birth: "", phone: "", goal: "maintain", restingHR: "", hrFormula: "tanaka", zoneMethod: "karvonen", activityMode: "auto", activityManual: 1.55, meals: 4, memo: "" };
@@ -1170,7 +1170,7 @@ function MemberStart() {
   return (
     <div className="stack">
       <ClaimCard first />
-      <Card title="혼자 시작하기"><p className="small muted">센터나 강사 없이 내 기록부터 쓰고 싶다면 바로 시작하세요. 나중에 초대 코드를 받으면 내 정보 › 내 강사에서 연결할 수 있어요.</p><button className="btn ghost" onClick={solo}>내 기록 만들기</button></Card>
+      <Card title="혼자 시작하기"><p className="small muted">센터나 강사 없이 내 기록부터 쓰고 싶다면 바로 시작하세요. 나중에 초대 코드를 받으면 강사 탭에서 연결할 수 있어요.</p><button className="btn ghost" onClick={solo}>내 기록 만들기</button></Card>
     </div>
   );
 }
@@ -1352,7 +1352,7 @@ function AccountSheet({ onClose, cfg, saveCfg, srv, sync, flush, local, goLogin,
         </Card>}
         {srv && srv.profile.role === "trainer" && <TrainerPlanCard />}
         {srv && srv.profile.role === "trainer" && !srv.covered && <JoinCenterCard />}
-        {srv && srv.profile.role === "trainer" && <TrainerProfileForm />}
+        {srv && srv.profile.role === "trainer" && !srv.covered && !subState(srv.profile.sub_until).on && <Card title="강사 프로필"><TrainerProfileForm tid={srv.user.id} /></Card>}{/* 구독 전에는 강사 탭이 없어 여기서 */}
         {srv && localData && <Card title="이 기기에 있던 기록 올리기">
           <p className="small">로그인 전에 이 기기에 저장한 회원 {localData.members.length}명(인바디 {localData.measurements.length}회, 운동 {localData.sessions.length}회)이 있습니다. 서버로 옮기면 다른 기기에서도 보입니다.</p>
           <button className="btn" onClick={importLocal}>서버로 올리기</button>
@@ -1378,6 +1378,7 @@ function DeleteAccountCard({ srv, deleted }) {
     const { error } = await srv.sb.rpc("delete_my_account");
     setBusy(false);
     if (error) { setMsg(errMsg(error)); return; }
+    const ph = (srv.profile.tprofile || {}).photo; if (ph) { try { await srv.sb.storage.from(PHOTO_BUCKET).remove([ph]); } catch (e) {} }
     deleted && deleted();
   };
   return (
@@ -1794,7 +1795,7 @@ function MemberTab({ d, onBack }) {
 /* ───────── 운동 일지 + 강도 계산기 ───────── */
 /* ───────── 사진·영상 (Supabase Storage, 회원 폴더별) ───────── */
 const signedCache = new Map(); // path -> { url, exp }
-function useSignedUrls(paths) {
+function useSignedUrls(paths, bucket = BUCKET) {
   const { srv } = useStore();
   const key = paths.join("|");
   const [, bump] = useState(0);
@@ -1803,7 +1804,7 @@ function useSignedUrls(paths) {
     const need = paths.filter((p) => { const c = signedCache.get(p); return !c || c.exp < Date.now() + 60000; });
     if (!need.length) return;
     let alive = true;
-    srv.sb.storage.from(BUCKET).createSignedUrls(need, 3600).then(({ data }) => {
+    srv.sb.storage.from(bucket).createSignedUrls(need, 3600).then(({ data }) => {
       (data || []).forEach((r) => { if (r.signedUrl && r.path) signedCache.set(r.path, { url: r.signedUrl, exp: Date.now() + 3600e3 }); });
       if (alive) bump((n) => n + 1);
     }).catch(() => {});
@@ -1877,6 +1878,19 @@ function MediaPicker({ memberId, folder, onAdd, label = "사진·영상 첨부" 
       {err && <span className="small errtxt">{err}</span>}
     </div>
   );
+}
+/* 강사 프로필: 사진과 내용 (회원 화면·강사 본인 미리보기 공용) */
+function TrainerPhoto({ path, name, big }) {
+  const url = useSignedUrls(path ? [path] : [], PHOTO_BUCKET)(path);
+  return <span className={"tphoto" + (big ? " big" : "")}>{url ? <img src={url} alt={(name || "강사") + " 프로필 사진"} /> : <i aria-hidden="true">{(name || "강").trim().slice(0, 1)}</i>}</span>;
+}
+function ProfileBody({ name, realName, tp }) {
+  const sec = (label, v, id) => v ? <div className="tp-sec" id={id}><span>{label}</span><p>{v}</p></div> : null;
+  return <>
+    <div className="tp-head"><TrainerPhoto path={tp.photo} name={name} big /><div><b>{name}</b>{realName && realName !== name && <p className="small muted">{realName}</p>}</div></div>
+    {sec("강사로서 철학", tp.philosophy, "tp-philo")}{sec("경력", tp.career, "tp-career")}{sec("자격", tp.certs, "tp-certs")}
+    {!tp.philosophy && !tp.career && !tp.certs && <p className="small muted">강사가 아직 프로필을 작성하지 않았어요.</p>}
+  </>;
 }
 const dropFiles = (srv, paths) => { if (srv && paths.length) srv.sb.storage.from(BUCKET).remove(paths).catch(() => {}); };
 
@@ -3441,7 +3455,7 @@ function RequestBook({ date, time, trainerId, onClose }) {
   };
   return (
     <Modal title="수업 일정 요청하기" onClose={onClose} id="req-book">
-      {!me ? <p className="small muted">먼저 내 정보 › 내 강사에서 강사와 연결하세요.</p> : !ts.length ? <p className="small muted">연결된 강사가 없어요. 내 정보 › 내 강사에서 초대 코드를 넣어 연결하세요.</p> : <>
+      {!me ? <p className="small muted">먼저 강사 탭에서 강사와 연결하세요.</p> : !ts.length ? <p className="small muted">연결된 강사가 없어요. 강사 탭에서 초대 코드를 넣어 연결하세요.</p> : <>
         <div className="field"><span>강사</span><div className="chips" id="rb-trainers">{ts.map((x) => <button key={x.id} type="button" className={"chip tog" + (tid === x.id ? " on" : "")} aria-pressed={tid === x.id} data-t={x.name} onClick={() => setTid(x.id)}>{x.name}</button>)}</div></div>
         <div className="form cols">
           <Field label="날짜"><input id="rb-date" type="date" value={d} min={todayISO()} onChange={(e) => setD(e.target.value)} /></Field>
@@ -3675,7 +3689,7 @@ function AssignSheet({ a, onClose, onEdit }) {
   );
 }
 
-/* ───────── 회원: 강사 탭 (연결된 강사 목록 → 강사 프로필) ───────── */
+/* ───────── 회원 강사 탭 (연결된 강사 목록 → 강사 프로필) ───────── */
 const TR_VIEWS = [["mine", "내 강사"], ["find", "강사 찾기"], ["chat", "채팅"]];
 function TrainersTab() {
   const [view, setView] = useState(() => { const x = window["__tempt-trainers"]; return x && x.chat ? "chat" : lsGet(KEY + ".trv") || "mine"; });
@@ -3696,28 +3710,29 @@ function MyTrainers({ onChat }) {
   const now = new Date();
   const next = (tid) => (db.schedules || []).filter((s) => s.trainerId === tid && me && s.memberId === me.id && s.status === "planned" && s.at > now).sort((a, b) => a.at - b.at)[0];
   const t0 = open && ts.find((t) => t.id === open);
-  if (t0) return <TrainerProfile t={t0} me={me} onBack={() => setOpen(null)} onChat={onChat} />;
+  if (t0 && ts.length > 1) return <TrainerProfile t={t0} me={me} onBack={() => setOpen(null)} onChat={onChat} />;
+  const more = <>{me && (me.centers || []).length > 0 && <CenterCard m={me} />}<ClaimCard /></>;
+  if (ts.length === 1) return <div className="stack"><TrainerProfile key={ts[0].id} t={ts[0]} me={me} onChat={onChat} />{more}</div>; // 담당이 한 명이면 바로 프로필
   return (
     <div className="stack">
       <Card title={`내 강사 · ${ts.length}명`}>
         {ts.length ? <ul className="mlist" id="tr-list">{ts.map((t) => { const st = pairStats(db, t.id, me.id), nx = next(t.id); return (
           <li key={t.id} className="mlrow" data-trainer={t.name}>
             <button type="button" className="minfo" onClick={() => setOpen(t.id)}>
-              <span className="mname">{t.name}</span>
+              <span className="mname"><TrainerPhoto path={(t.p.tprofile || {}).photo} name={t.name} />{t.name}</span>
               <span className="muted small ml1">{st.list.length ? `남은 세션 ${st.remain}회` : "개설된 수업 없음"}</span>
               <span className="muted small ml1">{nx ? `다음 수업 ${mdText(dayOf(nx.at))} ${hm(nx.at)}` : "잡힌 수업 없음"}</span>
             </button>
             <div className="mbtns"><button type="button" className="btn small" onClick={() => setOpen(t.id)}>프로필</button><button type="button" className="btn ghost small" onClick={() => setReq(t.id)}>수업 요청</button></div>
           </li>); })}</ul> : <p className="small muted">아직 연결된 강사가 없어요. 강사에게 받은 초대 코드를 아래에 넣으세요.</p>}
       </Card>
-      {me && (me.centers || []).length > 0 && <CenterCard m={me} />}
-      <ClaimCard />
+      {more}
       {req && <RequestBook trainerId={req} onClose={() => setReq(null)} />}
     </div>
   );
 }
+const BackHook = ({ fn }) => { useBack(fn); return null; };
 function TrainerProfile({ t, me, onBack, onChat }) {
-  useBack(onBack);
   const { db, srv } = useStore();
   const tp = t.p.tprofile || {};
   const st = pairStats(db, t.id, me.id);
@@ -3725,15 +3740,12 @@ function TrainerProfile({ t, me, onBack, onChat }) {
   const now = new Date();
   const upcoming = (db.schedules || []).filter((s) => s.trainerId === t.id && s.memberId === me.id && s.status === "planned" && s.at > now).sort((a, b) => a.at - b.at).slice(0, 5);
   const ask1 = async () => { setBusy(true); const { data, error } = await srv.sb.rpc("open_chat", { tid: t.id }); setBusy(false); if (error) { alertMsg(errMsg(error)); return; } onChat(data); };
-  const unlink = async () => { setBusy(true); const ok = await runSrv(srv, () => srv.sb.rpc("unlink_trainer", { mid: me.id, tid: t.id })); setBusy(false); if (ok) onBack(); };
-  const sec = (label, v, id) => v ? <div className="tp-sec" id={id}><span>{label}</span><p>{v}</p></div> : null;
+  const unlink = async () => { setBusy(true); const ok = await runSrv(srv, () => srv.sb.rpc("unlink_trainer", { mid: me.id, tid: t.id })); setBusy(false); if (ok && onBack) onBack(); };
   return (
-    <div className="stack" id="tr-profile">
-      <button className="btn ghost small back" onClick={onBack}>‹ 강사 목록</button>
-      <Card title={t.name} tone="feature" right={<span className="muted small">강사</span>}>
-        {tp.nickname && t.p.realName && tp.nickname !== t.p.realName && <p className="small muted">{t.p.realName}</p>}
-        {sec("강사로서 철학", tp.philosophy, "tp-philo")}{sec("경력", tp.career, "tp-career")}{sec("자격", tp.certs, "tp-certs")}
-        {!tp.philosophy && !tp.career && !tp.certs && <p className="small muted">강사가 아직 프로필을 작성하지 않았어요.</p>}
+    <div className="stack" id="tr-profile" data-trainer={t.name}>
+      {onBack && <><BackHook fn={onBack} /><button className="btn ghost small back" onClick={onBack}>‹ 강사 목록</button></>}
+      <Card title="담당 강사" tone="feature">
+        <ProfileBody name={t.name} realName={t.p.realName} tp={tp} />
         <button className="btn ghost wide" id="tp-chat" disabled={busy} onClick={ask1}>채팅하기</button>
       </Card>
       <Card title="이 강사와의 수업" right={<button className="btn small" id="tp-req" onClick={() => setReq(true)}>수업 일정 요청</button>}>
@@ -4033,7 +4045,7 @@ function InboxTab() {
   </li>;
   return (
     <div className="stack" id="inbox">
-      {!tp.listed && <Card title="강사 찾기에 아직 안 보여요"><p className="small">사람 아이콘 › 강사 프로필에서 활동 지역·전문 서비스를 넣고 "강사 찾기에 내 프로필 보이기"를 켜면 회원 검색과 상담 요청서를 받을 수 있어요.</p></Card>}
+      {!tp.listed && <Card title="강사 찾기에 아직 안 보여요"><p className="small">강사 탭의 내 프로필에서 활동 지역·전문 서비스를 넣고 "강사 찾기에 내 프로필 보이기"를 켜면 회원 검색과 상담 요청서를 받을 수 있어요.</p></Card>}
       <div className="pcols"><div className="pcol">
       <Card title="받은 상담 요청" right={quota && <span className="small nw" id="consult-quota">이번 주 <b>{used}</b>{lim == null ? "건 (무제한)" : ` / ${lim}건`}</span>}>
         {lim != null && used >= lim && <p className="small warn" id="consult-full">이번 주에 받을 수 있는 상담 요청을 다 받았어요. 다음 주 월요일에 다시 받을 수 있어요.{STORE_APP ? "" : " 내 구독에서 등급을 올리면 더 받을 수 있어요."}</p>}
@@ -4047,30 +4059,59 @@ function InboxTab() {
   );
 }
 
-/* 강사 프로필 작성 (프로필 아이콘 → 계정 시트) */
-function TrainerProfileForm() {
+/* 강사 프로필 쓰기: 강사 본인(강사 탭)과 센터 관리자(강사 탭 › 회원에게 보이는 프로필)가 같은 프로필을 고침. 지역·서비스·찾기 공개는 본인만 */
+function TrainerProfileForm({ tid, locked, preview }) {
   const { srv } = useStore();
-  const tp = srv.profile.tprofile || {};
-  const [f, setF] = useState({ nickname: tp.nickname || srv.profile.display_name || "", philosophy: tp.philosophy || "", career: tp.career || "", certs: tp.certs || "", regions: tp.regions || [], services: tp.services || [], listed: !!tp.listed });
-  const [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
-  const save = async () => {
-    setBusy(true); setMsg("");
-    const ok = await runSrv(srv, () => srv.sb.from("profiles").update({ tprofile: { nickname: f.nickname.trim(), philosophy: f.philosophy.trim(), career: f.career.trim(), certs: f.certs.trim(), regions: f.regions, services: f.services, listed: f.listed } }).eq("id", srv.user.id));
-    setBusy(false); if (ok) setMsg(f.listed ? "저장했어요. 연결된 회원과 강사 찾기에 보여요." : "저장했어요. 연결된 회원의 내 강사 화면에 보여요.");
+  const self = tid === srv.user.id, P = PEOPLE[tid] || {}, tp = P.tprofile || {};
+  const base = { photo: tp.photo || "", nickname: tp.nickname || P.realName || "", philosophy: tp.philosophy || "", career: tp.career || "", certs: tp.certs || "",
+    ...(self ? { regions: tp.regions || [], services: tp.services || [], listed: !!tp.listed } : {}) };
+  const [f, setF] = useState(base), k0 = JSON.stringify(base);
+  useEffect(() => { setF(base); }, [k0]);
+  const [busy, setBusy] = useState(false), [msg, setMsg] = useState(""), [err, setErr] = useState("");
+  const dirty = JSON.stringify(f) !== k0;
+  const drop = (path) => { if (path) srv.sb.storage.from(PHOTO_BUCKET).remove([path]).catch(() => {}); };
+  const pick = async (e) => {
+    const f0 = e.target.files && e.target.files[0]; e.target.value = ""; if (!f0) return;
+    setErr(""); setMsg("");
+    if (!/^image\/(jpeg|png|webp)$/.test(f0.type)) { setErr("JPG, PNG, WebP 사진만 올릴 수 있어요."); return; }
+    setBusy(true);
+    try {
+      const x = await shrinkImage(f0);
+      if (x.size > 5 * 1024 * 1024) throw new Error("사진이 너무 커요. 5MB 이하로 올려 주세요.");
+      const path = `${tid}/${uid()}.${x.type === "image/png" ? "png" : x.type === "image/webp" ? "webp" : "jpg"}`;
+      const { error } = await srv.sb.storage.from(PHOTO_BUCKET).upload(path, x, { contentType: x.type, upsert: false });
+      if (error) throw error;
+      if (f.photo && f.photo !== base.photo) drop(f.photo); // 저장하지 않고 다시 고른 사진
+      setF((y) => ({ ...y, photo: path }));
+    } catch (e2) { setErr(errMsg(e2)); }
+    setBusy(false);
   };
-  return (
-    <Card title="강사 프로필" right={<span className="muted small">회원에게 보여요</span>}>
-      <div className="form" id="tp-form">
-        <Field label="이름 또는 닉네임"><input id="tp-nick" value={f.nickname} maxLength={20} onChange={(e) => setF({ ...f, nickname: e.target.value })} /></Field>
-        <Field label="강사로서 철학"><textarea id="tp-philo-in" rows="3" value={f.philosophy} onChange={(e) => setF({ ...f, philosophy: e.target.value })} placeholder="예: 다치지 않고 오래 운동하는 몸을 만듭니다" /></Field>
-        <Field label="경력"><textarea id="tp-career-in" rows="3" value={f.career} onChange={(e) => setF({ ...f, career: e.target.value })} placeholder="예: 2018~ 퍼스널 트레이너, 재활 PT 5년" /></Field>
-        <Field label="자격"><textarea id="tp-certs-in" rows="2" value={f.certs} onChange={(e) => setF({ ...f, certs: e.target.value })} placeholder="예: 생활스포츠지도사 2급, NASM-CPT" /></Field>
-        <FindSettings f={f} setF={setF} />
-        <button className="btn" id="tp-save" disabled={busy || !f.nickname.trim()} onClick={save}>{busy ? "저장 중…" : "프로필 저장"}</button>
-        {msg && <p className="small" id="tp-msg">{msg}</p>}
-      </div>
-    </Card>
-  );
+  const save = async () => {
+    setBusy(true); setMsg(""); setErr("");
+    const ch = Object.fromEntries(Object.keys(f).filter((k) => JSON.stringify(f[k]) !== JSON.stringify(base[k]) || (k === "nickname" && !tp.nickname)).map((k) => [k, f[k]])); // 고친 칸만 보내 다른 사람이 고친 칸을 덮지 않음
+    const old = base.photo, ok = await runSrv(srv, () => srv.sb.rpc("save_trainer_profile", { tid, prof: ch }));
+    setBusy(false); if (ok === null) return; // 반환값 없는 함수는 빈 값일 수 있음
+    if (old && "photo" in ch) drop(old);
+    setMsg(f.listed ? "저장했어요. 연결된 회원과 강사 찾기에 보여요." : "저장했어요. 담당 회원의 강사 탭에 보여요.");
+  };
+  const form = (
+    <fieldset className="plain" disabled={locked}><div className="form" id="tp-form">
+      <div className="field"><span>프로필 사진</span><div className="row wrap"><TrainerPhoto path={f.photo} name={f.nickname} big />
+        <label className="btn ghost small">{busy ? "잠시만요…" : f.photo ? "사진 바꾸기" : "사진 올리기"}<input id="tp-photo" type="file" accept="image/jpeg,image/png,image/webp" hidden disabled={busy || locked} onChange={pick} /></label>
+        {f.photo && <button type="button" className="btn ghost small" id="tp-photo-del" disabled={busy} onClick={() => { if (f.photo !== base.photo) drop(f.photo); setF({ ...f, photo: "" }); }}>사진 빼기</button>}</div></div>
+      <Field label="이름 또는 닉네임"><input id="tp-nick" value={f.nickname} maxLength={20} onChange={(e) => setF({ ...f, nickname: e.target.value })} /></Field>
+      <Field label="강사로서 철학"><textarea id="tp-philo-in" rows="3" maxLength={2000} value={f.philosophy} onChange={(e) => setF({ ...f, philosophy: e.target.value })} placeholder="예: 다치지 않고 오래 운동하는 몸을 만듭니다" /></Field>
+      <Field label="경력"><textarea id="tp-career-in" rows="3" maxLength={2000} value={f.career} onChange={(e) => setF({ ...f, career: e.target.value })} placeholder="예: 2018~ 퍼스널 트레이너, 재활 PT 5년" /></Field>
+      <Field label="자격"><textarea id="tp-certs-in" rows="2" maxLength={2000} value={f.certs} onChange={(e) => setF({ ...f, certs: e.target.value })} placeholder="예: 생활스포츠지도사 2급, NASM-CPT" /></Field>
+      {self && <FindSettings f={f} setF={setF} />}
+      {!locked && <button className="btn" id="tp-save" disabled={busy || !dirty || !f.nickname.trim()} onClick={save}>{busy ? "잠시만요…" : "프로필 저장"}</button>}
+      {msg && !dirty && <p className="small" id="tp-msg">{msg}</p>}{err && <p className="small errtxt" id="tp-err">{err}</p>}
+    </div></fieldset>);
+  if (!preview) return form;
+  return <div className="stack" id="my-profile"><div className="duo top-al">
+    <Card title="내 프로필" right={<span className="muted small">담당 회원에게 보여요</span>}>{srv.covered && <p className="small muted">센터 관리자도 이 프로필을 고칠 수 있어요.</p>}{form}</Card>
+    <Card title="회원에게 보이는 모습" tone="feature"><div id="tp-preview"><ProfileBody name={f.nickname.trim() || P.realName || "강사"} realName={P.realName} tp={f} /></div></Card>
+  </div></div>;
 }
 
 /* ───────── 알림 ───────── */
@@ -4362,7 +4403,7 @@ function PickMembers({ members, who, busy, onAssign, onClose }) {
   );
 }
 
-/* 강사 탭 (관리자): 센터 강사의 정보 적기, 담당 회원, 수업 기록. 연락처·메모는 staff_notes, 이 센터에서의 근무 정보는 staff_info */
+/* 강사 탭 (관리자용. 강사 본인은 TrainerProfileForm, 회원은 TrainersTab): 센터 강사의 정보 적기, 담당 회원, 수업 기록. 연락처·메모는 staff_notes, 이 센터에서의 근무 정보는 staff_info */
 const STAFF_WORK = ["정규", "프리랜서", "파트타임"];
 const INFO_BLANK = { joined: "", work: "", hours: "", cats: [], certs: "" };
 function StaffTab() {
@@ -4445,11 +4486,15 @@ function StaffDetail({ t, note, st, call, assignMany, busy, onSaved }) {
   const rest = sortMembers(db.members.filter((m) => (m.centers || []).some((c) => adminIds.includes(c)) && !(m.trainerIds || []).includes(t.id)));
   const mname = (id) => db.members.find((m) => m.id === id)?.name || "회원";
   const [picking, setPicking] = useState(false);
-  const tp = PEOPLE[t.id]?.tprofile || {}, own = [tp.career, tp.certs].filter(Boolean).join(" / ");
+  const [part, setPart] = useState("info");
   const setI = (k, v) => setInfo({ ...info, [k]: v });
   return (
     <div className="exedit staffedit" onClick={(ev) => ev.stopPropagation()}>
       {locked && <p className="small muted" id="st-locked">다른 관리자의 정보는 마스터만 고칠 수 있어요.</p>}
+      <div id="st-part" style={{ marginTop: 12 }}><Seg value={part} options={[["info", "근무 정보"], ["profile", "회원용 프로필"]]} onChange={setPart} small /></div>
+      <div hidden={part !== "profile"}><p className="small muted" style={{ margin: "12px 0" }}>강사가 직접 쓰는 프로필과 같은 내용이에요. 담당 회원에게 보여요.</p><TrainerProfileForm tid={t.id} locked={locked} /></div>
+      <div hidden={part !== "info"}>
+      <p className="small muted" style={{ marginTop: 12 }}>이 칸은 관리자만 봐요. 강사와 회원에게는 보이지 않아요.</p>
       <fieldset className="plain" disabled={locked}>
       <div className="form cols">
         <Field label="이름"><input id="st-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
@@ -4462,14 +4507,15 @@ function StaffDetail({ t, note, st, call, assignMany, busy, onSaved }) {
       <div className="field"><span>담당 종목</span><div className="chips" id="st-cats">{CATS.map(([k, l]) => <button key={k} type="button" className={"chip tog" + (info.cats.includes(k) ? " on" : "")} aria-pressed={info.cats.includes(k)}
         onClick={() => setI("cats", CATS.map(([c]) => c).filter((c) => (c === k) !== info.cats.includes(c)))}>{l}</button>)}</div></div>
       <Field label="근무 요일·시간"><input id="st-hours" maxLength={200} placeholder="예: 월·수·금 14:00~22:00" value={info.hours} onChange={(e) => setI("hours", e.target.value)} /></Field>
-      <Field label="자격·경력" hint={own ? "강사가 직접 쓴 프로필: " + own : ""}><textarea id="st-certs" rows="2" maxLength={1000} placeholder="예: 생활스포츠지도사 2급, 필라테스 지도자, 경력 5년" value={info.certs} onChange={(e) => setI("certs", e.target.value)} /></Field>
-      <Field label="관리자 메모" hint="연락처부터 메모까지 적은 내용은 관리자만 볼 수 있어요"><textarea id="st-memo" rows="2" maxLength={2000} placeholder="예: 신규 상담 가능, 12월 휴가 예정" value={f.memo} onChange={(e) => setF({ ...f, memo: e.target.value })} /></Field>
+      {info0.certs && <Field label="자격·경력 (관리자 기록)" hint="회원에게 보여 줄 자격·경력은 ‘회원용 프로필’에 적으세요"><textarea id="st-certs" rows="2" maxLength={1000} value={info.certs} onChange={(e) => setI("certs", e.target.value)} /></Field>}
+      <Field label="관리자 메모"><textarea id="st-memo" rows="2" maxLength={2000} placeholder="예: 신규 상담 가능, 12월 휴가 예정" value={f.memo} onChange={(e) => setF({ ...f, memo: e.target.value })} /></Field>
       </fieldset>
       {out && <p className="warn small">해제하면 이 센터에서 빠지고 여기 적은 근무 정보가 지워지며, 담당 회원 {st.members.length}명의 배정과 앞으로의 수업 일정이 모두 풀려요. 회원과 지난 기록은 센터에 남고, 그 강사는 센터 없는 개인 강사가 돼요.</p>}
       {!locked && <div className="row">
         <button className={"btn small" + (out ? " danger" : "")} id="st-save" disabled={busy || !dirty || !f.name.trim()} onClick={save}>{out ? "강사 해제" : "저장"}</button>
         {msg && !dirty && <span className="small muted" id="st-msg">{msg}</span>}
       </div>}
+      </div>
 
       <div className="field"><span>담당 회원 {st.members.length}명</span>
         <div className="chips" id="st-members">
@@ -4801,12 +4847,12 @@ function TrainerPlanCard() {
 /* ───────── 앱 셸 ───────── */
 // 탭: 강사·회원·이 기기 전용이 서로 다름 (센터 관리자·마스터는 강사 탭 + 관리)
 const TABS_LOCAL = [["home", "홈"], ["member", "회원"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
-const TABS_TRAINER = [["home", "홈"], ["schedule", "일정"], ["member", "회원"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
-const TABS_MEMBER = [["home", "홈"], ["schedule", "일정"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"], ["member", "내 정보"]];
-const TABS_ADMIN = [...TABS_TRAINER.flatMap((t) => (t[0] === "member" ? [t, ["staff", "강사"]] : [t])), ["admin", "관리"]]; // 센터 관리자·마스터
+const TABS_TRAINER = [["home", "홈"], ["schedule", "일정"], ["member", "회원"], ["staff", "강사"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
+const TABS_MEMBER = [["home", "홈"], ["schedule", "일정"], ["trainers", "강사"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"], ["member", "내 정보"]];
+const TABS_ADMIN = [...TABS_TRAINER, ["admin", "관리"]]; // 센터 관리자·마스터
 // 한 탭 안에서 위쪽 버튼으로 나눠 보는 화면 (아래 탭 수 줄이기)
-const SUBTABS = { schedule: [["schedule", "캘린더"], ["assign", "과제"]], member: [["member", "내 정보"], ["trainers", "내 강사"]], memberT: [["member", "회원"], ["usage", "소진률"], ["inbox", "문의"]] };
-const PARENT = { assign: "schedule", trainers: "member", usage: "member", inbox: "member" };
+const SUBTABS = { schedule: [["schedule", "캘린더"], ["assign", "과제"]], memberT: [["member", "회원"], ["usage", "소진률"], ["inbox", "문의"]] };
+const PARENT = { assign: "schedule", usage: "member", inbox: "member" };
 const ANA = [["heart", "심박"], ["recovery", "회복"]];
 /* 처음 쓰는 사람용 사용법 (첫 로그인 때 한 번 물어봄). 탭을 하나씩 열어 보여 주고, 하든 안 하든 마지막에 안내서 위치를 알려 줌 */
 const TOUR_KEY = KEY + ".tour";
@@ -4816,15 +4862,17 @@ const TOUR_STEPS = {
   member: [
     ["home", "홈", "오늘 수업·과제와 부위별 회복 상태, 최근 인바디를 한눈에 봐요."],
     ["schedule", "일정", "강사가 잡은 수업을 캘린더로 보고, 빈 시간에 수업을 요청하거나 취소를 요청해요. ‘과제’에서는 강사가 준 운동을 하고 도장을 받아요."],
+    ["trainers", "강사", "담당 강사의 프로필과 남은 세션을 봐요. 초대 코드 연결, 채팅, 강사 찾기도 여기 있어요."],
     ["workout", "운동", "‘기록하기’에서 헬스·필라테스·유산소를 적어요. 세트마다 무게·횟수와 RIR(몇 번 더 할 수 있었는지)을 적으면 1RM과 회복이 자동으로 계산돼요."],
     ["nutrition", "영양", "목표(다이어트·린매스업 등)에 맞는 하루 열량과 탄수화물·단백질·지방 양을 알려 줘요."],
     ["stats", "분석", "심박 존과 부위별 회복을 봐요. 회복은 신체 그림에 색으로 표시되고, 부위를 누르면 어디 근육인지 알려 줘요."],
-    ["member", "내 정보", "키·체중 같은 인바디 기록과 내 강사(연결·채팅·강사 찾기)를 관리해요."],
+    ["member", "내 정보", "키·체중 같은 인바디 기록을 관리해요."],
   ],
   trainer: [
     ["home", "홈", "오늘 수업, 재등록이 다가온 회원, 회원 기록 요약을 한눈에 봐요."],
     ["schedule", "일정", "수업·보강을 잡고(빈 칸 누르기, 한 달 일괄 잡기), 회원 요청을 처리해요. ‘과제’에서 회원에게 운동 과제를 줘요."],
     ["member", "회원", "회원을 추가하면 초대 코드가 생겨요. 수업 개설, 소진률·재등록 예정, 문의·채팅도 여기서 봐요."],
+    ["staff", "강사", "사진·경력·자격 같은 강사 프로필을 올리고 고쳐요. 담당 회원에게 보여요."],
     ["workout", "운동", "고른 회원의 운동을 기록해요. 세트마다 무게·횟수·RIR을 적으면 1RM과 회복이 자동으로 계산돼요."],
     ["nutrition", "영양", "회원 목표에 맞는 하루 열량과 탄단지를 계산해요."],
     ["stats", "분석", "회원의 심박 존과 부위별 회복(신체 그림)을 봐요."],
@@ -5126,11 +5174,11 @@ function App() {
   };
   const ctx = { db, setDB, update, srv, toast, sync, favs, toggleFav, openMember: (id) => { update((x) => { x.activeId = id; }); go("member"); }, openAdd: () => setAdding(true), staff: srv ? staff : [], openRefs: (ids) => setRefs({ ids }) };
   const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : srv.admin ? TABS_ADMIN : TABS_TRAINER;
-  const subOk = (k) => PARENT[k] && tabs.some(([t]) => t === PARENT[k]) && (k !== "trainers" || role === "member") && ((k !== "usage" && k !== "inbox") || (mode === "server" && role === "trainer"));
+  const subOk = (k) => PARENT[k] && tabs.some(([t]) => t === PARENT[k]) && ((k !== "usage" && k !== "inbox") || (mode === "server" && role === "trainer"));
   const cur = tabs.some(([k]) => k === tab) || subOk(tab) ? tab : "home";
   const navOn = PARENT[cur] && subOk(cur) ? PARENT[cur] : cur;
   navNow.current = { tab: cur, mview, ana };
-  const subSeg = (parent) => <Seg value={cur} options={SUBTABS[parent === "member" && role !== "member" ? "memberT" : parent]} onChange={(k) => go(k, "list")} />;
+  const subSeg = (parent) => parent === "member" && role === "member" ? null : <Seg value={cur} options={SUBTABS[parent === "member" ? "memberT" : parent]} onChange={(k) => go(k, "list")} />;
   const unread = notes.filter((n) => !n.read).length;
   useBillingReturn(srv, alertMsg);
   const locked = !!srv && role === "trainer" && !srv.covered && !subState(profile.sub_until).on;
@@ -5171,10 +5219,10 @@ function App() {
     // 회원 기록이 없어도 열리는 탭
     if (srv) {
       if (cur === "schedule" || cur === "assign") return <div className="stack" id="sub-schedule">{subSeg("schedule")}{cur === "assign" ? <AssignTab /> : <ScheduleTab />}</div>;
-      if (cur === "trainers") return <div className="stack" id="sub-member">{subSeg("member")}<TrainersTab /></div>;
+      if (cur === "trainers") return <TrainersTab />;
       if (cur === "usage") return <div className="stack" id="sub-member">{subSeg("member")}<UsageTab /></div>;
       if (cur === "inbox") return <div className="stack" id="sub-member">{subSeg("member")}<InboxTab /></div>;
-      if (cur === "staff") return <StaffTab />;
+      if (cur === "staff") return srv.admin ? <StaffTab /> : <TrainerProfileForm tid={srv.user.id} preview />;
       if (cur === "admin") return <AdminTab />;
       if (srv.wantAdmin) return <AdminActivate />;
     }

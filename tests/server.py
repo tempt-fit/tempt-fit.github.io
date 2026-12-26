@@ -120,6 +120,20 @@ no("다른 센터 강사 정보를 내 센터에 쓰기", "adminA", f"select sav
 no("표에 바로 쓰기", "adminA", "update staff_info set info='{}'", "permission denied")
 check("해제하면 근무 정보도 지워짐", ok("해제+정보", "adminA", f"select save_staff('{U['trA']}','','member','','')", "select count(*) from staff_info").strip(), "0")
 sql("delete from staff_info")
+prof = lambda t, j: f"select save_trainer_profile('{U[t]}','{json.dumps(j, ensure_ascii=False)}')"
+ok("강사: 내 프로필 저장", "trA", prof("trA", {"nickname": "코치A", "career": "5년", "listed": True, "photo": U["trA"] + "/a.jpg", "role": "admin"}), keep=True)
+ok("관리자: 우리 센터 강사 프로필 수정", "adminA", prof("trA", {"certs": "2급", "listed": False}), keep=True)
+check("보낸 칸만 바뀌고 찾기 공개는 본인만", sql(f"select concat_ws('/', tprofile->>'nickname', tprofile->>'career', tprofile->>'certs', tprofile->>'listed', tprofile ? 'role', role) from profiles where id='{U['trA']}'"), "코치A/5년/2급/true/f/trainer")
+for a, t in (("mem", "trA"), ("trA2", "trA"), ("adminB", "trA"), ("trA", "adminA"), ("mem", "mem")): no(f"{a}가 {t} 프로필 고치기", a, prof(t, {"career": "x"}), "not_allowed")
+no("남의 폴더 사진 지정", "trA", prof("trA", {"photo": U["trA2"] + "/a.jpg"}), "bad_photo")
+ok("마스터: 관리자 프로필 수정", "master", prof("adminA", {"career": "x"}))
+up = lambda t: f"insert into storage.objects(bucket_id, name) values ('trainer-photo','{U[t]}/a.jpg') returning 1"
+ok("강사: 내 사진 올리기", "trA", up("trA"), keep=True)
+for a in ("mem", "trA2", "adminB"): no(f"{a}: 남의 사진 올리기", a, up("trA"), "row-level")
+see = "select count(*) from storage.objects where bucket_id='trainer-photo'"
+for a, n in (("mem", "1"), ("adminA", "1"), ("trA2", "1"), ("solo", "0"), ("adminB", "0")): check(f"{a}: 사진 보기 {n}", as_(a, see)[0], n)
+check("회원은 사진 못 지움", as_("mem", "with d as (delete from storage.objects where bucket_id='trainer-photo' returning 1) select count(*) from d")[0], "0")
+sql(f"delete from storage.objects where bucket_id='trainer-photo'; update profiles set tprofile='{{}}' where id='{U['trA']}'")
 no("강사를 관리자로(마스터만)", "adminA", f"select save_staff('{U['trA']}','a','admin','','')", "master_only")
 no("직접 역할 바꾸기", "trA", f"update profiles set role='admin', is_master=true, sub_until='2099-01-01' where id='{U['trA']}' and false returning id")
 check("직접 역할 바꾸기는 무시됨", as_("trA", f"update profiles set role='admin', is_master=true, sub_until='2099-01-01' where id='{U['trA']}'", f"select role||is_master||coalesce(sub_until::text,'-') from profiles where id='{U['trA']}'")[0], "trainerfalse-")

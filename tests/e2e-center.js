@@ -59,7 +59,7 @@ async function refresh(p) {
   await p.click('button[aria-label="계정과 저장 상태"]');
   await p.click("text=서버에서 새로고침"); await wait(700); await p.click(".sheet >> text=닫기"); await wait(300);
 }
-const SUB = { assign: ["schedule", "과제"], trainers: ["member", "내 강사"], usage: ["member", "소진률"], inbox: ["member", "문의"] };
+const SUB = { assign: ["schedule", "과제"], usage: ["member", "소진률"], inbox: ["member", "문의"] };
 const tab = async (p, k) => {
   if (SUB[k]) { await p.click(`nav [data-tab=${SUB[k][0]}]`); await wait(250); await p.click(`#sub-${SUB[k][0]} > .seg button:has-text("${SUB[k][1]}")`); }
   else await p.click(`nav [data-tab=${k}]`);
@@ -114,14 +114,17 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   await tab(A, "member"); ok(await names(A) === "A2담당,배정없음,회원", "관리자: 센터 회원 전부"); await both(A, "관리자 회원");
   await tab(A, "staff"); await A.waitForSelector("#staff-tab"); ok((await A.$$eval("[data-staff]", (L) => L.map((x) => x.dataset.staff).sort().join())) === "adminA,trA,trA2", "강사 탭: 우리 센터 강사만"); await both(A, "강사 탭");
   await A.click('[data-staff="trA"] .mrow'); await A.waitForSelector("#st-phone"); ok(!(await A.$('#st-role option[value="admin"]')), "관리자는 강사를 관리자로 못 올림");
-  await A.fill("#st-phone", "010-1234-5678"); await A.fill("#st-memo", "저녁 근무"); await A.selectOption("#st-work", "정규"); await A.fill("#st-joined", "2026-03-02"); await A.click('#st-cats >> text=필라테스'); await A.click('#st-cats >> text=헬스'); await A.fill("#st-hours", "월·수·금 14:00~22:00"); await A.fill("#st-certs", "생활스포츠지도사 2급");
+  await A.fill("#st-phone", "010-1234-5678"); await A.fill("#st-memo", "저녁 근무"); await A.selectOption("#st-work", "정규"); await A.fill("#st-joined", "2026-03-02"); await A.click('#st-cats >> text=필라테스'); await A.click('#st-cats >> text=헬스'); await A.fill("#st-hours", "월·수·금 14:00~22:00");
   await A.click("#st-save"); await A.waitForSelector("#st-msg"); await both(A, "강사 정보");
   const si = (await q1("select n.phone, n.memo, i.info from staff_notes n join staff_info i using (trainer_id) where trainer_id=$1", [ID.trA]))[0];
-  ok(si.phone === "010-1234-5678" && si.memo === "저녁 근무" && si.info.work === "정규" && si.info.joined === "2026-03-02" && si.info.cats.join() === "gym,pilates" && si.info.certs === "생활스포츠지도사 2급", "강사 정보 저장 " + JSON.stringify(si));
+  ok(si.phone === "010-1234-5678" && si.memo === "저녁 근무" && si.info.work === "정규" && si.info.joined === "2026-03-02" && si.info.cats.join() === "gym,pilates", "강사 정보 저장 " + JSON.stringify(si));
   await refresh(A); await tab(A, "home"); await tab(A, "staff"); ok((await A.textContent('[data-staff="trA"]')).includes("헬스 · 필라테스 · 정규 · 010-1234-5678"), "강사 목록에 종목·근무 형태·연락처");
   await A.click('[data-staff="trA"] .mrow'); ok(await A.inputValue("#st-hours") === "월·수·금 14:00~22:00" && await A.isDisabled("#st-save"), "다시 열어도 그대로, 바꾼 게 없으면 저장 잠김");
   await A.fill("#st-memo", ""); await A.click("#st-save"); await A.waitForSelector("#st-msg"); ok((await q1("select n.memo||(i.info->>'work') v from staff_notes n join staff_info i using (trainer_id) where trainer_id=$1", [ID.trA]))[0].v === "정규", "메모만 고쳐도 근무 정보는 그대로");
   await A.context().route("**/rest/v1/staff_info*", (r) => r.fulfill({ status: 500, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"message":"x"}' })); await tab(A, "home"); await tab(A, "staff"); await A.click('[data-staff="trA"] .mrow'); await A.waitForSelector("#st-bad"); ok(!(await A.$("#st-save")), "불러오지 못하면 저장 칸을 열지 않음"); await A.context().unroute("**/rest/v1/staff_info*"); await A.click("#st-bad button"); await A.waitForSelector("#st-save");
+  await q1("update staff_info set info = info || '{\"certs\":\"옛 기록\"}' where trainer_id=$1", [ID.trA]); await tab(A, "home"); await tab(A, "staff"); await A.click('[data-staff="trA"] .mrow'); await A.waitForSelector("#st-certs"); ok(await A.inputValue("#st-certs") === "옛 기록", "먼저 적어 둔 관리자 자격·경력은 그대로 보임");
+  await A.click("#st-part >> text=회원용 프로필"); await A.waitForSelector("#tp-career-in"); ok(!(await A.$("#tp-find")), "관리자: 강사 프로필 수정 칸 (찾기 설정은 본인만)"); await A.fill("#tp-career-in", "센터 경력 5년"); await A.click("#tp-save"); await A.waitForSelector("#tp-msg"); await both(A, "관리자 프로필 수정");
+  ok((await q1("select tprofile->>'career' c from profiles where id=$1", [ID.trA]))[0].c === "센터 경력 5년", "관리자가 고친 강사 프로필 저장");
   await A.click("#st-invite"); await A.waitForSelector("#trainer-code"); ok(true, "강사 탭 → 가입 코드로 바로 이동");
   await tab(A, "home"); await tab(A, "admin"); await A.waitForSelector("#adm-center"); ok((await A.textContent("#adm-center")).includes("센터A") && !(await A.$("#adm-top")) && !(await A.$("[data-staff]")), "관리 탭: 자기 센터만, 강사 정보는 겹치지 않음");
   await A.click('#adm-view >> text=회원 배정'); await A.waitForSelector('[data-member="배정없음"]');
@@ -136,7 +139,7 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   await tab(A, "usage"); ok(!!(await A.$('#usage-list [data-member="새회원"]')) && !(await A.$('#usage-list [data-member="A2담당"]')), "소진률: 내가 수업을 개설한 회원만");
   // ── 센터 강사
   const T = await login(browser, "trA");
-  ok(await navs(T) === "홈,일정,회원,운동,영양,분석", "센터 강사: 관리 탭 없음, 구독 없이 열림");
+  ok(await navs(T) === "홈,일정,회원,강사,운동,영양,분석", "센터 강사: 관리 탭 없음, 구독 없이 열림");
   await tab(T, "member"); ok(await names(T) === "배정없음,회원", "센터 강사: 배정받은 회원만");
   await T.click('button[aria-label="계정과 저장 상태"]'); ok((await T.textContent("#tplan-state")) === "센터 소속" && (await T.textContent(".sheet")).includes("센터A") && !(await T.$("#join-code")), "계정: 센터 소속 표시, 구독 권유 없음"); await shot(T, "trainer-account"); await T.click(".sheet >> text=닫기");
   await T.click('.mlrow[data-member="회원"] [data-act="edit"]'); await T.waitForSelector("#m-away"); ok((await T.textContent("#m-leave")) === "내 담당에서 빼기", "강사 연결 카드: 담당에서 빼기 · 다른 센터 안내");
@@ -145,17 +148,23 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const B = await login(browser, "trB");
   await calTo(B, "2026-11-01"); ok(!(await B.$('[data-session="s_priv"]')) && (await B.textContent(".main")).includes("비공개 기록 · 센터A"), "다른 센터 강사: 비공개 기록은 센터 이름과 날짜만");
   await calTo(B, "2026-11-02"); ok((await B.textContent('[data-session="s_pub"]')).includes("다른 센터에서 쓴") && (await B.textContent('[data-session="s_pub"]')).includes("A센터 운동"), "다른 센터 강사: 공개 기록은 보기만, 운동 이름 보임");
+  // ── 강사 탭: 내 프로필 (사진 포함), 회원 강사 탭에서 보기
+  await tab(T, "staff"); await T.waitForSelector("#my-profile"); ok(await T.inputValue("#tp-career-in") === "센터 경력 5년" && !(await T.$("#st-memo")) && !(await T.textContent(".main")).includes("옛 기록"), "강사 탭: 관리자가 고친 내용이 보이고, 관리자 전용 정보는 없음");
+  await T.setInputFiles("#tp-photo", { name: "me.png", mimeType: "image/png", buffer: PNG }); await T.waitForSelector("#tp-form .tphoto img"); await T.fill("#tp-philo-in", "바른 자세부터"); ok((await T.textContent("#tp-preview")).includes("바른 자세부터"), "강사: 회원에게 보이는 모습 미리보기"); await T.click("#tp-save"); await T.waitForSelector("#tp-msg"); await both(T, "강사 내 프로필");
+  const ph = (await q1("select tprofile t from profiles where id=$1", [ID.trA]))[0].t; ok(ph.photo.startsWith(ID.trA + "/") && ph.career === "센터 경력 5년" && ph.philosophy === "바른 자세부터", "강사: 사진과 프로필 저장");
+  await T.setInputFiles("#tp-photo", { name: "me2.png", mimeType: "image/png", buffer: PNG }); await T.waitForSelector("#tp-save:not([disabled])"); await T.click("#tp-save"); await T.waitForSelector("#tp-msg"); for (let i = 0; i < 20 && await count("storage.objects where bucket_id='trainer-photo'") > 1; i++) await wait(150); ok(await count("storage.objects where bucket_id='trainer-photo'") === 1, "사진을 바꾸면 예전 파일은 지워짐");
+  await T.setViewportSize({ width: 1440, height: 900 }); await wait(200); await overflowCheck(T, "1440px 강사 내 프로필"); await shot(T, "desktop-my-profile"); await T.setViewportSize({ width: 440, height: 956 });
   // ── 회원
   const M = await login(browser, "mem");
-  await tab(M, "trainers"); await M.click("#sub-member >> text=내 강사"); await M.waitForSelector("#my-centers"); ok((await M.$$eval("#my-centers > li", (L) => L.map((x) => x.dataset.center).join())) === "센터A,센터B", "회원: 내 센터 목록"); await both(M, "회원 내 센터");
+  ok(await navs(M) === "홈,일정,강사,운동,영양,분석,내 정보", "회원: 강사 탭"); await tab(M, "trainers"); await M.waitForSelector("#my-centers"); await M.waitForSelector("#tr-list .tphoto img"); ok((await M.$$eval("#my-centers > li", (L) => L.map((x) => x.dataset.center).join())) === "센터A,센터B", "회원: 내 센터 목록"); await both(M, "회원 내 센터"); await M.click('#tr-list [data-trainer="trA"] .minfo'); await M.waitForSelector("#tr-profile .tphoto img"); ok((await M.textContent("#tr-profile")).includes("센터 경력 5년") && (await M.textContent("#tr-profile")).includes("바른 자세부터") && !(await M.$("#tp-form")) && !(await M.textContent(".main")).includes("옛 기록"), "회원: 담당 강사 프로필 보기만"); await both(M, "회원 강사 프로필");
   await calTo(M, "2026-11-02"); await M.click('[data-session="s_pub"] .pubtog'); await wait(500); ok(!(await q1("select is_public from sessions where id='s_pub'"))[0].is_public && (await M.textContent('[data-session="s_pub"] .pubtog')) === "비공개", "회원: 기록 비공개로 바꾸기"); await both(M, "회원 공개 버튼");
   await refresh(B); await calTo(B, "2026-11-02"); ok(!(await B.$('[data-session="s_pub"]')), "다른 센터 강사에게 바로 가려짐");
   await refresh(T); await calTo(T, "2026-11-02"); ok(!!(await T.$('[data-session="s_pub"] [data-edit-session]')), "기록을 쓴 센터 강사에게는 그대로 보이고 고칠 수 있음");
-  await tab(M, "member"); await M.click("#sub-member > .seg >> text=내 정보"); await M.waitForSelector('[data-meas="b1"]'); ok((await M.textContent('[data-meas="b1"] .pubtog')) === "비공개" && !!(await M.$("#m-memo-ro")), "회원: 인바디 공개 버튼, 강사 메모는 보기만");
+  await tab(M, "member"); await M.waitForSelector('[data-meas="b1"]'); ok((await M.textContent('[data-meas="b1"] .pubtog')) === "비공개" && !!(await M.$("#m-memo-ro")), "회원: 인바디 공개 버튼, 강사 메모는 보기만");
   await tab(M, "trainers"); await M.click('#my-centers [data-center="센터B"] >> text=연결 해제'); await M.click('#my-centers [data-center="센터B"] >> text="해제"'); await wait(900);
-  ok((await q1("select count(*) from center_members where member_id='m1'"))[0].count === "1" && !(await M.$('#my-centers [data-center="센터B"]')), "회원: 센터 연결 해제"); await refresh(B); await tab(B, "member"); ok(!(await B.$('.mlrow[data-member="회원"]')), "해제한 센터 강사에게서 사라짐");
+  ok((await q1("select count(*) from center_members where member_id='m1'"))[0].count === "1" && !(await M.$('#my-centers [data-center="센터B"]')), "회원: 센터 연결 해제"); await refresh(B); await tab(B, "member"); ok(!(await B.$('.mlrow[data-member="회원"]')), "해제한 센터 강사에게서 사라짐"); await tab(M, "trainers"); ok(!!(await M.$("#tr-profile")) && !(await M.$("#tr-profile .back")), "담당 강사가 한 명이면 바로 프로필");
   // ── 혼자 쓰던 회원이 센터 코드로 연결
-  const S = await login(browser, "solo"); await tab(S, "trainers"); await S.click("#sub-member >> text=내 강사"); await S.fill("#claim-code", nm.invite_code); await S.click("#claim-go"); await S.waitForSelector("#my-centers");
+  const S = await login(browser, "solo"); await tab(S, "trainers"); await S.fill("#claim-code", nm.invite_code); await S.click("#claim-go"); await S.waitForSelector("#my-centers");
   ok((await q1("select member_id from packages where trainer_id=$1", [ID.adminA]))[0].member_id === "solo", "초대 코드 연결: 관리자가 만든 수업까지 내 기록으로 합쳐짐");
   // ── 마스터
   const MS = await login(browser, "master"); await MS.click("#act-chip"); await MS.waitForSelector("#master-menu"); await both(MS, "마스터 센터 고르기"); await MS.click('#master-menu [data-center="센터A"]'); await wait(900);
