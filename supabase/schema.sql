@@ -769,13 +769,19 @@ $$;
 drop trigger if exists exercises_stamp on public.exercises;
 create trigger exercises_stamp before insert or update on public.exercises for each row execute function public.exercise_stamp();
 
--- ───────── 5-1. 상품 (센터 관리자가 만드는 수업 상품: 수업 수 · 1회당 기한 · 가격) ─────────
--- 회원에게 수업을 개설할 때 골라서 패키지를 채움. 남은 세션·기한은 패키지에만 있고, 상품을 고치거나 지워도 이미 개설한 패키지는 그대로
+-- ───────── 5-1. 레슨 상품 (센터 관리자가 만드는 종목 카테고리와 상품: 수업 수 · 수업 기한 · 가격) ─────────
+-- 회원에게 판매하면 패키지가 됨. 남은 세션·시작일·종료일은 패키지에만 있고, 상품을 고치거나 지워도 이미 판매한 패키지는 그대로
+create table if not exists public.product_categories (
+  id text primary key,
+  center_id uuid not null references public.centers(id) on delete cascade,
+  name text not null check (length(trim(name)) between 1 and 20),
+  created_at timestamptz not null default now()
+);
+create unique index if not exists product_categories_name_idx on public.product_categories(center_id, lower(trim(name)));
 create table if not exists public.products (
   id text primary key,
   center_id uuid not null references public.centers(id) on delete cascade,
   name text not null check (length(trim(name)) between 1 and 40),
-  category text not null default '' check (category in ('', 'gym', 'pilates')),
   total int not null check (total between 1 and 500),
   per_days int not null default 7 check (per_days between 1 and 365),
   price int check (price between 0 and 100000000),   -- 비어 있으면 가격 미정
@@ -784,15 +790,49 @@ create table if not exists public.products (
   created_at timestamptz not null default now()
 );
 create index if not exists products_center_idx on public.products(center_id);
+alter table public.products add column if not exists category_id text references public.product_categories(id) on delete set null;   -- 비어 있으면 종목 없음
+alter table public.products add column if not exists valid_days int check (valid_days between 1 and 3650);   -- 수업 기한: 시작일부터 며칠
+create index if not exists products_category_idx on public.products(category_id);
+-- 카테고리와 상품 공용: 만든 센터는 못 바꿈. 상품은 자기 센터 카테고리만. per_days(1회당 며칠)는 소진 속도 계산용으로 기한 ÷ 수업 수
 create or replace function public.product_stamp() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   new.name := trim(new.name);
   if tg_op = 'INSERT' then new.created_at := now(); else new.id := old.id; new.center_id := old.center_id; new.created_at := old.created_at; end if;
+  if tg_table_name = 'products' then
+    new.valid_days := coalesce(new.valid_days, least(3650, new.total * new.per_days));
+    new.per_days := greatest(1, least(365, round(new.valid_days::numeric / new.total)));
+    if new.category_id is not null and not exists (select 1 from public.product_categories c where c.id = new.category_id and c.center_id = new.center_id) then raise exception 'bad_category'; end if;
+  end if;
   return new;
 end $$;
 drop trigger if exists products_stamp on public.products;
 create trigger products_stamp before insert or update on public.products for each row execute function public.product_stamp();
+drop trigger if exists product_categories_stamp on public.product_categories;
+create trigger product_categories_stamp before insert or update on public.product_categories for each row execute function public.product_stamp();
+-- 2026-12-27 첫 상품 표(종목이 헬스·필라테스로 고정)에서 옮기기
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'products' and column_name = 'category') then
+    insert into public.product_categories (id, center_id, name)
+      select 'k' || left(md5(center_id::text || category), 12), center_id, case category when 'gym' then '헬스' else '필라테스' end from public.products where category <> '' group by center_id, category
+      on conflict do nothing;
+    update public.products p set category_id = c.id from public.product_categories c
+      where c.center_id = p.center_id and p.category_id is null and c.name = case p.category when 'gym' then '헬스' when 'pilates' then '필라테스' end;
+    alter table public.products drop column category;
+  end if;
+  update public.products set valid_days = null where valid_days is null;   -- 빈 기한은 위 트리거가 수업 수 × 1회당 기한으로 채움
+end $$;
+alter table public.product_categories enable row level security;
+revoke all on public.product_categories from anon;
+grant select, insert, update, delete on public.product_categories to authenticated;
+drop policy if exists product_categories_select on public.product_categories;
+create policy product_categories_select on public.product_categories for select to authenticated using (public.is_center_staff(center_id));
+drop policy if exists product_categories_insert on public.product_categories;
+create policy product_categories_insert on public.product_categories for insert to authenticated with check (public.is_center_admin(center_id));
+drop policy if exists product_categories_update on public.product_categories;
+create policy product_categories_update on public.product_categories for update to authenticated using (public.is_center_admin(center_id)) with check (public.is_center_admin(center_id));
+drop policy if exists product_categories_delete on public.product_categories;
+create policy product_categories_delete on public.product_categories for delete to authenticated using (public.is_center_admin(center_id));
 -- 보기: 그 센터 직원. 만들기·고치기·지우기: 그 센터 관리자와 마스터
 alter table public.products enable row level security;
 revoke all on public.products from anon;
@@ -819,11 +859,17 @@ create table if not exists public.packages (
   created_at timestamptz not null default now()
 );
 create index if not exists packages_member_idx on public.packages(member_id, trainer_id);
+-- 센터 관리자는 자기 센터 회원과 자기 센터 직원 사이의 패키지를 대신 판매·수정·삭제할 수 있음 (마스터는 모두)
+create or replace function public.can_manage_package(mid text, tid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_master() or exists (select 1 from public.center_staff s join public.center_members c on c.center_id = s.center_id and c.member_id = mid
+    where s.user_id = tid and public.is_center_admin(s.center_id));
+$$;
 create or replace function public.owner_stamp() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'INSERT' then
-    if auth.uid() is not null and not public.is_master() then new.trainer_id := auth.uid(); end if;
+    if auth.uid() is not null and not public.can_manage_package(new.member_id, new.trainer_id) then new.trainer_id := auth.uid(); end if;
     new.created_at := now();
   else
     new.trainer_id := old.trainer_id; new.created_at := old.created_at;
@@ -836,6 +882,7 @@ create trigger packages_stamp before insert or update on public.packages for eac
 -- 어떤 상품으로 개설했는지. 이름은 개설할 때 것을 남겨 상품이 바뀌거나 지워져도 그대로 보임
 alter table public.packages add column if not exists product_id text references public.products(id) on delete set null;
 alter table public.packages add column if not exists product_name text not null default '';
+alter table public.packages add column if not exists price int check (price between 0 and 100000000);   -- 판매 가격. 비어 있으면 안 적음
 create index if not exists packages_product_idx on public.packages(product_id);
 create or replace function public.package_product() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -1309,6 +1356,10 @@ do $$ declare t text; begin
     execute format('create policy %1$s_delete on public.%1$s for delete to authenticated using (public.is_master() or (trainer_id = auth.uid() and public.is_member_staff(member_id)))', t);
   end loop;
 end $$;
+drop policy if exists packages_admin_update on public.packages;
+create policy packages_admin_update on public.packages for update to authenticated using (public.can_manage_package(member_id, trainer_id)) with check (public.can_manage_package(member_id, trainer_id));
+drop policy if exists packages_admin_delete on public.packages;
+create policy packages_admin_delete on public.packages for delete to authenticated using (public.can_manage_package(member_id, trainer_id));
 -- 자율학습: 회원 본인은 자기 자율학습만 만들기·고치기(제출 전)·지우기. 강사는 회원 자율학습을 보기만(고치기·지우기 불가)
 drop policy if exists assignments_self_insert on public.assignments;
 create policy assignments_self_insert on public.assignments for insert to authenticated with check (self and public.is_member_owner(member_id));

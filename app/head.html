@@ -332,10 +332,7 @@ td.nowrap{white-space:nowrap}
 .codes>div{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .codes b{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:17px;letter-spacing:1.5px;color:var(--gold-hi);flex:1;min-width:120px}
 .codes .muted{width:100%}
-.assign{border-top:1px solid var(--line);padding:9px 0}
-.assign-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}.assign-h b{flex:1}
 .assign-add{width:auto;padding:4px 8px;font-size:12.5px}
-.bulk{border:1px solid var(--line);border-radius:12px;padding:10px;margin:10px 0;display:grid;gap:8px}
 div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .pick-bar{display:grid;gap:6px}
 .pick-list{list-style:none;margin:0;padding:0;max-height:320px;overflow-y:auto;border:1px solid var(--line);border-radius:10px}
@@ -373,6 +370,7 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .curbar b{color:var(--gold-hi)}.curbar span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .gold{color:var(--gold-hi)}
 .ml1{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.clist .pill.ml1{display:inline-block;margin-left:6px;vertical-align:middle}.clist .small.ml1{white-space:normal;overflow-wrap:anywhere}
 #tr-list .mlrow{flex-wrap:wrap;padding-bottom:10px}#tr-list .ml1{white-space:normal;overflow:visible}#tr-list .mbtns{width:100%;padding-left:4px}#tr-list .mbtns .btn{flex:1}
 .names .more{color:var(--muted)}
 .week p{white-space:nowrap}
@@ -512,6 +510,12 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .slot.on{background:var(--grad);color:var(--on-accent);font-weight:700;border-color:transparent}
 .slot:disabled{opacity:.3;cursor:not-allowed;text-decoration:line-through}
 /* 수업 패키지 */
+.lesson-g{margin-top:14px}.lesson-g h4{margin:0 0 8px;font-size:14px;color:var(--gold-hi)}
+.lesson-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr));gap:8px}
+.lesson{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px;border:1px solid var(--line);border-radius:10px;background:rgba(255,255,255,.02);color:inherit;font:inherit;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.lesson:hover,.lesson:focus-visible{border-color:var(--gold-lo)}.lesson:active{background:var(--accent-soft)}
+.lesson-price{font-weight:700;color:var(--gold-hi)}
+.pkglist li>.pkgform{width:100%;border:0;padding:0;margin:0}.pkg-dates{display:block;margin-top:2px}
 .pkgform{border:1px solid var(--gold-lo);border-radius:6px;padding:12px;margin:10px 0}
 .pkglist{margin-top:10px}.pkglist .pill{margin-left:6px}
 .warnc{color:#E8B48A!important}

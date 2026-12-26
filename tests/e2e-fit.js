@@ -142,12 +142,15 @@ async function overflowCheck(p, tag) {
   const mid = (await q1("select id from members where name='박회원'"))[0].id;
   ok((await count(`member_trainers where member_id='${mid}' and trainer_id='${tid}'`)) === 1, "등록한 강사가 자동으로 담당 강사");
 
-  // 새 수업 개설하기: 10회 × 7일 → 소진 기한 자동 70일
-  await T.click("#pkg-new"); await T.fill("#pkg-total", "10"); await T.fill("#pkg-per", "7");
-  ok(await T.inputValue("#pkg-exp") === addD(70), "소진 기한 = 수업 수 × 1회당 기한(일)");
+  // 상품 판매(직접 입력): 10회, 기한 70일 → 종료일 자동
+  await T.click("#pkg-new"); await T.fill("#pkg-total", "10"); await T.fill("#pkg-days", "70");
+  ok(await T.inputValue("#pkg-exp") === addD(70), "종료일 = 시작일 + 수업 기한(일)");
   await T.click("#pkg-save"); await T.waitForSelector("#pkg-sum");
   const pk = (await q1("select * from packages where member_id=$1", [mid]))[0];
   ok(pk && pk.total === 10 && pk.per_days === 7 && pk.trainer_id === tid, "수업 패키지 저장 (서버)");
+  await T.click('[data-act="pkg-edit"]'); await T.fill("#pe-start", addD(3)); await T.fill("#pe-exp", addD(1)); ok(await T.isDisabled("#pe-save"), "종료일이 시작일보다 빠르면 저장 잠김"); await T.fill("#pe-exp", addD(83)); await shot(T, "t-pkg-edit"); await T.click("#pe-save"); await T.waitForSelector("#pkg-edit", { state: "detached" });
+  const pe = (await q1("select starts_on::text s, expires_on::text e, per_days p from packages where member_id=$1", [mid]))[0]; ok(pe.s === addD(3) && pe.e === addD(83) && pe.p === 8, "회원 정보에서 시작일·종료일 수정 " + JSON.stringify(pe));
+  await T.click('[data-act="pkg-edit"]'); await T.fill("#pe-start", addD(0)); await T.fill("#pe-exp", addD(70)); await T.click("#pe-save"); await T.waitForSelector("#pkg-edit", { state: "detached" });
   await shot(T, "t-member");
 
   // 일정 탭 · 일간: 내일 10:00 빈 칸 → 잡기 (정시/30분)
@@ -210,7 +213,7 @@ async function overflowCheck(p, tag) {
   ok(kv[0] === "9" && kv[1] === "4", "지난 수업 1회 소진 (남은 9 · 예정 4), 보강은 소진 안 됨");
 
   // ── 소진률 탭 (강사 전용): 소진률 · 속도 · 남은 세션 · 재등록 예정 달
-  ok((await T.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent))).join() === "회원,운동,영양,분석,소진률", "강사 회원 관리 탭 위에 [회원 | 운동 | 영양 | 분석 | 소진률]");
+  ok((await T.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent))).join() === "회원,운동,영양,분석,레슨 상품,소진률", "강사 회원 관리 탭 위에 [회원 | 운동 | 영양 | 분석 | 소진률]");
   await tab(T, "usage"); await T.waitForSelector('#usage-list [data-member="박회원"]');
   const urow = async () => T.$eval('#usage-list [data-member="박회원"]', (li) => ({ b: li.dataset.bucket, t: li.textContent }));
   let u = await urow();
@@ -470,7 +473,7 @@ async function overflowCheck(p, tag) {
   await refresh(T2);
   ok((await T2.$$eval("nav button span", (s) => s.map((x) => x.textContent))).includes("관리"), "마스터: 관리 탭 보임");
   await tab(T2, "admin"); await T2.waitForSelector("#adm-centers");
-  ok(!(await T2.textContent("#adm-top")).includes("구독") && !(await T2.$("#ms-trainers, #ms-members")), "마스터: 계정·구독 화면 없음");
+  ok(!(await T2.textContent(".main")).includes("구독") && !(await T2.$("#ms-trainers, #ms-members")), "마스터: 계정·구독 화면 없음");
   ok(+(await asRoleCommit(tid, "select count(*) from (select public.request_subscription()) x")).rows[0].count === 1 && (await count(`notifications where user_id='${t2}' and kind='subreq'`)) === 1, "강사 구독 신청 → 마스터에게 알림");
   ok((await asRoleCommit(tid, "select public.request_subscription() v")).rows[0].v === "already", "구독 신청은 하루 한 번");
   await asRoleCommit(t2, "select public.set_subscription($1, current_date + 60, 'pro')", [tid]);
@@ -501,7 +504,7 @@ async function overflowCheck(p, tag) {
   await shot(M, "m-account"); await M.click(".sheet >> text=닫기");
 
   // ── 문의·채팅·상담 요청·강사 찾기는 없앰
-  await tab(T, "member"); ok((await T.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent))).join() === "회원,운동,영양,분석,소진률", "강사 회원 관리 탭 위에 [회원 | 운동 | 영양 | 분석 | 소진률]");
+  await tab(T, "member"); ok((await T.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent))).join() === "회원,운동,영양,분석,레슨 상품,소진률", "강사 회원 관리 탭 위에 [회원 | 운동 | 영양 | 분석 | 소진률]");
   // 예전에 적어 둔 지역·찾기 공개 값은 프로필을 고쳐도 지워지지 않음 (화면에만 안 보임)
   await q1("update profiles set tprofile = tprofile || '{\"regions\":[\"서울\"],\"listed\":true}' where id=$1", [tid]); await refresh(T);
   await tab(T, "home"); await tab(T, "staff"); await T.waitForSelector("#tp-career-in"); ok(!(await T.$("#tp-find")) && !(await T.textContent("#my-profile")).includes("강사 찾기"), "강사 프로필: 찾기 설정 없음");

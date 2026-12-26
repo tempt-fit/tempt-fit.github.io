@@ -156,7 +156,26 @@ check("상품으로 개설: 이름은 서버가 적음", ok("개설", "trA", pkg
 no("다른 센터 상품으로 개설", "trA", pkg("pb"), "bad_product")
 no("회원이 다니지 않는 센터 상품", "master", pkg("pb", "m2"), "bad_product")
 check("상품을 지워도 수업은 남음", ok("삭제", "adminA", pkg("pa"), "delete from products where id='pa'", "select coalesce(product_id,'없음')||product_name||total from packages where id='pp'"), "없음PT10")
-sql("delete from products")
+# 종목 카테고리 · 수업 기한 · 가격
+cat = lambda i, c, n: f"insert into product_categories(id, center_id, name) values ('{i}','{c}','{n}')"
+no("강사는 종목을 못 만듦", "trA", cat("kx", A, "헬스")); no("다른 센터 종목 만들기", "adminA", cat("kx", B, "헬스"))
+sql(cat("ka", A, "헬스")); sql(cat("kb", B, "헬스"))
+check("종목은 자기 센터 것만 봄", [ids(w, "product_categories") for w in ("adminA", "trA", "trB", "mem")], ["ka", "ka", "kb", ""])
+no("같은 이름 종목은 한 번만", "adminA", cat("kc", A, " 헬스 "), "product_categories_name_idx")
+no("다른 센터 종목으로 상품", "adminA", f"insert into products(id, center_id, name, total, category_id) values ('pc','{A}','PT',20,'kb')", "bad_category")
+check("기한 100일·20회 → 1회당 5일, 기한을 비우면 수업 수 × 7일", ok("기한", "adminA", f"insert into products(id, center_id, name, total, valid_days, category_id) values ('pc','{A}','PT',20,100,'ka')", f"insert into products(id, center_id, name, total) values ('pd','{A}','PT2',10)", "select string_agg(valid_days||'/'||per_days, ' ' order by id) from products where id in ('pc','pd')"), "100/5 70/7")
+check("종목을 지워도 상품은 남음", ok("종목 삭제", "adminA", f"insert into products(id, center_id, name, total, category_id) values ('pc','{A}','PT',20,'ka')", "delete from product_categories where id='ka'", "select name||coalesce(category_id,'없음') from products where id='pc'"), "PT없음")
+# 관리자가 담당 강사 이름으로 판매 · 시작일/종료일 수정
+sale = lambda t, m="m1": f"insert into packages(id, member_id, trainer_id, total, starts_on, expires_on, price) values ('ps','{m}','{U[t]}',10,'2027-01-01','2027-03-01',500000)"
+own = "select trainer_id from packages where id='ps'"
+check("관리자가 우리 강사 이름으로 판매", ok("판매", "adminA", sale("trA"), own), U["trA"])
+check("다른 센터 강사 이름으로는 안 됨 (본인으로)", ok("판매", "adminA", sale("trB"), own), U["adminA"])
+check("강사는 남의 이름으로 못 팖 (본인으로)", ok("판매", "trA", sale("trA2"), own), U["trA"])
+sql(sale("trA"))
+check("관리자가 시작일·종료일 수정", ok("수정", "adminA", "update packages set starts_on='2027-01-05', expires_on='2027-04-01' where id='ps'", "select starts_on||' '||expires_on||' '||trainer_id from packages where id='ps'"), "2027-01-05 2027-04-01 " + U["trA"])
+no("다른 센터 관리자는 못 고침", "adminB", "update packages set expires_on='2028-01-01' where id='ps' returning id"); no("다른 강사는 못 고침", "trA2", "update packages set expires_on='2028-01-01' where id='ps' returning id")
+no("다른 센터 관리자는 못 지움", "adminB", "delete from packages where id='ps' returning id"); no("회원은 못 고침", "mem", "update packages set price=1 where id='ps' returning id")
+sql("delete from packages where id='ps'; delete from products; delete from product_categories")
 
 print("4. 강사")
 check("다른 센터의 비공개 기록은 날짜만", as_("trB", "select string_agg(id||center_name, ',' order by id) from private_records()")[0], "b1센터A,s_ownpriv,s_priv센터A")
