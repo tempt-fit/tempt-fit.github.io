@@ -126,7 +126,7 @@ async function servers() {
   ok(me.setup_done && me.role === "member", "서버: 직접 고쳐서 다시 고르기도 막힘");
   ok(/permission denied/.test(await rpcAs(me.id, "select * from public.apple_tokens")), "서버: 애플 값은 앱에서 못 읽음");
   // 다시 로그인하면 바로 들어감
-  await acct(K); await K.waitForSelector(row("kakao")); ok((await K.textContent(row("kakao"))).includes("사용 중") && !(await K.$(row("kakao") + " button")), "하나뿐인 로그인은 해제 버튼 없음");
+  await acct(K); await K.waitForSelector(row("kakao") + ":not(:has-text('확인 중'))"); ok((await K.textContent(row("kakao"))).includes("사용 중") && !(await K.$(row("kakao") + " button")), "하나뿐인 로그인은 해제 버튼 없음");
   await fits(K, "320px 로그인 방법"); await K.click("#acct-logout"); await K.waitForSelector("#a-social");
   await K.click('[data-social="kakao"]'); await K.waitForSelector("nav.nav"); ok(!(await K.$("#finish")), "두 번째부터는 바로 로그인");
 

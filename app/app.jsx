@@ -1756,6 +1756,8 @@ function MemberTab({ d, onBack }) {
   const { update, srv } = useStore();
   const { m, meas, body } = d;
   const role = srv?.profile.role;
+  // 보유 상품: 휴대폰은 맨 위, 넓은 화면은 오른쪽 열 맨 위 (왼쪽은 회원 정보)
+  const wide = useWide(), hold = srv && role === "trainer" && !m.mine && <div className="holdcard"><PackageCard m={m} /></div>;
   // 서버 규칙과 같게: 마스터, 아무와도 연결 없는 회원 본인, 앱 연결 전인 회원을 혼자 맡은 강사(센터 없는 회원) 또는 관리자(내 센터만 다니는 회원)
   const tids = m.trainerIds || [], cs = m.centers || [];
   const inMine = (id) => id === srv.user.id || srv.centerStaff.some((s) => s.id === id);
@@ -1777,8 +1779,8 @@ function MemberTab({ d, onBack }) {
   return (
     <div className="stack">
       {onBack && <button className="btn ghost small back" id="m-back" onClick={onBack}>‹ 회원 목록</button>}
-      <div className="pcols"><div className="pcol">
-      {srv && role === "trainer" && !m.mine && <PackageCard m={m} />}
+      <div className="pcols mcols"><div className="pcol">
+      {!wide && hold}
       <Card title="회원 정보" right={<span className="muted small">한 번 입력하면 영양·분석에 반영</span>}>
         <div className="form">
           <Field label="이름"><input id="m-name" value={m.name} onChange={(e) => up("name", e.target.value)} /></Field>
@@ -1798,6 +1800,7 @@ function MemberTab({ d, onBack }) {
       <LinkCard m={m} />
 
       </div><div className="pcol">
+      {wide && hold}
       <Card title="인바디 · 신체 측정 추가">
         <div className="form cols">
           <Field label="측정일"><input id="b-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
