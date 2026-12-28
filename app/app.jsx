@@ -996,7 +996,7 @@ const NO_CENTER = "none"; // 마스터가 고르는 "센터 없는 회원·개�
 // 내가 맡은 회원인지: 담당 강사, 또는 지금 센터의 관리자. 회원 본인 기록은 아님
 const isMyMember = (srv, m) => !m.mine && ((m.trainerIds || []).includes(srv.user.id) || (srv.admin && (m.centers || []).includes(srv.act)));
 const myName = (srv) => srv.profile.display_name || loginLabel(srv.user);
-const roleLabel = (srv) => (srv.master ? "마스터" : srv.admin ? "관리자" : ROLE_NAME[srv.profile.role] || "회원");
+const roleLabel = (srv) => (srv.master ? "마스터" : (srv.centerStaff.find((x) => x.id === srv.user.id) || {}).title || (srv.admin ? "관리자" : ROLE_NAME[srv.profile.role] || "회원"));
 const BUCKET = "session-media", PHOTO_BUCKET = "trainer-photo"; // 강사 프로필 사진은 연결된 사람만 봄
 const memberRow = (m) => { const data = { ...m }; delete data.id; delete data.name; SERVER_ONLY.forEach((k) => delete data[k]); return { id: m.id, name: m.name || "", data }; };
 // 서버에서 온 회원에 빠진 값이 있어도 화면이 멈추지 않게 기본값으로 채움
@@ -4485,13 +4485,13 @@ function MasterAdmins() {
   );
 }
 
-/* 권한 관리 › 탭별 권한: 사람별 → 직책별(강사) → 역할 기본값 순서로 먼저 정해진 값을 따름(center_perms). 마스터는 관리자·강사·회원, 센터 관리자는 자기 센터의 강사·회원.
+/* 권한 관리 › 탭별 권한: 사람별 → 만든 직책(center_titles, 강사만) → 강사·관리자·회원 기본값 순서로 먼저 정해진 값을 따름(center_perms). 마스터는 관리자·강사·회원, 센터 관리자는 자기 센터의 강사·회원.
    급여 보이기는 급여 설정과 같은 값(staff_info.show_pay)을 보고 고침 */
 function PermAdmin() {
   const { srv, db } = useStore();
   const adm = useAdminCalls();
-  const [role, setRole] = useState("trainer"), [how, setHow] = useState("all"), [who, setWho] = useState(null), [tid, setTid] = useState(null); // how: all | title | one
-  const [nm, setNm] = useState(""), [ren, setRen] = useState(null), [ord, setOrd] = useState(false);
+  const [role, setRole] = useState("trainer"), [how, setHow] = useState("all"), [who, setWho] = useState(null), [tid, setTid] = useState(null); // how: all | one. tid는 만든 직책
+  const [nm, setNm] = useState(null), [ren, setRen] = useState(null), [ord, setOrd] = useState(false);
   const [data, setData] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState(""), [ask, setAsk] = useState(false);
   const c = srv.act, center = c && c !== NO_CENTER, payOk = may(srv, "wage.view") || may(srv, "staff.view");
   const load = async () => {
@@ -4501,57 +4501,61 @@ function PermAdmin() {
     setData({ rows: p.data, notes: Object.fromEntries(i.data.map((x) => [x.trainer_id, { show: !!x.show_pay }])) });
   };
   useEffect(() => { load(); }, []);
-  useTabCmd("tempt-perm", (x) => { const s = srv.centerStaff.find((y) => y.id === x.open); setRole(s ? s.role : "trainer"); setHow(x.titles ? "title" : "one"); setWho(x.open || null); });
+  useTabCmd("tempt-perm", (x) => { const s = srv.centerStaff.find((y) => y.id === x.open); setRole(s ? s.role : "trainer"); setTid(s ? s.titleId : null); setHow(s ? "one" : "all"); setWho(x.open || null); });
   const people = role === "member" ? sortMembers(db.members.filter((m) => m.userId && (m.centers || []).includes(c))).map((m) => ({ id: m.userId, name: m.name || "회원", phone: m.phone }))
     : srv.centerStaff.filter((s) => s.role === role && !(PEOPLE[s.id] || {}).master);
-  const find = useListSearch(people, "perm-q", { ph: ROLE_NAME[role] + " 이름 검색", min: 6 });
+  const L0 = srv.titles, tl = role === "trainer" ? L0.find((x) => x.id === tid) || null : null, crew = role === "trainer" ? people.filter((p) => (p.titleId || null) === (tl ? tl.id : null)) : people, rname = tl ? tl.name : ROLE_NAME[role];
+  const find = useListSearch(crew, "perm-q", { ph: rname + " 이름 검색", min: 6 });
   if (!center) return <PickCenter what="권한을 정할" />;
   if (!data) return <Card title="탭별 권한"><p className={"small " + (err ? "errtxt" : "muted")}>{err || "불러오는 중…"}</p></Card>;
   const rowOf = (uid, tl = null) => (data.rows.find((x) => x.role === role && (x.user_id || null) === uid && (x.title_id || null) === tl) || {}).perms || {};
-  const one = how === "one", base = rowOf(null), t = one ? people.find((p) => p.id === who) : null;
-  const L0 = srv.titles, tl = how === "title" ? L0.find((x) => x.id === tid) : t && t.titleId ? L0.find((x) => x.id === t.titleId) : null, inTitle = (x) => people.filter((p) => p.titleId === x.id);
-  const tRow = tl ? rowOf(null, tl.id) : {}, mine = t ? rowOf(t.id) : how === "title" ? tRow : {}; // mine: 지금 고치는 사람·직책이 따로 정한 값
-  const layers = [...(t ? [rowOf(t.id)] : []), tRow, base], val = (k) => { const x = layers.find((y) => k in y); return x ? x[k] : true; }; // 사람 → 직책 → 역할 기본값 → 켜짐
-  const up = t && tl ? `‘${tl.name}’ 직책` : `모든 ${ROLE_NAME[role]}`; // 따로 정한 것을 지우면 따를 설정
+  const one = how === "one", base = rowOf(null), t = one ? crew.find((p) => p.id === who) : null;
+  const tRow = tl ? rowOf(null, tl.id) : {}, mine = t ? rowOf(t.id) : !one && tl ? tRow : {}; // mine: 지금 고치는 사람·만든 직책이 따로 정한 값
+  const layers = [...(t ? [rowOf(t.id)] : []), tRow, base], val = (k) => { const x = layers.find((y) => k in y); return x ? x[k] : true; }; // 사람 → 만든 직책 → 기본 직책 → 켜짐
+  const up = `‘${one ? rname : ROLE_NAME[role]}’`; // 따로 정한 것을 지우면 따를 설정
   const viewOf = (L) => L.map(([k]) => k).find((k) => k.endsWith(".view"));
   const isOn = (L, k) => { const v = viewOf(L); return val(k) && (k === v || !v || k.split(".")[0] !== v.split(".")[0] || val(v)); };
   const save = async (patch) => {
     setBusy(true); setErr("");
-    const { error } = await srv.sb.rpc("save_perms", { c, r: role, uid: t ? t.id : null, patch, tl: how === "title" ? tl.id : null });
+    const { error } = await srv.sb.rpc("save_perms", { c, r: role, uid: t ? t.id : null, patch, tl: !one && tl ? tl.id : null });
     if (error) setErr(errMsg(error)); else await load();
     setBusy(false); setAsk(false);
   };
-  const groups = PERM_TABS[role], ready = how === "all" || (one ? !!t : !!tl), changed = Object.keys(how === "all" ? base : mine).length, sub = how !== "all";
-  const addTitle = async () => { const id = nm.trim() && await adm.call("save_title", { c, tl: null, nm: nm.trim() }); if (id) { setNm(""); setTid(id); } };
-  const pick = (r) => { setRole(r); setHow("all"); setWho(null); setAsk(false); };
+  const groups = PERM_TABS[role], ready = !one || !!t, sub = one || !!tl, changed = Object.keys(sub ? mine : base).length;
+  const pick = (r, id = null) => { setErr(""); setRole(r); setTid(id); setHow("all"); setWho(null); setAsk(false); setRen(null); setNm(null); };
+  const addTitle = async () => {
+    const n = nm.trim(); if (!n) return;
+    if ([...Object.values(ROLE_NAME), "마스터"].includes(n)) { setErr("‘" + n + "’는 이미 있는 이름이에요."); return; }
+    setErr(""); const id = await adm.call("save_title", { c, tl: null, nm: n }); if (id) pick("trainer", id);
+  };
+  const roles = [...(srv.master ? [["admin"]] : []), ["trainer"], ...L0.map((x) => ["trainer", x]), ["member"]];
   return (
     <Card title="탭별 권한" right={<span className="muted small">{srv.centerNames[c]}</span>}>
       <p className="small muted">끄면 그 사람의 메뉴와 버튼이 사라져요. 바꾸면 바로 저장되고, 상대 화면은 앱을 다시 열 때 바뀌어요.</p>
-      <div id="perm-role"><Seg value={role} options={[...(srv.master ? [["admin", "관리자"]] : []), ["trainer", "강사"], ["member", "회원"]]} onChange={pick} /></div>
-      <div id="perm-who"><Seg value={how} options={[["all", `모든 ${ROLE_NAME[role]}`], ...(role === "trainer" ? [["title", "직책별"]] : []), ["one", "사람별"]]} onChange={(v) => { setHow(v); setAsk(false); setOrd(false); setRen(null); }} small /></div>
-      {role === "trainer" && <p className="small muted" id="perm-order">사람별로 따로 설정한 것을 가장 먼저 따르고, 없으면 직책, 그다음 모든 강사 설정을 따라요.</p>}
-      {how === "title" && (ord ? <OrderList id="title-order" list={L0} note="직원 정보의 직책 고르는 칸도 같은 순서로 보여요." busy={adm.busy} onSave={async (ids) => { if (await adm.call("save_title_order", { c, ids })) setOrd(false); }} onClose={() => setOrd(false)} /> : <div className="field permpick">
-        {L0.length > 0 && <div className="chips" id="perm-titles">{L0.map((x) => <button key={x.id} type="button" data-title={x.name} className={"chip tog" + (tl === x ? " on" : "")} aria-pressed={tl === x} onClick={() => { setTid(x.id); setAsk(false); setRen(null); }}>{x.name} · {inTitle(x).length}명</button>)}</div>}
-        {!L0.length && <em id="title-none">아직 직책이 없어요. 먼저 직책을 만드세요.</em>}
-        <div className="addbar flat"><input id="title-new" aria-label="새 직책" placeholder="새 직책 (예: 팀장, 수석 강사)" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && addTitle()} /><button className="btn" id="title-add" disabled={adm.busy || !nm.trim()} onClick={addTitle}>추가</button></div>
-        {L0.length > 1 && <button type="button" className="btn ghost small" id="title-ord" onClick={() => setOrd(true)}>순서 바꾸기</button>}
-        {tl && <div className="pkgform" id="title-edit">
-          <div className="row between"><b className="gold">{tl.name}</b>{!ren && <span className="row nowrap"><button type="button" className="btn ghost small" id="title-ren" onClick={() => setRen({ name: tl.name })}>이름 바꾸기</button><button type="button" className="btn ghost small" id="title-del" onClick={() => setRen({ del: true })}>삭제</button></span>}</div>
-          {ren && (ren.del ? <div className="row wrap"><span className="small">이 직책과 직책 권한을 지워요.{inTitle(tl).length ? ` 강사 ${inTitle(tl).length}명은 직책 없음이 돼요.` : ""}</span><button className="btn danger small" id="title-del-ok" disabled={adm.busy} onClick={async () => { if (await adm.call("delete_title", { c, tl: tl.id })) { setRen(null); setTid(null); await load(); } }}>삭제</button><button className="btn ghost small" onClick={() => setRen(null)}>취소</button></div>
-            : <div className="addbar flat"><input id="title-name" aria-label="직책 이름" value={ren.name} maxLength={20} onChange={(e) => setRen({ name: e.target.value })} /><button className="btn" id="title-save" disabled={adm.busy || !ren.name.trim() || ren.name.trim() === tl.name} onClick={async () => { if (await adm.call("save_title", { c, tl: tl.id, nm: ren.name.trim() })) setRen(null); }}>저장</button><button className="btn ghost small" onClick={() => setRen(null)}>취소</button></div>)}
-          <div className="field"><span>이 직책인 강사</span><div className="chips" id="title-staff">{people.map((p) => { const on = p.titleId === tl.id; return <button key={p.id} type="button" data-staff={p.name} className={"chip tog" + (on ? " on" : "")} aria-pressed={on} disabled={adm.busy} onClick={() => adm.call("set_staff_title", { c, uid: p.id, tl: on ? null : tl.id })}>{p.name}{!on && p.title ? ` · ${p.title}` : ""}{Object.keys(rowOf(p.id)).length > 0 && " · 따로 설정"}</button>; })}</div>
-            <em>{people.length ? "이름을 누르면 이 직책으로 넣거나 빼요. 직원 정보의 직책과 같은 값이에요." : "이 센터에 강사가 없어요."}</em></div>
-        </div>}
-        {!tl && L0.length > 0 && <em>권한을 정할 직책을 고르세요.</em>}
-      </div>)}
+      {ord ? <OrderList id="title-order" list={L0} note="직원 정보의 직책 고르는 칸도 같은 순서로 보여요." busy={adm.busy} onSave={async (ids) => { if (await adm.call("save_title_order", { c, ids })) setOrd(false); }} onClose={() => setOrd(false)} /> : <div className="field permpick">
+        <span>누구의 권한을 정할까요?</span>
+        <div className="chips" id="perm-role">{roles.map(([r, x]) => { const on = r === role && (x ? x.id : null) === (tl ? tl.id : null), n = x ? x.name : ROLE_NAME[r]; return <button key={n} type="button" data-role={n} className={"chip tog" + (on ? " on" : "")} aria-pressed={on} onClick={() => pick(r, x ? x.id : null)}>{n}</button>; })}</div>
+        {nm === null ? <div className="row wrap"><button type="button" className="btn ghost small" id="title-go" onClick={() => setNm("")}>+ 직책 추가</button>{L0.length > 1 && <button type="button" className="btn ghost small" id="title-ord" onClick={() => setOrd(true)}>순서 바꾸기</button>}</div>
+          : <><div className="addbar flat"><input id="title-new" autoFocus aria-label="새 직책" placeholder="새 직책 (예: 팀장, 수석 강사)" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && addTitle()} /><button className="btn" id="title-add" disabled={adm.busy || !nm.trim()} onClick={addTitle}>추가</button><button className="btn ghost small" onClick={() => { setNm(null); setErr(""); }}>취소</button></div>
+            <em>새 직책은 ‘강사’ 설정에서 시작해요. 여기서 바꾼 항목만 달라져요.</em></>}
+      </div>}
+      <div id="perm-who"><Seg value={how} options={[["all", `${rname} 전체`], ["one", "사람별"]]} onChange={(v) => { setHow(v); setAsk(false); setRen(null); }} small /></div>
+      <p className="small muted" id="perm-order">사람별로 따로 설정한 것을 {role === "trainer" ? "직책 설정" : `${rname} 전체 설정`}보다 먼저 따라요.</p>
+      {tl && !one && <div className="pkgform" id="title-edit">
+        <div className="row between"><b className="gold">{tl.name}</b>{!ren && <span className="row nowrap"><button type="button" className="btn ghost small" id="title-ren" onClick={() => setRen({ name: tl.name })}>이름 바꾸기</button><button type="button" className="btn ghost small" id="title-del" onClick={() => setRen({ del: true })}>삭제</button></span>}</div>
+        {ren && (ren.del ? <div className="row wrap"><span className="small">이 직책과 직책 권한을 지워요.{crew.length ? ` ${crew.length}명은 ‘강사’가 돼요.` : ""}</span><button className="btn danger small" id="title-del-ok" disabled={adm.busy} onClick={async () => { if (await adm.call("delete_title", { c, tl: tl.id })) { pick(role); await load(); } }}>삭제</button><button className="btn ghost small" onClick={() => setRen(null)}>취소</button></div>
+          : <div className="addbar flat"><input id="title-name" aria-label="직책 이름" value={ren.name} maxLength={20} onChange={(e) => setRen({ name: e.target.value })} /><button className="btn" id="title-save" disabled={adm.busy || !ren.name.trim() || ren.name.trim() === tl.name} onClick={async () => { if (await adm.call("save_title", { c, tl: tl.id, nm: ren.name.trim() })) setRen(null); }}>저장</button><button className="btn ghost small" onClick={() => setRen(null)}>취소</button></div>)}
+        <div className="field"><span>이 직책인 직원</span><div className="chips" id="title-staff">{people.map((p) => { const on = p.titleId === tl.id; return <button key={p.id} type="button" data-staff={p.name} className={"chip tog" + (on ? " on" : "")} aria-pressed={on} disabled={adm.busy} onClick={() => adm.call("set_staff_title", { c, uid: p.id, tl: on ? null : tl.id })}>{p.name}{!on ? ` · ${p.title || "강사"}` : ""}{Object.keys(rowOf(p.id)).length > 0 && " · 따로 설정"}</button>; })}</div>
+          <em>{people.length ? "이름을 누르면 이 직책이 되고, 다시 누르면 ‘강사’로 돌아가요. 직원 정보의 직책과 같은 값이에요." : "이 센터에 강사가 없어요."}</em></div>
+      </div>}
       {one && <div className="field permpick">
         {find.box}{find.none}
-        <div className="chips" id="perm-people">{find.shown.slice(0, 40).map((p) => { const n = Object.keys(rowOf(p.id)).length; return <button key={p.id} type="button" data-who={p.name} className={"chip tog" + (who === p.id ? " on" : "")} aria-pressed={who === p.id} onClick={() => { setWho(p.id); setAsk(false); }}>{p.name}{p.title ? ` · ${p.title}` : ""}{n > 0 && <i className="tag pt own">따로 설정</i>}</button>; })}</div>
+        <div className="chips" id="perm-people">{find.shown.slice(0, 40).map((p) => { const n = Object.keys(rowOf(p.id)).length; return <button key={p.id} type="button" data-who={p.name} className={"chip tog" + (who === p.id ? " on" : "")} aria-pressed={who === p.id} onClick={() => { setWho(p.id); setAsk(false); }}>{p.name}{n > 0 && <i className="tag pt own">따로 설정</i>}</button>; })}</div>
         {find.shown.length > 40 && <em>외 {find.shown.length - 40}명은 이름으로 검색하세요.</em>}
-        {!people.length && <em id="perm-nobody">{role === "member" ? "앱에 가입해 이 센터와 연결된 회원이 없어요." : `이 센터에 ${ROLE_NAME[role]}가 없어요.`}</em>}
-        {people.length > 0 && !t && <em>권한을 따로 정할 사람을 고르세요.</em>}
+        {!crew.length && <em id="perm-nobody">{role === "member" ? "앱에 가입해 이 센터와 연결된 회원이 없어요." : `‘${rname}’인 직원이 없어요.`}</em>}
+        {crew.length > 0 && !t && <em>권한을 따로 정할 사람을 고르세요.</em>}
       </div>}
-      {ready && sub && <p className="small" id="perm-now">{changed ? <><b>{changed}개</b>를 따로 설정했어요. 표시가 없는 항목은 {how === "title" ? `모든 ${ROLE_NAME[role]}` : up} 설정을 따라요.</> : <>아직 따로 설정한 것이 없어 {how === "title" ? `모든 ${ROLE_NAME[role]}` : up} 설정을 따라요. 스위치를 바꾸면 따로 설정돼요.</>}</p>}
+      {ready && sub && <p className="small" id="perm-now">{changed ? <><b>{changed}개</b>를 따로 설정했어요. 표시가 없는 항목은 {up} 설정을 따라요.</> : <>아직 따로 설정한 것이 없어 {up} 설정을 따라요. 스위치를 바꾸면 따로 설정돼요.</>}</p>}
       {ready && !ord && <div className="permgrid" id="perm-list">{groups.map(([name, L]) => (
         <section key={name} className="permsec" data-perm-tab={name}>
           <h4>{name}</h4>
@@ -4564,9 +4568,9 @@ function PermAdmin() {
       {ready && role === "member" && <p className="small muted">회원 본인이 쓴 운동·식단·인바디 기록은 끌 수 없어요.</p>}
       {ready && role === "trainer" && <p className="small muted">강사는 켜 두어도 담당 회원만 보고, 쓴 지 {EDIT_DAYS}일이 지난 기록은 고칠 수 없어요.</p>}
       {ready && changed > 0 && <div className="row wrap" id="perm-reset">{!ask ? <button type="button" className="btn ghost small" disabled={busy} onClick={() => setAsk(true)}>{sub ? "따로 설정 모두 지우기" : "모두 켜기"}</button>
-        : <><span className="small">{sub ? `따로 설정한 ${changed}개를 지우고 ${how === "title" ? `모든 ${ROLE_NAME[role]}` : up} 설정을 따르게 해요.` : `꺼 둔 ${changed}개를 모두 켜요. 직책별·사람별로 따로 설정한 것은 남아요.`}</span><button type="button" className="btn small" id="perm-reset-ok" disabled={busy} onClick={() => save(null)}>{sub ? "지우기" : "모두 켜기"}</button><button type="button" className="btn ghost small" onClick={() => setAsk(false)}>취소</button></>}</div>}
+        : <><span className="small">{sub ? `따로 설정한 ${changed}개를 지우고 ${up} 설정을 따르게 해요.` : `꺼 둔 ${changed}개를 모두 켜요. 다른 직책이나 사람별로 따로 설정한 것은 남아요.`}</span><button type="button" className="btn small" id="perm-reset-ok" disabled={busy} onClick={() => save(null)}>{sub ? "지우기" : "모두 켜기"}</button><button type="button" className="btn ghost small" onClick={() => setAsk(false)}>취소</button></>}</div>}
       {(err || adm.err) && <p className="small errtxt" id="perm-err">{err || adm.err}</p>}
-      {how === "all" && role === "trainer" && payOk && <PayVisible flat notes={data.notes} call={adm.call} busy={adm.busy} load={load} />}
+      {!sub && role === "trainer" && payOk && <PayVisible flat notes={data.notes} call={adm.call} busy={adm.busy} load={load} />}
     </Card>
   );
 }
@@ -4619,7 +4623,7 @@ function useAdminCalls() {
     setBusy(true); setErr("");
     await srv.flush();
     const { data, error } = await srv.sb.rpc(fn, args);
-    if (error) setErr(/self_role/.test(error.message || "") ? "내 계정의 관리자 역할은 여기서 바꿀 수 없어요." : errMsg(error)); else await srv.reload();
+    if (error) setErr(/self_role/.test(error.message || "") ? "내 계정의 관리자 직책은 여기서 바꿀 수 없어요." : errMsg(error)); else await srv.reload();
     setBusy(false); return error ? null : data == null || data === "" ? true : data; // 반환값 없는 함수는 빈 값이 와서 true로
   };
   // 여러 회원을 한 강사에게 한 번에 배정 (끝나고 한 번만 새로고침)
@@ -5135,11 +5139,11 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
   const k0 = JSON.stringify([base, info0]);
   useEffect(() => { setF(base); setInfo(info0); }, [k0]);
   const [msg, setMsg] = useState("");
-  const dirtyT = f.title !== base.title && f.role === "trainer", dirtyA = JSON.stringify({ ...f, title: "" }) !== JSON.stringify({ ...base, title: "" }), dirtyB = JSON.stringify(info) !== JSON.stringify(info0), dirty = dirtyA || dirtyB || dirtyT;
+  const dirtyT = f.title !== base.title && f.role === "trainer" && t.role === "trainer",  dirtyA = JSON.stringify({ ...f, title: "" }) !== JSON.stringify({ ...base, title: "" }), dirtyB = JSON.stringify(info) !== JSON.stringify(info0), dirty = dirtyA || dirtyB || dirtyT;
   const out = f.role === "member" && f.role !== t.role;
   const save = async () => {
     setMsg("");
-    if (dirtyT && t.role === "trainer" && !(await call("set_staff_title", { c: srv.act, uid: t.id, tl: f.title || null }))) return;
+    if (dirtyT && !(await call("set_staff_title", { c: srv.act, uid: t.id, tl: f.title || null }))) return;
     // 근무 정보를 먼저: 앞 호출이 끝나면 화면을 새로 불러오므로
     if (dirtyB && !out && !(await call("save_staff_info", { c: srv.act, tid: t.id, inf: info }))) return;
     if (dirtyA && !(await call("save_staff", { tid: t.id, nm: f.name, rl: f.role, ph: f.phone.trim(), mm: f.memo }))) { await onSaved(); return; }
@@ -5155,7 +5159,7 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
     <div className="exedit staffedit" onClick={(ev) => ev.stopPropagation()}>
       {locked && <p className="small muted" id="st-locked">다른 관리자의 정보는 마스터만 고칠 수 있어요.</p>}
       {!locked && !edOk && <p className="small muted" id="st-off">{offText("직원 정보 수정")}</p>}
-      {note.perm && <p className="small" id="st-perm-own">이 사람은 권한을 따로 설정했어요. {t.role === "trainer" ? "직책보다 먼저" : "역할 기본값보다 먼저"} 따라요.{permOk && !locked && <> <button type="button" className="linkbtn" onClick={() => openPerm(t.id)}>설정 보기</button></>}</p>}
+      {note.perm && <p className="small" id="st-perm-own">이 사람은 권한을 따로 설정했어요. {t.role === "trainer" ? "직책 설정" : "관리자 전체 설정"}보다 먼저 따라요.{permOk && !locked && <> <button type="button" className="linkbtn" onClick={() => openPerm(t.id)}>설정 보기</button></>}</p>}
       <div id="st-part" style={{ marginTop: 12 }}><Seg value={part === "pay" && !wageOk ? "info" : part} options={[["info", "근무 정보"], ...(wageOk ? [["pay", "급여"]] : []), ["profile", "회원용 프로필"]]} onChange={setPart} small /></div>
       <div hidden={part !== "profile"}><p className="small muted" style={{ margin: "12px 0" }}>강사가 직접 쓰는 프로필과 같은 내용이에요. 담당 회원에게 보여요.</p><TrainerProfileForm tid={t.id} locked={locked || !edOk} /></div>
       {part === "pay" && wageOk && <StaffPay t={t} note={note} types={types} locked={locked} call={call} busy={busy} onSaved={onSaved} />}
@@ -5165,9 +5169,9 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
       <div className="form cols">
         <Field label="이름"><input id="st-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="연락처"><input id="st-phone" type="tel" inputMode="tel" maxLength={30} placeholder="010-0000-0000" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
-        <Field label="역할" hint={self ? "내 역할은 마스터가 바꿀 수 있어요" : ""}><select id="st-role" value={f.role} disabled={self || (t.role === "admin" && !srv.master)} onChange={(e) => setF({ ...f, role: e.target.value })}>
-          <option value="trainer">강사</option>{(srv.master || t.role === "admin") && <option value="admin">관리자</option>}{(outOk || out) && <option value="member">센터에서 강사 해제</option>}</select></Field>
-        {t.role === "trainer" && f.role === "trainer" && <Field label="직책" hint={permOk ? <>권한은 직책을 따라요. <button type="button" className="linkbtn" id="st-title-go" onClick={() => { tabCmd("tempt-perm", { titles: true }); goTab("admin"); }}>직책 추가·권한</button></> : offText("권한 바꾸기")}><select id="st-title" value={f.title} disabled={!permOk} onChange={(e) => setF({ ...f, title: e.target.value })}><option value="">직책 없음</option>{srv.titles.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></Field>}
+        {t.role === "trainer" ? <Field label="직책" hint={permOk ? <>권한은 직책을 따라요. <button type="button" className="linkbtn" id="st-title-go" onClick={() => { tabCmd("tempt-perm", {}); goTab("admin"); }}>직책 추가·권한</button></> : ""}><select id="st-role" value={f.role === "trainer" && f.title ? "t:" + f.title : f.role} onChange={(e) => { const v = e.target.value, x = v.startsWith("t:"); setF({ ...f, role: x ? "trainer" : v, title: x ? v.slice(2) : "" }); }}>
+          <option value="trainer" disabled={!permOk && !!base.title}>강사</option>{srv.titles.map((x) => <option key={x.id} value={"t:" + x.id} disabled={!permOk && x.id !== base.title}>{x.name}</option>)}{srv.master && <option value="admin">센터 관리자로 바꾸기</option>}{(outOk || out) && <option value="member">센터에서 강사 해제</option>}</select></Field>
+          : srv.master && !self && <Field label="센터 관리자" hint="관리자는 센터 주인이라 직책이 없어요"><select id="st-role" value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}><option value="admin">관리자</option><option value="trainer">강사로 바꾸기</option><option value="member">센터에서 해제</option></select></Field>}
         <Field label="근무 형태" hint={wageOk ? <>급여 계산에 쓰여요. <button type="button" className="linkbtn" id="st-work-go" onClick={() => goTab("pay")}>근무 형태 추가·수정</button></> : offText("급여 설정 보기")}><select id="st-work" disabled={!wageOk} value={info.work} onChange={(e) => setI("work", e.target.value)}><option value="">선택 안 함</option>{[...types.map((x) => x.name), ...(info.work && !types.some((x) => x.name === info.work) ? [info.work] : [])].map((w) => <option key={w}>{w}</option>)}</select></Field>
         <Field label="입사일"><input id="st-joined" type="date" value={info.joined} onChange={(e) => setI("joined", e.target.value)} /></Field>
       </div>
@@ -5540,7 +5544,7 @@ const TOUR_STEPS = {
 const TOUR_ADMIN = [
   ["products", "상품 관리", "‘레슨 상품’에서 회원에게 판매하고, ‘상품 생성’에서 종목과 상품(수업 수·수업 기한·가격)을 만들고 고쳐요."],
   ["staff", "직원 관리", "센터 직원의 정보와 담당 회원을 관리하고, 강사 가입 코드를 확인해요. ‘급여 설정’에서 근무 형태별 급여를 정해요."],
-  ["admin", "권한 관리", "강사와 회원이 탭마다 무엇을 보고 고칠 수 있는지 켜고 꺼요. 강사는 직책별로, 또 사람마다 따로 정할 수도 있어요."],
+  ["admin", "권한 관리", "강사와 회원이 탭마다 무엇을 보고 고칠 수 있는지 켜고 꺼요. 직책을 여러 개 만들어 직책별로, 또 사람마다 따로 정할 수도 있어요."],
 ];
 function Tour({ role, admin, go, tabOk, onDone }) {
   const steps = (role === "member" ? TOUR_STEPS.member : admin ? [...TOUR_STEPS.trainer.filter(([k]) => k !== "staff"), ...TOUR_ADMIN] : TOUR_STEPS.trainer).filter(([k]) => tabOk(k));
