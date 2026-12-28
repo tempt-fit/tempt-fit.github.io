@@ -61,7 +61,9 @@ async function refresh(p) {
 }
 const SUB = { assign: ["schedule", "과제"], usage: ["member", "소진률"], lesson: ["member", "레슨 상품"], workout: ["member", "운동"], nutrition: ["member", "영양"], stats: ["member", "분석"] };
 const tab = async (p, k) => {
-  if (SUB[k] && !(await p.$(`nav [data-tab=${k}]`))) { // 회원은 운동·영양·분석이 메뉴에 따로 있음
+  if ((k === "lesson" || k === "products") && await p.$("nav [data-tab=products]")) { // 관리자: 상품 관리 안의 레슨 상품 · 상품 생성
+    await p.click("nav [data-tab=products]"); await wait(250); await p.click(`#products-tab > .seg button:has-text("${k === "lesson" ? "레슨 상품" : "상품 생성"}")`); }
+  else if (SUB[k] && !(await p.$(`nav [data-tab=${k}]`))) { // 회원은 운동·영양·분석이 메뉴에 따로 있음
     await p.click(`nav [data-tab=${SUB[k][0]}]`); await wait(250); await p.click(`#sub-${SUB[k][0]} > .seg button:has-text("${SUB[k][1]}")`); }
   else await p.click(`nav [data-tab=${k}]`);
   await wait(250);
@@ -163,7 +165,9 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const info = async (n) => { await tab(A, "home"); await tab(A, "member"); await A.click(`[data-member="${n}"] [data-act="edit"]`); await A.waitForSelector("#m-trainers"); };
   await info("배정없음"); await A.selectOption("#m-assign-t", { label: "trA" }); await A.waitForSelector("#m-trainers .chip.t"); ok((await q1("select center_id is not null c from member_trainers where member_id='m2'"))[0].c, "회원 정보에서 강사 배정 (센터 배정)");
   await A.click("#m-trainers .chip.t .linkbtn"); await A.waitForSelector('[data-staff="trA"].open #st-members'); ok((await A.textContent("#st-members")).includes("배정없음"), "강사 이름 → 직원 관리, 새 담당 회원 보임");
-  // ── 회원 관리 › 레슨 상품에서 판매
+  // ── 상품 관리 › 레슨 상품에서 판매
+  await A.click("nav [data-tab=products]"); await wait(250); ok((await A.$$eval("#products-tab > .seg button", (b) => b.map((x) => x.textContent + (x.className.includes("on") ? "*" : "")).join())) === "레슨 상품*,상품 생성" && await navOn(A) === "products", "상품 관리: 레슨 상품·상품 생성으로 나뉘고 레슨 상품이 먼저");
+  await tab(A, "member"); ok((await A.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent).join())) === "회원,운동,영양,분석,소진률", "관리자 회원 관리에는 레슨 상품이 겹치지 않음");
   await tab(A, "lesson"); await A.waitForSelector(".lesson-grid"); ok((await A.$$eval(".lesson-g", (g) => g.map((x) => x.dataset.cat + ":" + [...x.querySelectorAll(".lesson")].map((l) => l.dataset.lesson).join("/")).join())) === "1:1 PT:1:1 PT 20회,그룹 필라테스:필라테스 10회", "레슨 상품: 종목별, 판매 중인 상품만"); await both(A, "레슨 상품");
   await A.click('#lesson-cats >> text="그룹 필라테스"'); ok((await A.$$(".lesson")).length === 1, "종목을 누르면 그 종목만"); await A.click('#lesson-cats >> text="전체"');
   await A.click('[data-lesson="1:1 PT 20회"]'); await A.waitForSelector("#sell-q"); ok(await A.isDisabled("#pkg-save"), "회원을 고르기 전에는 판매 잠김"); await A.fill("#sell-q", "없는사람"); await A.waitForSelector("#sell-none"); await A.fill("#sell-q", "배정"); await A.click('#sell-hits [data-member="배정없음"]');
@@ -174,13 +178,23 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const sd = (await q1("select starts_on::text s, expires_on::text e from packages where id=$1", [sold.id]))[0]; ok(sd.s === addD(7) && sd.e === addD(127), "관리자가 강사 상품의 시작일·종료일 수정");
   await info("새회원"); await A.click("#pkg-new"); ok((await A.$$eval("#pkg-product option", (o) => o.map((x) => x.textContent).join())) === "직접 입력,1:1 PT 20회,필라테스 10회", "회원 정보의 상품 판매: 같은 창, 판매 중인 상품만"); await A.selectOption("#pkg-product", { label: "1:1 PT 20회" }); await A.click("#pkg-save"); await A.waitForSelector("#pkg-list");
   ok((await q1("select trainer_id from packages where member_id=$1", [nm.id]))[0].trainer_id === ID.adminA, "담당 강사가 없으면 관리자 본인 수업으로");
+  // 보유 상품 대시보드
+  await tab(A, "member"); await A.waitForSelector("#hold-dash"); const hd = () => A.$$eval("#hold-dash .utile", (b) => b.map((x) => x.textContent).join()), nAll = (await names(A)).split(",").length;
+  ok(await hd() === `3명보유 중,0명곧 끝남,${nAll - 3}명상품 없음`, "보유 상품 대시보드 개수 " + await hd()); ok((await A.textContent('.mlrow[data-member="새회원"] .mhold')).includes("1:1 PT 20회 남은 20/20회") && (await A.textContent('.mlrow[data-member="회원"] .mhold')).includes("보유 상품 없음"), "회원 목록에 보유 상품과 남은 회차"); await both(A, "보유 상품 대시보드");
+  await A.click('#hold-dash [data-h="none"]'); ok(await names(A) === "회원", "상품 없음을 누르면 그 회원만"); await A.click('.mlrow[data-member="회원"] [data-act="hold-add"]'); await A.waitForSelector("#sell-member"); ok((await A.textContent("#sell-member")).includes("회원"), "목록에서 바로 상품 추가: 회원이 골라져 있음");
+  await A.fill("#pkg-total", "2"); await A.click("#pkg-save"); await A.waitForSelector("#sell", { state: "detached" }); await wait(300); await A.click('#hold-dash [data-h="soon"]'); ok(await names(A) === "회원" && (await hd()).startsWith("4명보유 중,1명곧 끝남"), "남은 2회는 곧 끝남으로 바로 반영 " + await hd()); await both(A, "보유 상품 곧 끝남"); await A.click("#hold-filter .linkbtn");
+  await A.fill("#ml-q", "새회"); ok(await names(A) === "새회원", "대시보드에서도 회원 검색"); await A.fill("#ml-q", ""); await q1("delete from packages where member_id=(select id from members where name='회원')"); await refresh(A);
+  // 목록마다 검색창
+  await tab(A, "schedule"); await A.fill("#bulk-q", "새회"); ok((await A.$$eval("#bulk-members [data-m]", (b) => b.map((x) => x.dataset.m).join())) === "새회원", "일정 › 여러 날 잡기: 회원 검색"); await A.fill("#bulk-q", "없는이름"); ok(!!(await A.$('[data-none="bulk-q"]')), "검색 결과가 없으면 안내"); await both(A, "일정 회원 검색");
+  await A.click(".calbar .seg >> text=일간"); await A.click('button[aria-label="다음"]'); await A.click('.tg-slot[data-slot$=" 07:00"]'); await A.fill("#qa-q", "새회"); ok((await A.$$("#qa-members [data-m]")).length === 1, "일정 잡기: 회원 검색"); await both(A, "일정 잡기 회원 검색"); await A.keyboard.press("Escape");
+  await tab(A, "assign"); await A.click("#as-new"); await A.fill("#as-mq", "새회"); ok((await A.$$("#as-members [data-m]")).length === 1, "과제 주기: 회원 검색"); await both(A, "과제 회원 검색");
   await tab(A, "usage"); ok(!!(await A.$('#usage-list [data-member="새회원"]')) && !(await A.$('#usage-list [data-member="A2담당"]')), "소진률: 내가 상품을 판매한 회원만");
   await tab(A, "products"); ok((await A.textContent('[data-product="1:1 PT 20회"]')).includes("판매 2건"), "상품 관리에 판매 건수");
   await A.click('[data-product="1:1 PT 20회"] >> text=수정'); await A.fill("#prod-name", "PT 20"); await A.fill("#prod-days", "90"); await A.click("#prod-save"); await A.waitForSelector('[data-product="PT 20"]'); ok((await A.textContent('[data-product="PT 20"]')).includes("기한 90일"), "상품 수정"); await A.click('[data-product="PT 20"] [aria-label="상품 삭제"]'); await A.click('[data-product="PT 20"] >> text="삭제"'); await A.waitForSelector('[data-product="PT 20"]', { state: "detached" });
   ok((await q1("select product_id, product_name, total from packages where member_id=$1", [nm.id]).then((r) => JSON.stringify(r[0]))) === '{"product_id":null,"product_name":"1:1 PT 20회","total":20}', "상품을 고치고 지워도 판매한 상품은 그대로");
   // ── 센터 강사
   const T = await login(browser, "trA");
-  ok(await navs(T) === "홈,일정,회원 관리,강사", "센터 강사: 상품 관리·직원 관리 없음, 구독 없이 열림"); await tab(T, "lesson"); ok(!!(await T.$('[data-lesson="필라테스 10회"]')) && !(await T.$("#lesson-manage")), "강사도 레슨 상품에서 판매, 상품 관리 버튼은 없음"); await T.click('[data-lesson="필라테스 10회"]'); await T.fill("#sell-q", "담당"); await T.waitForSelector("#sell-none"); ok(!(await T.$("#sell-owner")), "강사: 내 담당 회원만 고르고, 수업 강사는 본인"); await T.keyboard.press("Escape"); await wait(200); if (await T.$("#sell-q")) await T.click('.modal [aria-label="닫기"]');
+  ok(await navs(T) === "홈,일정,회원 관리,강사", "센터 강사: 상품 관리·직원 관리 없음, 구독 없이 열림"); await tab(T, "lesson"); ok(!!(await T.$('[data-lesson="필라테스 10회"]')), "강사도 레슨 상품에서 판매, 상품 관리 버튼은 없음"); await T.click('[data-lesson="필라테스 10회"]'); await T.fill("#sell-q", "담당"); await T.waitForSelector("#sell-none"); ok(!(await T.$("#sell-owner")), "강사: 내 담당 회원만 고르고, 수업 강사는 본인"); await T.keyboard.press("Escape"); await wait(200); if (await T.$("#sell-q")) await T.click('.modal [aria-label="닫기"]');
   await tab(T, "member"); ok(await names(T) === "배정없음,회원", "센터 강사: 배정받은 회원만");
   await T.click('.mlrow[data-member="배정없음"] [data-act="select"]').catch(() => {}); await T.click("#sub-member > .seg >> text=영양"); await wait(200);
   ok((await T.textContent("#cur-member")).includes("배정없음") && await navOn(T) === "member", "휴대폰: 회원 관리 안에서 고른 회원의 영양");
@@ -241,6 +255,10 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const T2 = await login(browser, "trA"); await tab(T2, "schedule"); ok(!!(await T2.$("#cal-month")) && await segs(T2) === "월간,일간,주간", "다른 기기에서 로그인해도 첫 화면과 순서가 같음");
   await T2.click("#cal-gear"); await T2.click('#cal-first [data-v="last"]'); await wait(400); await T2.click(".calbar .seg >> text=주간"); await tab(T2, "home"); await tab(T2, "schedule"); ok(!!(await T2.$("#cal-week")), "마지막에 본 화면으로 되돌리기");
   await T2.context().route("**/auth/v1/user*", (r) => r.fulfill({ status: 500, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: '{"msg":"x"}' })); await T2.click("#cal-gear"); await T2.click('#cal-first [data-v="day"]'); await T2.waitForSelector("#cal-set-err"); ok((await T2.getAttribute('#cal-first [data-v="last"]', "aria-checked")) === "true", "저장 실패: 안내가 뜨고 고르기 전으로 돌아감");
+  // ── 과제·직원·강사 목록 검색
+  await q1("insert into assignments(id, trainer_id, member_id, title, due_on) values ('sq1',$1,'m1','가',$2),('sq2',$1,'m2','나',$2)", [ID.trA, addD(3)]); await refresh(T); await tab(T, "assign"); await T.fill("#as-q", "배정"); ok((await T.$$eval("#as-list [data-as]", (l) => l.map((x) => x.dataset.as).join())) === "나", "보낸 과제: 회원 이름으로 검색"); await both(T, "과제 목록 검색"); await q1("delete from assignments where id like 'sq%'");
+  await refresh(A); await tab(A, "staff"); await A.click('[data-staff="trA"] .mrow'); await A.waitForSelector("#st-members"); const sm = await A.$$eval("#st-members .chip", (l) => l.length); ok(sm < 2 ? !(await A.$("#st-mq")) : !!(await A.$("#st-mq")), "직원 정보: 담당 회원 검색 " + sm);
+  await tab(M, "trainers"); if (await M.$("#tr-q")) { await M.fill("#tr-q", "trA2"); ok((await M.$$("#tr-list > li")).length <= 1, "회원의 강사 목록 검색"); await M.fill("#tr-q", ""); await both(M, "강사 목록 검색"); }
   // ── 캘린더 필터: 수업(전체·수업·보강·과제), 담당(전체·등록된 강사)
   const fd = addD(1), mAll = (await q1("select id from members where name='A2담당'"))[0].id;
   for (const [id, tr, m, kind, t] of [["cf1", "trA", "m1", "lesson", "10:00"], ["cf2", "trA2", mAll, "bonus", "10:20"], ["cf3", "adminA", "m1", "lesson", "14:00"], ["cf4", "trA2", mAll, "lesson", "17:00"], ["cf5", "trB", "m1", "lesson", "19:00"]])
