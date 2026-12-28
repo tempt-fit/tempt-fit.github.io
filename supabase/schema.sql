@@ -2403,6 +2403,15 @@ begin
   if (select count(*) from public.pay_types where center_id = t.center_id) <= 1 then raise exception 'last_pay_type'; end if;
   delete from public.pay_types where id = pid;
 end $$;
+-- 근무 형태 순서: 보낸 순서대로. 빠진 것은 끝에
+create or replace function public.save_pay_type_order(c uuid, ids uuid[]) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  update public.pay_types t set sort = coalesce(array_position(ids, t.id), 1000) where t.center_id = c;
+end $$;
+revoke all on function public.save_pay_type_order(uuid, uuid[]) from public, anon;
+grant execute on function public.save_pay_type_order(uuid, uuid[]) to authenticated;
 -- 직원 한 명만 따로 설정. conf가 null이면 근무 형태 설정을 다시 따름
 create or replace function public.save_staff_pay(c uuid, tid uuid, conf jsonb) returns void
 language plpgsql security definer set search_path = public as $$

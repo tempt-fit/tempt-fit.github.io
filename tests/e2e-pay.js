@@ -95,9 +95,12 @@ const both = async (p, tag) => {
   await A.fill("#pay-new", "파트타임"); await A.click("#pay-add"); await A.waitForSelector("#pay-err"); ok((await A.textContent("#pay-err")).includes("같은 이름의 근무 형태"), "같은 이름은 막고 안내");
   await A.fill("#pay-new", "주말반"); await A.click("#pay-add"); await A.waitForSelector('#pay-types .on[data-type="주말반"]'); await A.fill("#pay-name", "주말"); await save(); ok(!!(await A.$('#pay-types [data-type="주말"]')), "근무 형태 추가하고 이름 바꾸기");
   await A.click("#pay-del"); await A.click("#pay-del-ok"); await A.waitForSelector('#pay-types [data-type="주말"]', { state: "detached" }); ok(true, "근무 형태 지우기");
+  const kinds = () => A.$$eval("#pay-types [data-type]", (L) => L.map((x) => x.dataset.type).join());
+  await A.click("#pay-ord"); await A.click('[aria-label="대강 위로"]'); await both(A, "근무 형태 순서 바꾸기"); await A.click("#ord-save"); await A.waitForSelector("#pay-types"); ok(await kinds() === "정규직,대강,파트타임", "근무 형태 순서 저장 " + await kinds());
+  await tab(A, "home"); await tab(A, "pay"); await A.waitForSelector("#pay-types"); ok(await kinds() === "정규직,대강,파트타임", "다시 열어도 같은 순서");
   // ── 직원에게 근무 형태 → 예상 급여
   await tab(A, "staff"); await A.click('[data-staff="trA"] .mrow'); await A.click("#st-part >> text=급여"); await A.waitForSelector("#pay-none"); ok(true, "근무 형태를 고르기 전에는 안내");
-  await A.click("#st-part >> text=근무 정보"); await A.selectOption("#st-work", "파트타임"); await A.click("#st-save"); await A.waitForSelector("#st-msg");
+  await A.click("#st-part >> text=근무 정보"); ok((await A.$$eval("#st-work option", (L) => L.slice(1).map((x) => x.textContent).join())) === "정규직,대강,파트타임", "직원 정보의 근무 형태도 같은 순서"); await A.selectOption("#st-work", "파트타임"); await A.click("#st-save"); await A.waitForSelector("#st-msg");
   await A.click("#st-part >> text=급여"); await A.waitForSelector("#pay-sum"); await A.click("#pay-sum >> text=지난달"); await wait(500);
   const net = () => A.textContent("#pay-net"), sum = await A.textContent("#pay-sum");
   ok(await net() === "1,199,080원", "예상 급여: 기본급 + 수업료 + 인센티브 − 세금 " + sum);

@@ -4666,7 +4666,7 @@ function PaySettings() {
   const { srv } = useStore();
   const { call, busy, err } = useAdminCalls();
   const { data, bad, load } = useStaffData();
-  const [sel, setSel] = useState(null), [nm, setNm] = useState("");
+  const [sel, setSel] = useState(null), [nm, setNm] = useState(""), [ord, setOrd] = useState(false);
   if (!data || bad) return <Card title="급여 설정"><StaffLoading bad={bad} load={load} /></Card>;
   const types = data.types, cur = types.find((t) => t.id === sel) || types[0];
   const staffOf = (t) => srv.centerStaff.filter((s) => data.notes[s.id]?.info?.work === t.name);
@@ -4674,8 +4674,10 @@ function PaySettings() {
   return (
     <div className="mdsplit">
       <div className="mdlist stack"><Card title="근무 형태" right={<span className="muted small">{srv.centerNames[srv.act]}</span>}>
+        {ord ? <OrderList id="pay-order" list={types} note="직원 정보의 근무 형태 고르는 칸도 같은 순서로 보여요." busy={busy} onSave={async (ids) => { if (await call("save_pay_type_order", { c: srv.act, ids })) { await load(); setOrd(false); alertMsg("근무 형태 순서를 저장했어요."); } }} onClose={() => setOrd(false)} /> : <>
         <div className="paytypes" id="pay-types">{types.map((t) => <button key={t.id} type="button" data-type={t.name} className={t === cur ? "on" : ""} aria-pressed={t === cur} onClick={() => setSel(t.id)}><span>{t.name}</span><small className="muted">{staffOf(t).length}명</small></button>)}</div>
         <div className="addbar flat"><input id="pay-new" aria-label="새 근무 형태" placeholder="새 근무 형태" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="pay-add" disabled={busy || !nm.trim()} onClick={add}>추가</button></div>
+        {types.length > 1 && <button type="button" className="btn ghost small" id="pay-ord" onClick={() => setOrd(true)}>순서 바꾸기</button>}</>}
         {err && <p className="small errtxt" id="pay-err">{err}</p>}
       </Card>
       <PayVisible notes={data.notes} call={call} busy={busy} load={load} /></div>
@@ -4792,8 +4794,8 @@ function StaffPay({ t, note, types, locked, call, busy, onSaved }) {
   );
 }
 
-/* 직원 목록 순서 바꾸기: 손잡이를 끌거나 화살표로. 저장하면 이 센터 관리자 모두에게 같은 순서 */
-function StaffOrder({ list, busy, onSave, onClose }) {
+/* 순서 바꾸기 (직원 목록·근무 형태 공용): 손잡이를 끌거나 화살표로. 저장하면 이 센터 관리자 모두에게 같은 순서. list: id·name(·sub) */
+function OrderList({ id, list, note, busy, onSave, onClose }) {
   const [L, setL] = useState(list), [drag, setDrag] = useState(null), box = useRef(null);
   const move = (id, to) => setL((o) => { const i = o.findIndex((x) => x.id === id); if (i < 0 || to < 0 || to >= o.length || to === i) return o; const n = o.slice(); n.splice(to, 0, n.splice(i, 1)[0]); return n; });
   const onMove = (e) => {
@@ -4806,11 +4808,11 @@ function StaffOrder({ list, busy, onSave, onClose }) {
   };
   const end = () => setDrag(null), same = L.every((x, i) => x.id === list[i].id);
   return (
-    <div id="st-order">
-      <p className="small muted">손잡이(≡)를 끌거나 화살표를 눌러 옮기세요. 일정의 강사별보기와 강사 고르는 칸도 같은 순서로 보여요.</p>
+    <div id={id}>
+      <p className="small muted">손잡이(≡)를 끌거나 화살표를 눌러 옮기세요. {note}</p>
       <ul className="ordlist" ref={box}>{L.map((t, i) => <li key={t.id} data-order={t.name} className={drag === t.id ? "drag" : ""}>
         <span className="ordgrip" aria-hidden="true" onPointerDown={(e) => { if (e.button > 0) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); setDrag(t.id); }} onPointerMove={onMove} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>≡</span>
-        <span className="ordname">{t.name} <small className="muted">{ROLE_NAME[t.role]}</small></span>
+        <span className="ordname">{t.name}{t.sub && <small className="muted"> {t.sub}</small>}</span>
         <button type="button" className="btn ghost small" aria-label={t.name + " 위로"} disabled={!i} onClick={() => move(t.id, i - 1)}>↑</button>
         <button type="button" className="btn ghost small" aria-label={t.name + " 아래로"} disabled={i === L.length - 1} onClick={() => move(t.id, i + 1)}>↓</button>
       </li>)}</ul>
@@ -4847,7 +4849,7 @@ function StaffTab() {
   const sel = wide ? list.find((t) => t.id === open) || list.find((t) => t.role === "trainer") || list[0] : null;
   const listCard = (
     <Card title="직원" right={<span className="muted small">{srv.centerNames[srv.act]} · {trainers.length}명</span>}>
-      {ord ? <StaffOrder list={trainers} busy={busy} onSave={async (ids) => { if (await call("save_staff_order", { c: srv.act, ids })) { setOrd(false); alertMsg("직원 순서를 저장했어요."); } }} onClose={() => setOrd(false)} /> : <>
+      {ord ? <OrderList id="st-order" list={trainers.map((t) => ({ ...t, sub: ROLE_NAME[t.role] }))} note="일정의 강사별보기와 강사 고르는 칸도 같은 순서로 보여요." busy={busy} onSave={async (ids) => { if (await call("save_staff_order", { c: srv.act, ids })) { setOrd(false); alertMsg("직원 순서를 저장했어요."); } }} onClose={() => setOrd(false)} /> : <>
       <input id="st-q" className="search" type="search" placeholder="직원 이름·연락처 검색" value={q} onChange={(e) => setQ(e.target.value)} />
       {trainers.length > 1 && <button type="button" className="btn ghost small" id="st-ord" onClick={() => { setQ(""); setOrd(true); }}>순서 바꾸기</button>}
       {!hasTrainer && <p className="small muted" id="st-none">아직 이 센터에 들어온 강사가 없어요. 아래 강사 가입 코드를 보내 주세요.</p>}
