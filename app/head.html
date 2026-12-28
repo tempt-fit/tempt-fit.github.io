@@ -395,11 +395,6 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .icon.bell{position:relative;display:grid;place-items:center}
 .icon.bell svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
 .icon.bell .badge{position:absolute;right:-5px;top:-5px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--z5);color:#fff;font:700 10px/17px var(--f-num);font-style:normal;text-align:center}
-.cnts{display:flex;gap:5px;flex-wrap:nowrap}
-.cnt{font-size:11.5px;color:var(--muted);white-space:nowrap;padding:1px 7px;border-radius:999px;border:1px solid var(--line)}
-.cnt b{font-family:var(--f-num);color:var(--fg);margin-left:2px}
-.cnt.k-lesson{border-color:rgba(212,175,95,.5)}.cnt.k-bonus{border-color:rgba(127,168,142,.55)}.cnt.k-task{border-color:rgba(143,179,217,.55)}
-@media (max-width:360px){.cnt{font-size:11px;padding:1px 5px}}
 .calbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .calbar .btn.small{min-width:34px}
 .wh-days{display:flex;flex-wrap:wrap;column-gap:14px}.wh-days .check,#st-hours>.check{min-height:36px;gap:6px}#st-hours p{margin:0}
@@ -409,10 +404,7 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .shell .mdlist .holdsum~.mlist{max-height:calc(100vh - 450px)}
 .sharesum{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:4px 12px;border:1px solid var(--gold-lo);border-radius:10px;padding:10px 12px}.sharesum b{font-size:17px}
 .calfilter{display:grid;gap:2px;border:1px solid var(--line);border-radius:12px;padding:6px 12px;margin-bottom:12px}
-.calf-row{display:flex;gap:12px;align-items:flex-start}.calf-row+.calf-row{border-top:1px solid var(--line);padding-top:2px}
-.calf-row>b{flex:none;color:var(--gold);line-height:36px}.calf-opts{display:flex;flex-wrap:wrap;column-gap:14px;min-width:0}
-.calf-opts .check{min-height:36px;gap:6px;flex-wrap:nowrap;white-space:nowrap}.calfilter p{margin:2px 0 4px}
-@media (max-width:380px){.calfilter{padding:6px 8px}.calf-row{gap:8px}.calf-opts{column-gap:10px}}
+.calf-opts{display:flex;flex-wrap:wrap;column-gap:14px;min-width:0}.calf-opts .check{min-height:36px;gap:6px;flex-wrap:nowrap;white-space:nowrap}.calfilter p{margin:2px 0 4px}
 .legend{margin:10px 0 0;line-height:1.9}
 .lg{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 8px;vertical-align:-1px}
 .lg:first-child{margin-left:0}
@@ -421,33 +413,51 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .card.calcard{border-radius:18px;padding:16px 14px 14px}
 .calbar .seg{border-radius:12px}.calbar .seg button{border-radius:9px}
 .calbar .btn.small{border-radius:10px}
-.calgear{display:inline-flex;align-items:center;justify-content:center;padding-left:6px;padding-right:6px}.calgear svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}.calgear.on{background:var(--gold);color:#14110A}
-@media (max-width:420px){.calbar{gap:6px}.calbar .row{gap:4px}.calbar .btn.small{padding-left:7px;padding-right:7px}.calbar .seg button{padding-left:6px;padding-right:6px}}
+/* 2026-12-28 일정 화면 배치: 큰 날짜 제목 · 종류 탭 · 이번주/강사별보기/월간·주간·일간 · 날짜별 개수 · 테두리 카드 · + 버튼 */
+.calhead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.calhead h3{margin:0;font:400 17px/1.3 var(--f-body);color:var(--fg);letter-spacing:-.02em;min-width:0}.calhead h3 b{font-weight:800}
+.caldrop{position:relative;flex:none;width:34px;height:34px;border-radius:8px;background:var(--sunk);display:grid;place-items:center;cursor:pointer}.caldrop svg{width:16px;height:16px;fill:none;stroke:var(--fg);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.caldrop input{position:absolute;inset:0;width:100%;height:100%;min-width:0;padding:0;opacity:0;cursor:pointer}.caldrop:focus-within{outline:2px solid var(--accent)}
+.calgear{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 4px;background:none;border:0;color:var(--muted);font-size:13px;cursor:pointer;white-space:nowrap}.calgear svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}.calgear.on{color:var(--gold-hi)}
+.calbar.sched{flex-direction:column;align-items:stretch;gap:8px}
+.calrow{display:flex;align-items:center;justify-content:space-between;gap:8px}.calnav{gap:4px}
+.caltabs{display:flex;gap:2px;min-width:0}.caltabs button{background:none;border:0;border-bottom:2px solid transparent;color:var(--muted);font-size:14px;padding:8px 7px;cursor:pointer;white-space:nowrap}
+.caltabs button.on{color:var(--gold-hi);border-color:var(--gold);font-weight:700}.caltabs i{font:600 11px var(--f-num);margin-left:3px;opacity:.85}
+.calby.on{border-color:var(--gold);color:var(--gold-hi);background:var(--accent-soft)}
+.calfab{position:fixed;z-index:15;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(76px + env(safe-area-inset-bottom,0px));width:54px;height:54px;border-radius:50%;border:0;background:var(--grad);color:var(--on-accent);display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,0,0,.55);cursor:pointer}.calfab svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+@media (min-width:601px) and (max-width:1023px){.calfab{right:calc(50% - 284px)}}
+@media (max-width:600px){.calgear span{display:none}}
+.calrow .seg button{white-space:nowrap}
+@media (max-width:420px){.calrow{gap:5px}.calrow .btn.small{padding-left:7px;padding-right:7px}.calrow .seg button{padding-left:7px;padding-right:7px}}
+@media (max-width:380px){.calhead h3{font-size:15px}.calrow .seg button{font-size:12px;padding-left:5px;padding-right:5px}.calrow .seg{flex:none;flex-wrap:nowrap}.caltabs button{font-size:13px;padding:8px 4px}.caltabs i{font-size:10px;margin-left:2px}.calrow .btn.small{padding-left:5px;padding-right:5px;min-width:30px}}
 .calset{border:1px solid var(--gold-lo);border-radius:12px;padding:12px;margin-bottom:12px;display:grid;gap:12px}.calset-b{display:grid;gap:8px}.calset p{margin:0}
 #cal-order{list-style:none;margin:0;padding:0}#cal-order li{display:flex;align-items:center;justify-content:space-between;padding:6px 0}#cal-order .btn{min-width:44px;min-height:40px}
-.cnt{border-radius:999px}
 .legend .lg{border-radius:50%;width:9px;height:9px}
 .cal-hint{margin:2px 0 0}
 /* 일간·주간 시간표 */
-.tgrid{--gut:34px;--n:1;--hp:52px;border:1px solid rgba(212,175,95,.24);border-radius:16px;overflow:hidden;background:#111417;box-shadow:0 1px 0 rgba(255,255,255,.03) inset}
+.tgrid{--gut:40px;--n:1;--hp:56px;border:1px solid rgba(212,175,95,.24);border-radius:6px;overflow:clip;background:#111417;box-shadow:0 1px 0 rgba(255,255,255,.03) inset}
 .tgrid.wk{--n:7}
 .tg-head,.tg-body{display:grid;grid-template-columns:var(--gut) repeat(var(--n),minmax(0,1fr))}
-.tg-head{border-bottom:1px solid rgba(212,175,95,.3);background:linear-gradient(180deg,#20252A,#181C20)}
+.tg-head{position:sticky;top:0;z-index:4;border-bottom:1px solid rgba(212,175,95,.3);background:linear-gradient(180deg,#20252A,#181C20)}
 .tg-head>.tg-gut{background:#15191C}
-.tg-dh{background:none;border:0;border-left:1px solid rgba(212,175,95,.14);padding:8px 0 7px;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;color:#B9B3A6;font-size:12px;cursor:pointer}
+.tg-dh{background:none;border:0;border-left:1px solid rgba(212,175,95,.14);padding:0;display:flex;flex-direction:column;min-width:0;color:#B9B3A6;cursor:pointer;text-align:left}
 .tg-dh:disabled{cursor:default;opacity:1}
-.tg-dh b{font-weight:700;color:var(--fg);font-size:13px;line-height:1.2}
-.tg-dh span{font:600 13px/1 var(--f-num);color:#D8D1C2;width:26px;height:26px;border-radius:50%;display:grid;place-items:center}
-.tg-dh.sat b,.tg-dh.sat span{color:#9DC0E4}.tg-dh.sun b,.tg-dh.sun span{color:#EE9A90}
-.tg-dh.today b{color:var(--gold-hi)}
-.tg-dh.today span{background:var(--grad);color:var(--on-accent)!important;font-weight:800;box-shadow:0 2px 8px rgba(212,175,95,.35)}
-.tgrid.dy .tg-dh{padding:10px 0 9px}.tgrid.dy .tg-dh b{font-size:14px}
-.tg-task{font-style:normal;font-size:10px;font-weight:600;color:#DCE8F6;background:rgba(143,179,217,.28);border-radius:999px;padding:0 5px;white-space:nowrap;letter-spacing:-.04em}
-.tgrid.wk .tg-task{padding:0 3px;font-size:9.5px}
-@media (max-width:380px){.tgrid.wk .tg-task{padding:0 1px;font-size:9px;letter-spacing:-.07em;border-radius:5px}}
+.tg-dt{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 0 5px}
+.tg-dt span{font:300 19px/1.15 var(--f-num);color:#E4DDCE;border-bottom:2px solid transparent}
+.tg-dt b{font-weight:500;color:#CFC8B9;font-size:11.5px;line-height:1.2}
+.tg-dh.sat .tg-dt>*{color:#9DC0E4}.tg-dh.sun .tg-dt>*{color:#EE9A90}
+.tg-dh.today .tg-dt>*{color:var(--gold-hi)}.tg-dh.today .tg-dt span{font-weight:800;border-color:var(--gold)}
+.tg-cnt{display:flex;flex-direction:column;align-items:center;gap:0;padding:3px 0 4px;border-top:1px solid rgba(212,175,95,.12);flex:1}
+.tg-cnt i{font-style:normal;font-size:10px;line-height:1.45;color:var(--muted);white-space:nowrap;letter-spacing:-.05em}.tg-cnt em{font:700 10px var(--f-num);color:var(--fg)}
+.tgrid.wk .tg-cnt i.zero{display:none}
+.tgrid.dy .tg-dt{flex-direction:row;align-items:baseline;gap:8px;padding:9px 12px 7px}.tgrid.dy .tg-dt span{font-size:24px}.tgrid.dy .tg-dt b{font-size:13px}
+.tgrid.dy .tg-cnt{flex-direction:row;gap:14px;padding:5px 12px}.tgrid.dy .tg-cnt i,.tgrid.dy .tg-cnt em{font-size:12px;letter-spacing:0}
+.tg-tasks{min-height:160px}.tg-tasks .tg-col{padding:4px 2px;display:flex;flex-direction:column;gap:4px}
+.tg-tk{display:block;width:100%;min-width:0;text-align:left;background:rgba(143,179,217,.12);border:1.5px solid var(--k-task);border-radius:4px;color:#E3EEF9;padding:4px 5px;font-size:12px;line-height:1.35;cursor:pointer;overflow:hidden}.tg-tk b,.tg-tk span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tg-tk span{font-size:11px;opacity:.85}.tg-tk.done{opacity:.55}
+@media (max-width:600px){.tgrid.wk .tg-tk{padding:3px 2px;font-size:10px;letter-spacing:-.05em}.tgrid.wk .tg-tk span{font-size:9px}}
 .tg-body{position:relative;background:repeating-linear-gradient(180deg,rgba(255,255,255,.022) 0 var(--hp),transparent var(--hp) calc(var(--hp)*2))}
 .tg-body>.tg-gut{position:relative;background:#15191C;border-right:1px solid rgba(212,175,95,.2)}
-.tg-gut span{position:absolute;right:5px;transform:translateY(-50%);font:600 11px var(--f-num);color:#ADA799}
+.tg-gut span{position:absolute;right:5px;transform:translateY(-50%);font:600 11px var(--f-num);letter-spacing:-.02em;color:#ADA799}
 .tg-gut span:first-child{transform:translateY(2px)}.tg-gut span:last-child{transform:translateY(-100%)}
 .tg-col{position:relative;border-left:1px solid rgba(212,175,95,.13);min-width:0}
 .tg-body>.tg-col:nth-child(2){border-left:0}
@@ -458,13 +468,15 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .tg-slot:active:not(:disabled){background:var(--accent-soft)}
 @media (hover:hover){.tg-slot:hover:not(:disabled){background:var(--accent-soft)}}
 .tg-slot:disabled{cursor:default}
-.tg-ev{--c:var(--k-lesson);--bg:rgba(212,175,95,.3);position:absolute;left:4px;right:4px;z-index:1;border-radius:10px;border:1px solid color-mix(in srgb,var(--c) 55%,transparent);background:linear-gradient(180deg,var(--bg),color-mix(in srgb,var(--bg) 60%,transparent));box-shadow:inset 3px 0 0 var(--c),0 2px 6px rgba(0,0,0,.35);color:#FFF8EA;text-align:left;padding:4px 7px 4px 9px;overflow:hidden;display:flex;flex-direction:column;gap:1px;font-size:13px;line-height:1.3;cursor:pointer}
+.tg-ev{--c:var(--k-lesson);--bg:rgba(212,175,95,.3);position:absolute;left:4px;right:4px;z-index:1;border-radius:4px;border:1.5px solid var(--c);background:linear-gradient(color-mix(in srgb,var(--bg) 40%,transparent),color-mix(in srgb,var(--bg) 40%,transparent)),#14181B;color:#FFF8EA;text-align:left;padding:5px 7px;overflow:hidden;display:flex;flex-direction:column;gap:1px;font-size:13px;line-height:1.3;cursor:pointer}
 .tg-ev b{font-weight:700;white-space:nowrap}
 .tg-ev span{font-size:12px;color:#ECE3D0;white-space:nowrap}
-.tgrid.wk .tg-ev{left:2px;right:2px;border-radius:7px;padding:3px 1px 2px 4px;box-shadow:inset 2px 0 0 var(--c),0 1px 4px rgba(0,0,0,.35);font-size:11px;letter-spacing:-.04em;align-items:flex-start}
+.tgrid.wk .tg-ev{left:1px;right:1px;border-width:1px;padding:3px 1px 2px 3px;font-size:11px;letter-spacing:-.04em;align-items:flex-start}
 .tgrid.wk .tg-ev span{font:600 10px var(--f-num);color:#ECE3D0}
-@media (max-width:380px){.tgrid{--gut:29px}.tg-gut span{font-size:10px;right:3px}.tgrid.wk .tg-dh b{font-size:12px}.tgrid.wk .tg-dh span{width:23px;height:23px;font-size:12px}.tgrid.wk .tg-ev{left:1px;right:1px;padding:2px 0 2px 3px;border-radius:6px;font-size:10px}.tgrid.wk .tg-ev span{font-size:8.5px;letter-spacing:-.06em}}
+@media (max-width:380px){.tgrid{--gut:32px}.tg-gut span{font-size:9.5px;right:2px}.tg-dt span{font-size:17px}.tg-cnt i,.tg-cnt em{font-size:9px}.tgrid.wk .tg-ev{left:0;right:0;padding:2px 0 2px 2px;font-size:10px}.tgrid.wk .tg-ev span{font-size:8.5px;letter-spacing:-.06em}}
 .tg-ev.lane b,.tg-ev.lane span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.tg-ev.tight b{white-space:normal;word-break:break-all;line-height:1.2;text-overflow:clip}
+@media (max-width:380px){.tgrid.wk .tg-ev.tight{padding-left:1px;padding-right:0}.tgrid.wk .tg-ev.tight b{font-size:8.5px;letter-spacing:-.1em}}
 .tg-ev.k-bonus{--c:var(--k-bonus);--bg:rgba(127,168,142,.32)}
 .tg-ev.s-done{opacity:.6}
 .tg-ev.s-noshow{--c:var(--k-noshow);--bg:rgba(180,74,64,.3);right:45%}
@@ -632,15 +644,26 @@ body{margin:0}
 .shell .stack>.seg,.shell .stack>div>.seg{align-self:flex-start;width:fit-content;min-width:min(100%,420px)}
 .shell .seg button{padding-left:18px;padding-right:18px}.shell .card .seg button{padding-left:10px;padding-right:10px}
 .shell .tbl{font-size:14px}.shell .mdsplit .tbl{font-size:13px}.shell .mdsplit .tbl td,.shell .mdsplit .tbl th{padding-left:3px;padding-right:3px}
-/* 일정: 캘린더를 크게, 요청·일괄 잡기는 오른쪽 */
-.schedgrid{display:grid;grid-template-columns:minmax(0,1fr) 288px;grid-template-rows:auto 1fr;align-items:start}
-.schedgrid>*{grid-column:2}.schedgrid>.calcard{grid-column:1;grid-row:1/span 6}.schedgrid>.modal-bg{grid-column:1/-1}
-.shell .tgrid.wk{--gut:46px}
-.shell .tgrid.wk .tg-dh{flex-direction:row;justify-content:center;gap:6px;padding:10px 0}
-.shell .tgrid.wk .tg-task{font-size:11px;padding:0 6px}
-.shell .tgrid.wk .tg-ev{left:4px;right:4px;padding:4px 6px 3px 9px;font-size:13px;letter-spacing:0;box-shadow:inset 3px 0 0 var(--c),0 2px 6px rgba(0,0,0,.35)}
-.shell .tgrid.wk .tg-ev span{font-size:12px}
-.shell .tgrid.wk .tg-ev.lane{padding:3px 2px 3px 6px}.shell .tgrid.wk .tg-ev.lane span{font-size:11px}
+/* 일정: 캘린더를 전체 폭으로, 시간표 안에서 스크롤 */
+.shell .card.calcard{padding:20px 22px 14px}
+.calhead{gap:12px;margin-bottom:12px}.calhead h3{font-size:24px}.calgear{font-size:14px}
+.calbar.sched{flex-direction:row;align-items:center;gap:8px;border-bottom:1px solid var(--line);margin-bottom:14px}.calrow{display:contents}
+.caltabs{margin-right:auto;align-self:flex-end}.caltabs button{font-size:15px;padding:10px 12px 12px;margin-bottom:-1px}.caltabs i{font-size:12px}
+.calnav{order:1;gap:8px}.calby{order:2}.calbar.sched .seg{order:3}
+.calnav,.calby,.calbar.sched .seg{margin-bottom:10px}
+.calfab{right:40px;bottom:32px;width:58px;height:58px}
+.shell .tgrid{--gut:68px;max-height:max(420px,calc(100vh - 300px));overflow-y:auto}
+.tg-gut span{font-size:14px;right:10px}
+.tg-dt,.tgrid.dy .tg-dt{flex-direction:row;align-items:flex-end;justify-content:space-between;gap:4px;padding:14px 10px 8px}
+.tg-dt span,.tgrid.dy .tg-dt span{font-size:29px}.tg-dt b,.tgrid.dy .tg-dt b{font-size:13px}
+.tg-cnt,.tgrid.dy .tg-cnt{flex-direction:row;justify-content:space-between;gap:4px;padding:5px 10px 6px}
+.tg-cnt i,.tg-cnt em,.tgrid.dy .tg-cnt i,.tgrid.dy .tg-cnt em{font-size:11.5px;letter-spacing:-.02em}
+.tgrid.wk .tg-cnt i.zero{display:inline;opacity:.65}
+.shell .tgrid.dy .tg-cnt,.shell .tgrid.dy .tg-dt{justify-content:flex-start;gap:14px}.shell .tgrid.dy .tg-dt{align-items:baseline}
+.shell .tgrid.wk .tg-ev{left:3px;right:3px;border-width:1.5px;padding:5px 7px;font-size:14px;letter-spacing:0;gap:3px}
+.shell .tgrid.wk .tg-ev span{font-size:12.5px}
+.shell .tgrid.wk .tg-ev.lane{padding:5px 3px 3px 5px}.shell .tgrid.wk .tg-ev.lane b{font-size:13px}.shell .tgrid.wk .tg-ev.lane span{font-size:11.5px}
+.tg-tasks .tg-col{padding:6px}.tg-tk{padding:6px 8px;font-size:13.5px}.tg-tk span{font-size:12px}
 .shell .mcell{min-height:112px;padding:7px 6px 6px;gap:3px}
 .shell .mev{font-size:12px;letter-spacing:0;padding:1px 6px;text-align:left;overflow:hidden}.shell .mev.more{text-align:center}
 .shell .cal{gap:6px}.shell .cal-d{min-height:72px;padding:8px 0 6px}.shell .cal-d .t{font-size:12px;letter-spacing:0}
@@ -667,10 +690,9 @@ body{margin:0}
 .btn:not(:disabled):hover{filter:brightness(1.1)}
 }
 @media (min-width:1024px) and (max-width:1279px){
-.schedgrid{display:flex;align-items:stretch}
 .shell .mev{font-size:11px;letter-spacing:-.03em;padding:1px 3px}
-.shell .tgrid.wk .tg-ev{padding-left:7px}
-.shell .tgrid.wk .tg-dh{flex-direction:column;gap:3px}
+.shell .tgrid.wk .tg-ev.lane span{font-size:10.5px;letter-spacing:-.05em}.shell .tgrid.wk .tg-ev.lane{padding-left:4px}
+.tgrid.wk .tg-cnt{justify-content:flex-start;gap:8px;padding:5px 8px}.tgrid.wk .tg-cnt i.zero{display:none}
 .shell .tbl{font-size:13px}.shell .tbl td,.shell .tbl th{padding-left:4px;padding-right:4px}
 }
 @media (min-width:1440px){.shell .mdsplit .pcols{grid-template-columns:repeat(2,minmax(0,1fr))}}

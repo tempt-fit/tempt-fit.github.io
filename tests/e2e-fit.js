@@ -173,7 +173,7 @@ async function overflowCheck(p, tag) {
   const s1 = (await q1("select * from schedules where member_id=$1", [mid]))[0];
   ok(s1 && s1.kind === "lesson" && s1.package_id === pk.id && new Date(s1.starts_at).toISOString() === at(tmr, "10:00"), "수업 일정 저장 + 수업 패키지 자동 연결");
   ok((await count(`notifications where kind='schedule'`)) === 0, "아직 연결 안 된 회원에게는 알림 없음");
-  ok((await T.textContent("#cal-counts")).replace(/\s/g, "") === "수업1보강0과제0", "오른쪽 위 개수: 수업 1 · 보강 0 · 과제 0");
+  ok((await T.textContent("#cal-tabs")).replace(/\s/g, "") === "전체수업1보강0과제0", "위쪽 탭 개수: 수업 1 · 보강 0 · 과제 0");
   await shot(T, "t-day");
 
   // 일정 상세: 10분 단위로 바꾸기
@@ -197,7 +197,7 @@ async function overflowCheck(p, tag) {
   ok(true, "월간 날짜 누르면 일간으로");
 
   // 월간 일괄 잡기: 다음 달 1일·8일
-  await T.click('#bulk-members [data-m="박회원"]'); await T.waitForSelector("#bulk");
+  await T.click("#cal-add"); await T.click('#qa-members [data-m="박회원"]'); await T.click("#qa-bulk"); await T.waitForSelector("#bulk");
   await T.click('button[aria-label="다음 달"]');
   const nm = new Date(); nm.setMonth(nm.getMonth() + 1, 1); const ym = iso(nm).slice(0, 7);
   for (const dd of ["01", "08", "11"]) { await T.click(`#bulk-cal [data-date="${ym}-${dd}"]`); await T.click(`#bulk-times [data-t="19:00"]`); }
@@ -299,7 +299,7 @@ async function overflowCheck(p, tag) {
   // 회원: 일정 보기 → 취소 요청(사유)
   await tab(M, "schedule");
   if (!(await M.$("#cal-week"))) await M.click(".calbar .seg >> text=주간");
-  await M.click(".calbar >> text=오늘"); await shot(M, "m-week");
+  await M.click("#cal-now"); await shot(M, "m-week");
   if (!(await M.$(`[data-sch="${s1.id}"]`))) await M.click('button[aria-label="다음"]'); // 일요일엔 내일이 다음 주
   await M.click(`[data-sch="${s1.id}"]`); await M.waitForSelector("#sch-sheet");
   ok(!(await M.$("#sch-save")) && !(await M.$("#sch-del")), "회원은 일정을 고치거나 지울 수 없음 (화면)");
@@ -310,7 +310,7 @@ async function overflowCheck(p, tag) {
   await M.click("#sch-sheet >> text=닫기").catch(() => {});
 
   // 회원: 빈 칸 → 수업 일정 요청 (강사 고르기)
-  await M.click(".calbar .seg >> text=일간"); await M.click(".calbar >> text=오늘");
+  await M.click(".calbar .seg >> text=일간"); await M.click("#cal-now");
   const d3 = addD(3);
   for (let i = 0; i < 3; i++) await M.click('button[aria-label="다음"]');
   await M.click(`[data-slot="${d3} 19:00"]`); await M.waitForSelector("#req-book");
@@ -336,7 +336,7 @@ async function overflowCheck(p, tag) {
 
   // 노쇼: 지난 수업 체크 → 소진 유지, 다시 누르면 해제, 그 시간에 새로 잡기 가능
   await tab(T, "schedule"); await T.click(".calbar .seg >> text=일간");
-  await T.click(".calbar >> text=오늘"); await T.click('button[aria-label="이전"]');
+  await T.click("#cal-now"); await T.click('button[aria-label="이전"]');
   await T.click('[data-sch="past1"]'); await T.waitForSelector("#sch-noshow");
   await T.click("#sch-noshow"); await wait(800);
   ok((await q1("select status from schedules where id='past1'"))[0].status === "noshow", "노쇼 체크");
@@ -347,7 +347,7 @@ async function overflowCheck(p, tag) {
 
   // 지난 수업 → 운동 기록 쓰기 (미리 할 운동 이어짐)
   await q1("update schedules set plan=$1 where id='past1'", [JSON.stringify([{ id: "e1", kind: "strength", cat: "gym", exId: "bench", name: "벤치 프레스", mus: ["chest"], sets: [{ w: 40, r: 10, rir: 2 }] }])]);
-  await refresh(T); await tab(T, "schedule"); await T.click(".calbar >> text=오늘"); await T.click('button[aria-label="이전"]');
+  await refresh(T); await tab(T, "schedule"); await T.click("#cal-now"); await T.click('button[aria-label="이전"]');
   await T.click('[data-sch="past1"]'); await T.click("#sch-log"); await wait(600);
   ok((await T.inputValue("#s-date")) === yday && (await T.inputValue("#s-time")) === "09:00", "운동 기록 쓰기: 날짜·시각 채워짐");
   ok((await T.content()).includes("벤치프레스") && (await T.inputValue(".sets input")) === "40", "운동 기록 쓰기: 미리 정한 운동이 들어옴");
@@ -355,7 +355,7 @@ async function overflowCheck(p, tag) {
   ok((await count(`sessions where schedule_id='past1'`)) === 1, "운동 기록이 그 수업과 연결돼 저장");
 
   // 지난 수업 삭제 → 세션 복구
-  await tab(T, "schedule"); await T.click(".calbar >> text=오늘"); await T.click('button[aria-label="이전"]');
+  await tab(T, "schedule"); await T.click("#cal-now"); await T.click('button[aria-label="이전"]');
   await T.click('[data-sch="past1"]'); await T.click("#sch-del");
   ok((await T.textContent("#sch-sheet")).includes("복구"), "지난 수업 삭제 안내: 세션 복구");
   await T.click("#sch-del-ok"); await wait(900);
@@ -539,10 +539,10 @@ async function overflowCheck(p, tag) {
       }
     }
     // 창들
-    await tab(T, "schedule"); await T.click(".calbar .seg >> text=일간"); await T.click(".calbar >> text=오늘");
+    await tab(T, "schedule"); await T.click(".calbar .seg >> text=일간"); await T.click("#cal-now");
     for (let i = 0; i < 3; i++) await T.click('button[aria-label="다음"]');
     await T.click(`[data-sch]`); await T.waitForSelector("#sch-sheet"); await overflowCheck(T, `${w}px 일정 상세`); await shot(T, `t-sheet-${w}`); await T.click("#sch-sheet >> text=닫기");
-    await T.click('#bulk-members [data-m="박회원"]'); await T.click('button[aria-label="다음 달"]'); await T.click(`#bulk-cal [data-date="${ym}-15"]`); await overflowCheck(T, `${w}px 일괄 잡기`); await shot(T, `t-bulk-${w}`); await T.click("text=‹ 일정으로");
+    await T.click("#cal-add"); await T.click('#qa-members [data-m="박회원"]'); await T.click("#qa-bulk"); await T.click('button[aria-label="다음 달"]'); await T.click(`#bulk-cal [data-date="${ym}-15"]`); await overflowCheck(T, `${w}px 일괄 잡기`); await shot(T, `t-bulk-${w}`); await T.click("text=‹ 일정으로");
     await tab(M, "assign"); await M.click('[data-as="하체 홈트"] .asrow'); await overflowCheck(M, `${w}px 과제 도장`); await shot(M, `m-stamp-${w}`); await M.click("#as-sheet >> text=닫기");
     await M.click('[data-as="아침 스트레칭 20분"] .asrow'); await overflowCheck(M, `${w}px 자율학습 도장`); await M.click("#as-sheet >> text=닫기");
     await M.click('#as-src >> text=자율학습'); await overflowCheck(M, `${w}px 회원 자율학습 목록`); await M.click('#as-src >> text=전체');

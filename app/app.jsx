@@ -3126,14 +3126,11 @@ function countIn(sch, asg, from, to) {
   const live = sch.filter((s) => s.status !== "canceled" && inR(dayOf(s.at)));
   return { lesson: live.filter((s) => s.kind === "lesson").length, bonus: live.filter((s) => s.kind === "bonus").length, task: asg.filter((a) => inR(a.dueOn)).length };
 }
-function Counts({ c }) {
-  return <span className="cnts" id="cal-counts"><span className="cnt k-lesson">수업 <b>{c.lesson}</b></span><span className="cnt k-bonus">보강 <b>{c.bonus}</b></span><span className="cnt k-task">과제 <b>{c.task}</b></span></span>;
-}
 
 /* ───────── 일정 탭 ───────── */
 // 일정 첫 화면과 일간·주간·월간 순서. 계정(user_metadata.cal)에 저장해 다른 기기에서도 같음
 const CAL_VIEWS = { day: "일간", week: "주간", month: "월간" };
-const CAL_DEF = { first: "last", order: ["day", "week", "month"] }; // last = 마지막에 본 화면
+const CAL_DEF = { first: "last", order: ["month", "week", "day"] }; // last = 마지막에 본 화면
 const calSaved = {}; // 저장이 끝나기 전에 탭을 옮겨도 방금 고른 값이 보이게
 function calPref(user) {
   const c = calSaved[user.id] || (user.user_metadata || {}).cal || {};
@@ -3143,7 +3140,7 @@ function calPref(user) {
 function calFirst(user) {
   const { first } = calPref(user);
   if (first !== "last") return first;
-  const v = lsGet(KEY + ".calview"); return CAL_VIEWS[v] ? v : "day";
+  const v = lsGet(KEY + ".calview"); return CAL_VIEWS[v] ? v : window.innerWidth >= 1024 ? "week" : "day";
 }
 function CalSettings({ pref, onChange, err }) {
   const { first, order } = pref;
@@ -3166,7 +3163,7 @@ function CalSettings({ pref, onChange, err }) {
     </div>
   );
 }
-/* 캘린더 필터: 수업(수업·보강·과제)과 담당(강사). 끈 항목만 이 기기에 저장해서 새로 등록된 강사는 처음부터 보임 */
+/* 캘린더 필터: 위쪽 탭(전체·수업·보강·과제 중 하나)과 강사별보기(담당 강사 여럿). 끈 항목만 이 기기에 저장해서 새로 등록된 강사는 처음부터 보임 */
 const CAL_KINDS = [["lesson", "수업"], ["bonus", "보강"], ["task", "과제"]];
 // 담당에 나올 강사. 센터 관리자·마스터: 센터에 등록된 강사 모두, 회원: 내 일정을 잡은 강사들, 강사: 내 일정만 보므로 없음
 function useCalTrainers(own) {
@@ -3186,51 +3183,44 @@ function useCalFilter() {
   const trainers = useCalTrainers(own);
   const key = KEY + ".calfilter." + srv.user.id;
   const [off, setOff] = useState(() => { try { const v = JSON.parse(lsGet(key)); return Array.isArray(v) ? v : []; } catch (e) { return []; } });
+  const kinds = CAL_KINDS.map(([v]) => v), seen = kinds.filter((v) => !off.includes(v)), kind = seen.length === 1 ? seen[0] : "all"; // 예전에 체크박스로 둘만 켜 둔 값은 전체로
   const change = (ids, on) => { const v = [...off.filter((x) => !ids.includes(x)), ...(on ? [] : ids)]; setOff(v); lsSet(key, v.length ? JSON.stringify(v) : null); };
+  const setKind = (k) => { const v = [...off.filter((x) => !kinds.includes(x)), ...(k === "all" ? [] : kinds.filter((x) => x !== k))]; setOff(v); lsSet(key, v.length ? JSON.stringify(v) : null); };
   const byTrainer = trainers.length > 1; // 고를 강사가 한 명뿐이면 담당 줄이 필요 없음
-  const { sch, asg } = useMemo(() => {
+  const all = useMemo(() => {
     const ids = new Set(trainers.map((t) => t.id)), all = byTrainer && srv.profile.role !== "member";
     const pick = (list, mineOnly) => (all ? list.filter((x) => ids.has(x.trainerId)) : mineOnly).filter((x) => !byTrainer || !off.includes(x.trainerId));
-    return { sch: pick(db.schedules || [], own.sch).filter((s) => !off.includes(s.kind)), asg: off.includes("task") ? [] : pick(db.assignments || [], own.asg) };
+    return { sch: pick(db.schedules || [], own.sch), asg: pick(db.assignments || [], own.asg) };
   }, [db.schedules, db.assignments, own, trainers, off]);
-  return { own, sch, asg, off, change, trainers: byTrainer ? trainers : [] };
+  const sch = useMemo(() => (kind === "all" ? all.sch : all.sch.filter((s) => s.kind === kind)), [all, kind]);
+  const asg = kind === "all" || kind === "task" ? all.asg : [];
+  return { own, all, sch, asg, kind, setKind, off, change, trainers: byTrainer ? trainers : [] };
 }
-function CalFilter({ off, change, trainers }) {
+function CalTrainers({ off, change, trainers }) {
   const find = useListSearch(trainers, "cal-f-q", { ph: "강사 이름 검색", min: 6 }); // 강사가 적을 때는 한눈에 보여 검색창 없이
-  const row = (id, label, list, seen = list) => {
-    const ids = list.map(([v]) => v), all = ids.every((v) => !off.includes(v));
-    return (
-      <div className="calf-row" id={id} role="group" aria-label={label + " 필터"}>
-        <b className="small">{label}</b>
-        <div className="calf-opts">
-          <label className="check small"><input type="checkbox" data-f="all" checked={all} onChange={() => change(ids, !all)} />전체보기</label>
-          {seen.map(([v, name]) => <label key={v} className="check small"><input type="checkbox" data-f={v} checked={!off.includes(v)} onChange={(e) => change([v], e.target.checked)} />{name}</label>)}
-        </div>
-      </div>);
-  };
-  const opt = (t) => [t.id, t.name + (t.me ? " (나)" : "")];
-  const none = (ids) => ids.length > 0 && ids.every((v) => off.includes(v));
-  const empty = none(CAL_KINDS.map(([v]) => v)) ? "수업" : none(trainers.map((t) => t.id)) ? "담당" : "";
+  const ids = trainers.map((t) => t.id), all = ids.every((v) => !off.includes(v));
   return (
-    <div className="calfilter" id="cal-filter">
-      {row("cal-f-kind", "수업", CAL_KINDS)}
+    <div className="calfilter" id="cal-f-trainer" role="group" aria-label="강사별보기">
       {find.box}
-      {trainers.length > 0 && row("cal-f-trainer", "담당", trainers.map(opt), find.shown.map(opt))}
+      <div className="calf-opts">
+        <label className="check small"><input type="checkbox" data-f="all" checked={all} onChange={() => change(ids, !all)} />전체보기</label>
+        {find.shown.map((t) => <label key={t.id} className="check small"><input type="checkbox" data-f={t.id} checked={!off.includes(t.id)} onChange={(e) => change([t.id], e.target.checked)} />{t.name + (t.me ? " (나)" : "")}</label>)}
+      </div>
       {find.none}
-      {empty && <p className="small warn" id="cal-f-none">{empty}에서 고른 항목이 없어 일정이 보이지 않아요.</p>}
     </div>
   );
 }
-function BulkMembers({ onPick }) {
-  const { db, srv } = useStore();
-  const all = sortMembers(db.members.filter((m) => isMyMember(srv, m))), find = useListSearch(all, "bulk-q");
-  return <>{find.box}<div className="chips" id="bulk-members">{find.shown.map((m) => <button key={m.id} type="button" className="chip tog" data-m={m.name} onClick={() => onPick(m.id)}>{m.name}</button>)}
-    {!all.length && <span className="small muted">연결된 회원이 없어요. 회원 관리 탭에서 먼저 등록하세요.</span>}{find.none}</div></>;
+// 큰 날짜 제목. 숫자(일)만 굵게
+function CalTitle({ view, range }) {
+  const [a, b] = range, y = (d) => +d.slice(0, 4), m = (d) => +d.slice(5, 7), day = (d) => <b>{+d.slice(8)}일</b>;
+  if (view === "month") return <>{y(a)}년 <b>{m(a)}월</b></>;
+  if (view === "day") return <>{y(a)}년 {m(a)}월 {day(a)} {wdOf(a)}요일</>;
+  return <><span className="nw">{y(a)}년 {m(a)}월 {day(a)}</span> ~ <span className="nw">{y(b) !== y(a) ? y(b) + "년 " : ""}{m(b)}월 {day(b)}</span></>;
 }
 function ScheduleTab() {
   const { db, srv } = useStore();
   const role = srv.profile.role;
-  const { own, sch, asg, off, change, trainers } = useCalFilter();
+  const { own, all, sch, asg, kind, setKind, off, change, trainers } = useCalFilter();
   const mine = own.mine;
   const [view, setView] = useState(() => calFirst(srv.user));
   const [pref, setPref] = useState(() => calPref(srv.user));
@@ -3242,79 +3232,109 @@ function ScheduleTab() {
   };
   const [date, setDate] = useState(todayISO());
   const [open, setOpen] = useState(null);   // 일정 상세 (id 또는 {new})
-  const [quick, setQuick] = useState(null); // 빈 칸 터치 {date, time}
+  const [quick, setQuick] = useState(null); // 빈 칸 터치 {date, time}, + 버튼은 {date, time, free}
+  const [byT, setByT] = useState(false);    // 강사별보기 펼침
   const [bulk, setBulk] = useState(null);   // 일괄 잡기 {memberId}
   useEffect(() => { lsSet(KEY + ".calview", view); }, [view]);
   useTabCmd("tempt-cal", (x) => { if (x.date) setDate(x.date); if (x.view) setView(x.view); if (x.open) setOpen(x.open); if (x.bulk) setBulk(x.bulk); });
   const pending = (db.requests || []).filter((r) => r.status === "pending" && (role === "member" ? mine.has(r.memberId) : r.trainerId === srv.user.id));
   const range = view === "day" ? [date, date] : view === "week" ? [mondayOf(date), addDays(mondayOf(date), 6)] : [date.slice(0, 8) + "01", iso(new Date(+date.slice(0, 4), +date.slice(5, 7), 0))];
   const shift = (n) => setDate(view === "day" ? addDays(date, n) : view === "week" ? addDays(date, 7 * n) : iso(new Date(+date.slice(0, 4), +date.slice(5, 7) - 1 + n, 1)));
-  const title = view === "day" ? `${mdText(date)} ${wdOf(date)}요일` : view === "week" ? `${mdText(range[0])} – ${mdText(range[1])}` : `${+date.slice(0, 4)}년 ${+date.slice(5, 7)}월`;
   const tap = (d, t) => setQuick({ date: d, time: t });
   if (bulk) return <BulkSchedule memberId={bulk.memberId} onClose={() => setBulk(null)} />;
   const isMem = role === "member";
+  const c = countIn(all.sch, all.asg, range[0], range[1]);
+  const someOff = trainers.some((t) => off.includes(t.id)), noT = trainers.length > 0 && trainers.every((t) => off.includes(t.id));
+  // + 버튼: 보고 있는 기간에 오늘이 있으면 오늘 다음 정시, 아니면 그 기간 첫날 9시
+  const plus = () => {
+    const today = todayISO(), inR = today >= range[0] && today <= range[1], h = new Date().getHours() + 1;
+    const d = inR ? today : isMem && range[0] < today ? today : range[0];
+    setQuick({ date: d, time: d === today && h >= DAY_START && h < DAY_END ? `${pad2(h)}:00` : "09:00", free: true });
+  };
+  const goDay = (d) => { setDate(d); setView("day"); };
   return (
-    <div className={"stack" + (pending.length > 0 || !isMem ? " schedgrid" : "")}>
+    <div className="stack">
       {pending.length > 0 && <RequestList list={pending} />}
-      <Card title={title} tone="calcard" right={<Counts c={countIn(sch, asg, range[0], range[1])} />}>
-        <div className="calbar">
-          <Seg value={view} options={pref.order.map((v) => [v, CAL_VIEWS[v]])} onChange={setView} small />
-          <div className="row nowrap">
-            <button className="btn ghost small" aria-label="이전" onClick={() => shift(-1)}>‹</button>
-            <button className="btn ghost small" onClick={() => setDate(todayISO())}>오늘</button>
-            <button className="btn ghost small" aria-label="다음" onClick={() => shift(1)}>›</button>
-            <button className={"btn ghost small calgear" + (setting ? " on" : "")} id="cal-gear" aria-label="일정 화면 설정" aria-expanded={setting} onClick={() => { setSetting(!setting); setPrefErr(""); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg></button>
-          </div>
+      <Card tone="calcard">
+        <div className="calhead">
+          <h3 id="cal-title"><CalTitle view={view} range={range} /></h3>
+          <label className="caldrop" title="날짜 바로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+            <input type="date" id="cal-jump" aria-label="날짜 바로 가기" value={date} onClick={(e) => { try { e.target.showPicker(); } catch (x) { /* 지원하지 않는 브라우저는 기본 동작 */ } }} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
+          <button type="button" className={"calgear" + (setting ? " on" : "")} id="cal-gear" aria-label="달력 설정" aria-expanded={setting} onClick={() => { setSetting(!setting); setPrefErr(""); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" /></svg><span>달력 설정</span></button>
         </div>
         {setting && <CalSettings pref={pref} onChange={savePref} err={prefErr} />}
-        <CalFilter off={off} change={change} trainers={trainers} />
-        {view === "day" && <TimeGrid days={[date]} sch={sch} own={own.sch} asg={asg} onTap={tap} onOpen={setOpen} />}
-        {view === "week" && <TimeGrid days={Array.from({ length: 7 }, (_, i) => addDays(range[0], i))} sch={sch} own={own.sch} asg={asg} onTap={tap} onOpen={setOpen} onDay={(d) => { setDate(d); setView("day"); }} />}
-        {view === "month" && <MonthGrid ym={date.slice(0, 7)} sch={sch} asg={asg} onDay={(d) => { setDate(d); setView("day"); }} />}
+        <div className="calbar sched">
+          <div className="calrow">
+            <div className="caltabs" id="cal-tabs" role="tablist" aria-label="일정 종류">
+              {[["all", "전체"], ...CAL_KINDS].map(([v, l]) => <button key={v} type="button" role="tab" data-k={v} aria-selected={kind === v} className={kind === v ? "on" : ""} onClick={() => setKind(v)}>{l}{v !== "all" && <i>{c[v]}</i>}</button>)}
+            </div>
+            {trainers.length > 0 && <button type="button" className={"btn ghost small calby" + (byT || someOff ? " on" : "")} id="cal-by" aria-expanded={byT} onClick={() => setByT(!byT)}>강사별보기</button>}
+          </div>
+          <div className="calrow">
+            <div className="row nowrap calnav">
+              <button className="btn ghost small" aria-label="이전" onClick={() => shift(-1)}>‹</button>
+              <button className="btn ghost small" id="cal-now" onClick={() => setDate(todayISO())}>{{ day: "오늘", week: "이번주", month: "이번달" }[view]}</button>
+              <button className="btn ghost small" aria-label="다음" onClick={() => shift(1)}>›</button>
+            </div>
+            <Seg value={view} options={pref.order.map((v) => [v, CAL_VIEWS[v]])} onChange={setView} small />
+          </div>
+        </div>
+        {byT && trainers.length > 0 && <CalTrainers off={off} change={change} trainers={trainers} />}
+        {noT && <p className="small warn" id="cal-f-none">강사별보기에서 고른 강사가 없어 일정이 보이지 않아요.</p>}
+        {view === "month" ? <MonthGrid ym={date.slice(0, 7)} sch={sch} asg={asg} onDay={goDay} />
+          : <TimeGrid key={view} days={view === "day" ? [date] : Array.from({ length: 7 }, (_, i) => addDays(range[0], i))} sch={sch} own={own.sch} asg={asg} all={all} tasks={kind === "task"} onTap={tap} onOpen={setOpen} onDay={view === "week" ? goDay : null} />}
         <p className="small muted legend"><span className="lg k-lesson" />수업 <span className="lg k-bonus" />보강 <span className="lg k-task" />과제 기한 <span className="lg k-noshow" />노쇼</p>
-        <p className="small muted cal-hint" id="cal-hint">{isMem ? "빈 칸을 누르면 수업 일정을 요청해요" : "빈 칸 위쪽은 정시, 아래쪽은 30분에 잡아요"}</p>
+        <p className="small muted cal-hint" id="cal-hint">{kind === "task" && view !== "month" ? "과제를 누르면 과제 화면으로 가요" : isMem ? "빈 칸을 누르면 수업 일정을 요청해요" : "빈 칸 위쪽은 정시, 아래쪽은 30분에 잡아요"}</p>
       </Card>
-      {!isMem && <Card title="여러 날 한꺼번에 잡기">
-        <p className="small muted">회원을 고르면 월간 달력이 떠요. 날짜를 누르고 시간을 고르는 걸 반복해 한 번에 등록해요.</p>
-        <BulkMembers onPick={(memberId) => setBulk({ memberId })} />
-      </Card>}
+      <button type="button" className="calfab" id="cal-add" aria-label={isMem ? "수업 일정 요청하기" : "일정 추가"} onClick={plus}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
       {open && <ScheduleSheet id={open.id} draft={open.draft} onClose={() => setOpen(null)} />}
-      {quick && (isMem ? <RequestBook date={quick.date} time={quick.time} onClose={() => setQuick(null)} /> : <QuickAdd date={quick.date} time={quick.time} onClose={() => setQuick(null)} onMore={(dft) => { setQuick(null); setOpen({ draft: dft }); }} />)}
+      {quick && (isMem ? <RequestBook date={quick.date} time={quick.time} onClose={() => setQuick(null)} /> : <QuickAdd date={quick.date} time={quick.time} free={quick.free} onClose={() => setQuick(null)} onMore={(dft) => { setQuick(null); setOpen({ draft: dft }); }} onBulk={(memberId) => { setQuick(null); setBulk({ memberId }); }} />)}
     </div>
   );
 }
 
 /* 일간·주간: 왼쪽 시간 눈금 + 날짜 열. 칸 위쪽 반은 정시, 아래쪽 반은 30분 */
-const HOUR_PX = 52;
 // 같은 시간에 강사가 여럿이면 강사별로 나란히 (own = 필터와 상관없는 내 일정, 빈 칸 판단용)
 function lanesOf(list) {
   const out = {}; let group = [], end = 0;
-  const close = () => { const ts = [...new Set(group.map((s) => s.trainerId))]; group.forEach((s) => { out[s.id] = { i: ts.indexOf(s.trainerId), n: ts.length, ts }; }); group = []; };
+  const close = () => { const g = group, ts = [...new Set(group.map((s) => s.trainerId))]; group.forEach((s) => { out[s.id] = { i: ts.indexOf(s.trainerId), n: ts.length, ts, group: g }; }); group = []; };
   [...list].sort((a, b) => a.at - b.at).forEach((s) => { if (group.length && +s.at >= end) { close(); end = 0; } group.push(s); end = Math.max(end, +schEnd(s)); });
   close();
   return out;
 }
-function TimeGrid({ days, sch, own, asg, onTap, onOpen, onDay }) {
-  const wide = useWide();
+function TimeGrid({ days, sch, own, asg, all, tasks, onTap, onOpen, onDay }) {
+  const wide = useWide(), HOUR_PX = wide ? 76 : 56;
   const { db, srv } = useStore();
   const isMem = srv.profile.role === "member";
   const now = new Date(), today = todayISO();
   const hours = Array.from({ length: DAY_END - DAY_START }, (_, i) => DAY_START + i);
   const week = days.length > 1;
   const top = (d) => ((d.getHours() + d.getMinutes() / 60) - DAY_START) * HOUR_PX;
+  // 넓은 화면은 시간표 안에서만 스크롤: 오늘이 보이면 한 시간 전부터, 아니면 첫 일정부터
+  const box = useRef(null);
+  useEffect(() => {
+    if (!wide || !box.current) return;
+    const first = sch.filter((s) => s.status !== "canceled" && days.includes(dayOf(s.at))).reduce((a, s) => Math.min(a, s.at.getHours()), 24);
+    box.current.scrollTop = Math.max(0, (days.includes(today) ? now.getHours() - 1 : first < 24 ? first : 8) - DAY_START) * HOUR_PX;
+  }, [days[0], wide, tasks]);
   const busy = (date, t) => own.some((s) => { const st = schState(s, now); if (st === "canceled" || st === "noshow") return false; const a = atOf(date, t); return a >= s.at && a < schEnd(s); });
   return (
-    <div className={"tgrid" + (week ? " wk" : " dy")} id={week ? "cal-week" : "cal-day"}>
+    <div ref={box} style={{ "--hp": HOUR_PX + "px" }} className={"tgrid" + (week ? " wk" : " dy")} id={week ? "cal-week" : "cal-day"}>
       <div className="tg-head">
         <span className="tg-gut" />
-        {days.map((d) => { const due = asg.filter((a) => a.dueOn === d); return (
+        {days.map((d) => { const c = countIn(all.sch, all.asg, d, d); return (
           <button type="button" key={d} className={"tg-dh" + (d === today ? " today" : "") + wkEnd(d)} onClick={() => onDay && onDay(d)} disabled={!onDay} data-day={d}>
-            {week ? <><b>{WD_MON[(new Date(d + "T00:00").getDay() + 6) % 7]}</b><span>{+d.slice(8)}</span></> : <b>{mdText(d)} {wdOf(d)}</b>}
-            {due.length > 0 && <i className="tg-task" title="과제 기한">과제 {due.length}</i>}
+            <span className="tg-dt"><span>{+d.slice(8)}</span><b>{WD_MON[(new Date(d + "T00:00").getDay() + 6) % 7]}</b></span>
+            <span className="tg-cnt">{CAL_KINDS.map(([k, l]) => <i key={k} className={"k-" + k + (c[k] ? "" : " zero")}>{l} <em>{c[k]}</em></i>)}</span>
           </button>); })}
       </div>
-      <div className="tg-body" style={{ height: hours.length * HOUR_PX }}>
-        <div className="tg-gut">{hours.map((h) => <span key={h} style={{ top: (h - DAY_START) * HOUR_PX }}>{pad2(h)}</span>)}<span style={{ top: hours.length * HOUR_PX }}>00</span></div>
+      {tasks ? <div className="tg-body tg-tasks">
+        <div className="tg-gut" />
+        {days.map((d) => <div key={d} className={"tg-col" + (week ? wkEnd(d) : "") + (d === today && week ? " today" : "")}>
+          {asg.filter((a) => a.dueOn === d).map((a) => <button type="button" key={a.id} className={"tg-tk" + (a.doneAt ? " done" : "")} data-task={a.id} onClick={() => window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "assign" } }))}><b>{isMem ? a.title : memberName(db, a.memberId)}</b>{!isMem && <span>{a.title}</span>}</button>)}
+        </div>)}
+      </div> : <div className="tg-body" style={{ height: hours.length * HOUR_PX }}>
+        <div className="tg-gut">{hours.map((h) => <span key={h} style={{ top: (h - DAY_START) * HOUR_PX }}>{pad2(h)}:00</span>)}<span style={{ top: hours.length * HOUR_PX }}>00:00</span></div>
         {days.map((d) => (
           <div key={d} className={"tg-col" + (week ? wkEnd(d) : "") + (d === today && week ? " today" : "")} data-col={d}>
             {hours.map((h) => [0, 30].map((mm) => { const t = `${pad2(h)}:${mm ? "30" : "00"}`; return (
@@ -3323,22 +3343,29 @@ function TimeGrid({ days, sch, own, asg, onTap, onOpen, onDay }) {
             {((list) => { const lanes = lanesOf(list); return list.map((s) => {
               const st = schState(s, now), h = Math.max(18, (s.minutes / 60) * HOUR_PX - 2);
               const nm = isMem ? PEOPLE[s.trainerId]?.name || "강사" : memberName(db, s.memberId);
+              const tight = week && lanes[s.id].n > (wide ? 2 : 1); // 칸이 좁아 이름만 (시각은 왼쪽 눈금)
+              // 휴대폰 주간에서 강사 셋 이상이 겹치면 읽을 수 없으므로 개수로 묶고, 누르면 그날 일간으로
+              if (week && !wide && lanes[s.id].n > 2) {
+                const g = lanes[s.id].group; if (g[0] !== s) return null;
+                const bottom = Math.max(...g.map((x) => top(x.at) + (x.minutes / 60) * HOUR_PX));
+                return <button type="button" key={s.id} className="tg-ev k-lesson many" style={{ top: top(s.at) + 1, height: bottom - top(s.at) - 2 }} data-many={g.length} onClick={() => onDay(d)} aria-label={`${hm(s.at)} 일정 ${g.length}개, 일간으로 보기`}><b>{g.length}건</b><span>{hm(s.at)}</span></button>;
+              }
               const req = (db.requests || []).some((r) => r.kind === "cancel" && r.scheduleId === s.id && r.status === "pending");
               const other = !isMem && s.trainerId !== srv.user.id ? PEOPLE[s.trainerId]?.name || "강사" : "";
               // 다른 강사 수업만 있는 시간은 오른쪽을 비워 내 일정을 잡을 수 있게
               const { i, n, ts } = lanes[s.id], w = !isMem && !ts.includes(srv.user.id) && (!week || wide) ? 84 : 100;
               const lane = n > 1 || w < 100 ? { left: `calc(${(i * w) / n}% + ${week ? 1 : 4}px)`, width: `calc(${w / n}% - ${week ? 2 : 6}px)`, right: "auto" } : null;
               return (
-                <button type="button" key={s.id} className={`tg-ev k-${s.kind} s-${st}${lane ? " lane" : ""}`} style={{ top: top(s.at) + 1, height: h, ...lane }} data-sch={s.id} data-name={nm} data-trainer={s.trainerId}
+                <button type="button" key={s.id} className={`tg-ev k-${s.kind} s-${st}${lane ? " lane" : ""}${tight ? " tight" : ""}`} style={{ top: top(s.at) + 1, height: h, ...lane }} data-sch={s.id} data-name={nm} data-trainer={s.trainerId}
                   onClick={() => onOpen({ id: s.id })} aria-label={`${hm(s.at)} ${nm} ${SCH_KIND[s.kind]} ${STATE_NAME[st]}${other ? " 담당 " + other : ""}`}>
-                  <b>{week && (!wide || n > 1) ? tinyName(nm) : nm}</b>{!week && (n > 1 ? <span>{hm(s.at)} {other || SCH_KIND[s.kind]}</span> : <span>{hm(s.at)}–{hm(schEnd(s))} · {SCH_KIND[s.kind]}{st !== "planned" ? " · " + STATE_NAME[st] : ""}{other ? " · " + other : ""}</span>)}
-                  {week && <span>{hm(s.at)}{other && wide && n === 1 ? " " + other : ""}</span>}{req && <i className="ev-req">취소 요청</i>}
+                  <b>{week && (!wide || n > 1) ? tinyName(nm) : nm}</b>{!week && (n > 1 ? <span>{hm(s.at)} {other || SCH_KIND[s.kind]}</span> : <span>{hm(s.at)}–{hm(schEnd(s))}{other && !wide && s.kind === "lesson" ? "" : " · " + SCH_KIND[s.kind]}{st !== "planned" ? " · " + STATE_NAME[st] : ""}{other ? " · " + other : ""}</span>)}
+                  {week && !tight && <span>{hm(s.at)}{other && wide && n === 1 ? " " + other : ""}</span>}{req && <i className="ev-req">취소 요청</i>}
                 </button>);
             }); })(sch.filter((s) => dayOf(s.at) === d && s.status !== "canceled"))}
             {d === today && now.getHours() >= DAY_START && <i className="tg-now" style={{ top: top(now) }} />}
           </div>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -3376,11 +3403,11 @@ function MonthGrid({ ym, sch, asg, onDay, pick, picked }) {
   );
 }
 
-/* 빈 칸 터치: 회원 고르고 바로 잡기 (정시·30분), 자세히는 상세 화면에서 10분 단위 */
-function QuickAdd({ date, time, onClose, onMore }) {
+/* 빈 칸 터치·+ 버튼(free: 날짜와 시각도 고름): 회원 고르고 바로 잡기 (정시·30분), 자세히는 상세 화면에서 10분 단위, 여러 날은 월간 일괄 잡기로 */
+function QuickAdd({ date: date0, time, free, onClose, onMore, onBulk }) {
   const { db, srv } = useStore();
   const members = sortMembers(db.members.filter((m) => isMyMember(srv, m)));
-  const [mid, setMid] = useState(members.length === 1 ? members[0].id : ""), [kind, setKind] = useState("lesson"), [t, setT] = useState(time), [busy, setBusy] = useState(false);
+  const [mid, setMid] = useState(members.length === 1 ? members[0].id : ""), [kind, setKind] = useState("lesson"), [date, setDate] = useState(date0), [t, setT] = useState(time), [busy, setBusy] = useState(false);
   const find = useListSearch(members, "qa-q"), shown = find.shown;
   const st = mid ? pairStats(db, srv.user.id, mid) : null;
   const go = async () => {
@@ -3389,8 +3416,11 @@ function QuickAdd({ date, time, onClose, onMore }) {
     setBusy(false); if (ok) { alertMsg(`${memberName(db, mid)} 회원 ${SCH_KIND[kind]}을 ${mdText(date)} ${t}에 잡았어요.`); onClose(); }
   };
   return (
-    <Modal title={`${mdText(date)} ${wdOf(date)} · 일정 잡기`} onClose={onClose} id="quick-add">
-      <div className="field"><span>시작 시각</span><Seg value={t} options={[t.slice(0, 3) + "00", t.slice(0, 3) + "30"].map((x) => [x, x])} onChange={setT} small /></div>
+    <Modal title={free ? "일정 추가" : `${mdText(date)} ${wdOf(date)} · 일정 잡기`} onClose={onClose} id="quick-add">
+      {free ? <div className="form cols">
+        <Field label="날짜"><input id="qa-date" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></Field>
+        <Field label="시작 시각"><select id="qa-time" value={t} onChange={(e) => setT(e.target.value)}>{SLOTS30.map((x) => <option key={x}>{x}</option>)}</select></Field>
+      </div> : <div className="field"><span>시작 시각</span><Seg value={t} options={[t.slice(0, 3) + "00", t.slice(0, 3) + "30"].map((x) => [x, x])} onChange={setT} small /></div>}
       <div className="field"><span>유형</span><Seg value={kind} options={[["lesson", "수업"], ["bonus", "보강 (세션 안 씀)"]]} onChange={setKind} small /></div>
       <div className="field"><span>회원</span>
         {find.box}{find.none}
@@ -3402,6 +3432,7 @@ function QuickAdd({ date, time, onClose, onMore }) {
       <div className="row wrap">
         <button className="btn" id="qa-go" disabled={!mid || busy} onClick={go}>{busy ? "잠시만요…" : "잡기"}</button>
         <button className="btn ghost small" id="qa-more" disabled={!mid} onClick={() => onMore({ memberId: mid, kind, date, time: t, minutes: DEF_MIN })}>자세히</button>
+        <button className="btn ghost small" id="qa-bulk" disabled={!mid} onClick={() => onBulk(mid)}>여러 날 한꺼번에 잡기</button>
       </div>
     </Modal>
   );
@@ -4849,7 +4880,7 @@ const TOUR_STEPS = {
   ],
   trainer: [
     ["home", "홈", "오늘 수업, 재등록이 다가온 회원, 회원 기록 요약을 한눈에 봐요."],
-    ["schedule", "일정", "수업·보강을 잡고(빈 칸 누르기, 한 달 일괄 잡기), 회원 요청을 처리해요. ‘과제’에서 회원에게 운동 과제를 줘요."],
+    ["schedule", "일정", "수업·보강을 잡고(빈 칸이나 + 버튼, 여러 날 한꺼번에 잡기), 회원 요청을 처리해요. ‘과제’에서 회원에게 운동 과제를 줘요."],
     ["member", "회원 관리", "회원을 추가하면 초대 코드가 생겨요. 여기서 회원을 고르면 위쪽 운동·영양·분석이 그 회원 기록으로 바뀌어요. 회원마다 보유 상품을 보고 바로 추가할 수 있고, 소진률·재등록 예정도 여기 있어요."],
     ["workout", "회원 관리 › 운동", "고른 회원의 운동을 기록해요. 세트마다 무게·횟수·RIR을 적으면 1RM과 회복이 자동으로 계산돼요."],
     ["nutrition", "회원 관리 › 영양", "회원 목표에 맞는 하루 열량과 탄단지를 계산해요."],
