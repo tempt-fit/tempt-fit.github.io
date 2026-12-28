@@ -1298,22 +1298,20 @@ function useHoldings(on) {
     return out;
   }, [on, db.members, db.packages, db.schedules, srv && srv.act]);
 }
-function HoldRow({ h, name, onAdd }) {
+function HoldRow({ h }) {
   return (
     <div className="mhold">
       <div className="mhold-l">{h.live.slice(0, 2).map((p) => <span key={p.id} className="small" data-hold={p.productName || p.total + "회"}><b>{p.productName || p.total + "회 수업"}</b> <span className="nw">남은 <b className="gold">{p.remain}</b>/{p.total}회</span> <span className={"nw" + (p.daysLeft <= SOON_DAYS ? " warnc" : " muted")}>~{mdText(p.expiresOn)}</span></span>)}
         {h.live.length > 2 && <span className="small muted">외 {h.live.length - 2}개</span>}
         {h.none && <span className="small muted">{h.lost ? `기한이 지난 세션 ${h.lost}회` : "보유 상품 없음"}</span>}</div>
-      <button type="button" className="btn ghost small" data-act="hold-add" aria-label={(name || "회원") + " 상품 추가"} onClick={onAdd}>+ 상품</button>
     </div>
   );
 }
 function MemberBrowser({ onPick, onEdit, hold }) {
   const { db, srv, staff } = useStore();
-  const [q, setQ] = useState(""), [hf, setHf] = useState(""), [sell, setSell] = useState(null);
+  const [q, setQ] = useState(""), [hf, setHf] = useState("");
   const H = useHoldings(!!hold), hn = (k) => Object.values(H).filter((h) => h[k]).length;
   const list = sortMembers(db.members.filter((m) => matchMember(m, q) && (!hold || !hf || (H[m.id] && H[m.id][hf]))));
-  const sellTo = sell && db.members.find((m) => m.id === sell);
   const last = useMemo(() => { const o = {}; db.sessions.forEach((s) => { if (!o[s.memberId] || s.date > o[s.memberId]) o[s.memberId] = s.date; }); return o; }, [db.sessions]);
   const staffView = srv && srv.profile.role !== "member";
   return (
@@ -1336,11 +1334,10 @@ function MemberBrowser({ onPick, onEdit, hold }) {
                 <button type="button" className={"btn small" + (m.id === db.activeId ? " ghost" : "")} data-act="select" disabled={m.id === db.activeId} onClick={() => onPick(m.id)}>{m.id === db.activeId ? "선택됨" : "선택"}</button>
                 {onEdit && <button type="button" className="btn ghost small" data-act="edit" onClick={() => onEdit(m.id)}>수정</button>}
               </div>
-              {H[m.id] && <HoldRow h={H[m.id]} name={m.name} onAdd={() => setSell(m.id)} />}
+              {H[m.id] && <HoldRow h={H[m.id]} />}
             </li>
           ))}
         </ul>
-        {sellTo && <SellSheet member={sellTo} onClose={() => setSell(null)} />}
       </div>
   );
 }
