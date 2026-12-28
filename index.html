@@ -676,6 +676,11 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .paysum{border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}.paysum p{margin:6px 0 0}
 .paysum-h{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:12px 0 6px}.paysum-h b{font-size:22px;color:var(--gold-hi)}
 .paysum ul{list-style:none;margin:0;padding:0}.paysum li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}.paysum li b{white-space:nowrap}
+.payshow{margin:8px 0}.swrow{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:46px;border-top:1px solid var(--line);cursor:pointer;font-weight:600}.swrow span{min-width:0;overflow-wrap:anywhere}
+.switch{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:44px;height:26px;margin:0;padding:0;border:1px solid var(--line);border-radius:13px;background:var(--sunk);cursor:pointer;transition:background .15s}
+.switch::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:transform .15s}
+.switch:checked{background:var(--accent)}.switch:checked::after{transform:translateX(18px);background:var(--on-accent)}.switch:disabled{opacity:.6}
+.mypay{display:flex;flex-wrap:wrap;gap:10px 26px}.mypay>div{display:grid;gap:2px;min-width:0}.mypay b{font-size:20px;color:var(--gold-hi);white-space:nowrap}
 #st-ord{margin:8px 0}@media (min-width:1024px){#staff-tab .mdlist>.card+.card{margin-top:16px}}
 .ordlist{list-style:none;margin:10px 0;padding:0}.ordlist li{display:flex;align-items:center;gap:6px;padding:6px 2px;border-top:1px solid var(--line)}
 .ordlist li.drag{background:var(--accent-soft)}.ordname{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
@@ -5089,48 +5094,8 @@ function payBad(c) {
   if (n.tax.on && n.tax.rate > 100) return "\uACF5\uC81C\uC728\uC740 100% \uC774\uD558\uB85C \uC801\uC5B4 \uC8FC\uC138\uC694.";
   return "";
 }
-function payCalc(db, center, tid, conf, ym, all, now = /* @__PURE__ */ new Date()) {
-  const c = payNorm(conf), mids = new Set(db.members.filter((m) => (m.centers || []).includes(center)).map((m) => m.id));
-  const prods = new Map((db.products || []).map((p) => [p.id, p])), pkgs = new Map((db.packages || []).map((p) => [p.id, p]));
-  const cats = new Map((db.prodCats || []).map((x) => [x.id, x.name]));
-  const sizeOf = (p) => {
-    const g = p && prods.get(p.productId);
-    return g && g.share === "lesson" ? +g.shareN || 1 : 1;
-  };
-  const isTrial = (p) => {
-    const g = p && prods.get(p.productId);
-    return !!p && /체험/.test([p.productName, g && g.name, g && cats.get(g.cat)].join(" "));
-  };
-  const slots = /* @__PURE__ */ new Map();
-  (db.schedules || []).forEach((s) => {
-    if (s.trainerId !== tid || s.kind !== "lesson" || s.status === "canceled" || !mids.has(s.memberId) || !dayOf(s.at).startsWith(ym) || !all && schEnd(s) > now) return;
-    const k = s.at.getTime();
-    slots.set(k, [...slots.get(k) || [], s]);
-  });
-  const rows = /* @__PURE__ */ new Map(), add = (key, label, pay) => {
-    const r = rows.get(key) || { key, label, pay, n: 0 };
-    r.n++;
-    rows.set(key, r);
-  };
-  slots.forEach((L) => {
-    const came = L.filter((s) => c.absent || s.status !== "noshow").length;
-    if (!came) return;
-    const size = Math.max(L.length, ...L.map((s) => sizeOf(pkgs.get(s.packageId))));
-    if (size > 3) {
-      const g = c.group.find((x) => came >= x.from && came <= x.to);
-      add(g ? "g" + g.from : "g?", g ? `\uADF8\uB8F9 ${g.from}~${g.to}\uBA85` : "\uADF8\uB8F9 (\uAE08\uC561 \uC5C6\uB294 \uC778\uC6D0)", g ? g.pay : 0);
-      return;
-    }
-    const tr = L.some((s) => isTrial(pkgs.get(s.packageId)));
-    add((tr ? "t" : "p") + size, (tr ? "\uCCB4\uD5D8 " : "\uC218\uC5C5 ") + "1:" + size, (tr ? c.trial : c.priv)[size]);
-  });
-  const lessons = [...rows.values()].sort((a, b) => a.key.localeCompare(b.key)), lessonPay = lessons.reduce((a, r) => a + r.n * r.pay, 0);
-  const sold = (db.packages || []).filter((p) => p.trainerId === tid && mids.has(p.memberId) && p.createdAt && dayOf(new Date(p.createdAt)).startsWith(ym) && (c.inc.on === "all" || sizeOf(p) > 3 === (c.inc.on === "group")));
-  const sales = sold.reduce((a, p) => a + (p.price || 0), 0), over = c.inc.how && sales > c.inc.min;
-  const inc = !over ? 0 : c.inc.unit === "won" ? c.inc.val : Math.floor((c.inc.how === "over" ? sales - c.inc.min : sales) * c.inc.val / 100 + 1e-6);
-  const gross = c.base + lessonPay + inc, tax = c.tax.on ? Math.floor(gross * c.tax.rate / 100 + 1e-6) : 0;
-  return { c, lessons, count: lessons.reduce((a, r) => a + r.n, 0), lessonPay, sales, noPrice: sold.filter((p) => p.price == null).length, inc, gross, tax, net: gross - tax };
-}
+const PAY_FROM = "2027-01-05";
+const PayNotice = () => todayISO() < PAY_FROM ? /* @__PURE__ */ React.createElement("p", { className: "small warn", id: "pay-notice" }, "\uC9C1\uC6D0\uC758 \uAE09\uC5EC\uB294 \uAC1C\uC778\uC815\uBCF4\uCC98\uB9AC\uBC29\uCE68\uC774 \uBC14\uB00C\uB294 ", +PAY_FROM.slice(5, 7), "\uC6D4 ", +PAY_FROM.slice(8), "\uC77C\uBD80\uD130 \uB123\uC5B4 \uC8FC\uC138\uC694. \uADF8 \uC804\uC5D0\uB294 \uD654\uBA74\uB9CC \uB458\uB7EC\uBCF4\uC138\uC694.") : null;
 const PaySec = ({ no, title, desc, on, onToggle, id, children }) => /* @__PURE__ */ React.createElement("section", { className: "paysec", id }, /* @__PURE__ */ React.createElement("b", { className: "paysec-n", "aria-hidden": "true" }, no), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("header", null, /* @__PURE__ */ React.createElement("h4", null, title), onToggle && /* @__PURE__ */ React.createElement("label", { className: "check small" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: on, onChange: (e) => onToggle(e.target.checked) }), "\uD3EC\uD568")), desc && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, desc), children));
 const PayWon = ({ unit = "\uC6D0", ...rest }) => /* @__PURE__ */ React.createElement("span", { className: "paywon" }, /* @__PURE__ */ React.createElement(PriceInput, { ...rest }), unit && /* @__PURE__ */ React.createElement("i", null, unit));
 function PayForm({ value: v, onChange }) {
@@ -5171,7 +5136,7 @@ function useStaffData() {
       notes[x.trainer_id] = { phone: x.phone, memo: x.memo };
     });
     i.data.forEach((x) => {
-      notes[x.trainer_id] = { ...notes[x.trainer_id], info: x.info };
+      notes[x.trainer_id] = { ...notes[x.trainer_id], info: x.info, show: !!x.show_pay };
     });
     p.data.forEach((x) => {
       notes[x.trainer_id] = { ...notes[x.trainer_id], pay: x.cfg };
@@ -5204,7 +5169,38 @@ function PaySettings() {
       setSel(id);
     }
   };
-  return /* @__PURE__ */ React.createElement("div", { className: "mdsplit" }, /* @__PURE__ */ React.createElement("div", { className: "mdlist stack" }, /* @__PURE__ */ React.createElement(Card, { title: "\uADFC\uBB34 \uD615\uD0DC", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, srv.centerNames[srv.act]) }, /* @__PURE__ */ React.createElement("div", { className: "paytypes", id: "pay-types" }, types.map((t) => /* @__PURE__ */ React.createElement("button", { key: t.id, type: "button", "data-type": t.name, className: t === cur ? "on" : "", "aria-pressed": t === cur, onClick: () => setSel(t.id) }, /* @__PURE__ */ React.createElement("span", null, t.name), /* @__PURE__ */ React.createElement("small", { className: "muted" }, staffOf(t).length, "\uBA85")))), /* @__PURE__ */ React.createElement("div", { className: "addbar flat" }, /* @__PURE__ */ React.createElement("input", { id: "pay-new", "aria-label": "\uC0C8 \uADFC\uBB34 \uD615\uD0DC", placeholder: "\uC0C8 \uADFC\uBB34 \uD615\uD0DC", value: nm, maxLength: 20, onChange: (e) => setNm(e.target.value), onKeyDown: (e) => e.key === "Enter" && !e.nativeEvent.isComposing && add() }), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "pay-add", disabled: busy || !nm.trim(), onClick: add }, "\uCD94\uAC00")), err && /* @__PURE__ */ React.createElement("p", { className: "small errtxt", id: "pay-err" }, err))), cur && /* @__PURE__ */ React.createElement(PayTypeCard, { key: cur.id, t: cur, staff: staffOf(cur), notes: data.notes, only: types.length === 1, call, busy, load }));
+  return /* @__PURE__ */ React.createElement("div", { className: "mdsplit" }, /* @__PURE__ */ React.createElement("div", { className: "mdlist stack" }, /* @__PURE__ */ React.createElement(Card, { title: "\uADFC\uBB34 \uD615\uD0DC", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, srv.centerNames[srv.act]) }, /* @__PURE__ */ React.createElement("div", { className: "paytypes", id: "pay-types" }, types.map((t) => /* @__PURE__ */ React.createElement("button", { key: t.id, type: "button", "data-type": t.name, className: t === cur ? "on" : "", "aria-pressed": t === cur, onClick: () => setSel(t.id) }, /* @__PURE__ */ React.createElement("span", null, t.name), /* @__PURE__ */ React.createElement("small", { className: "muted" }, staffOf(t).length, "\uBA85")))), /* @__PURE__ */ React.createElement("div", { className: "addbar flat" }, /* @__PURE__ */ React.createElement("input", { id: "pay-new", "aria-label": "\uC0C8 \uADFC\uBB34 \uD615\uD0DC", placeholder: "\uC0C8 \uADFC\uBB34 \uD615\uD0DC", value: nm, maxLength: 20, onChange: (e) => setNm(e.target.value), onKeyDown: (e) => e.key === "Enter" && !e.nativeEvent.isComposing && add() }), /* @__PURE__ */ React.createElement("button", { className: "btn", id: "pay-add", disabled: busy || !nm.trim(), onClick: add }, "\uCD94\uAC00")), err && /* @__PURE__ */ React.createElement("p", { className: "small errtxt", id: "pay-err" }, err)), /* @__PURE__ */ React.createElement(PayVisible, { notes: data.notes, call, busy, load })), cur && /* @__PURE__ */ React.createElement(PayTypeCard, { key: cur.id, t: cur, staff: staffOf(cur), notes: data.notes, only: types.length === 1, call, busy, load }));
+}
+function PayVisible({ notes, call, busy, load }) {
+  const { srv } = useStore();
+  const L = srv.centerStaff.filter((s) => s.role === "trainer"), on = L.filter((s) => {
+    var _a;
+    return (_a = notes[s.id]) == null ? void 0 : _a.show;
+  }).length;
+  const set = async (tid, vis) => {
+    if (await call("save_pay_visible", { c: srv.act, tid, vis })) await load();
+  };
+  if (!L.length) return null;
+  return /* @__PURE__ */ React.createElement(Card, { title: "\uAC15\uC0AC\uC5D0\uAC8C \uAE09\uC5EC \uBCF4\uC774\uAE30", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, on, "/", L.length, "\uBA85 \uCF2C") }, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uCF1C\uBA74 \uAC15\uC0AC \uBCF8\uC778\uC774 \uC774\uBC88 \uB2EC \uC138\uC804\xB7\uC138\uD6C4 \uAE09\uC5EC\uC640 \uC218\uC5C5 \uD69F\uC218\uB97C \uBD10\uC694. \uB044\uBA74 \uC218\uC5C5 \uD69F\uC218\uB9CC \uBCF4\uC5EC\uC694."), /* @__PURE__ */ React.createElement("div", { className: "payshow", id: "pay-show" }, L.map((s) => {
+    var _a;
+    return /* @__PURE__ */ React.createElement("label", { key: s.id, className: "swrow", "data-show": s.name }, /* @__PURE__ */ React.createElement("span", null, s.name), /* @__PURE__ */ React.createElement("input", { type: "checkbox", role: "switch", className: "switch", checked: !!((_a = notes[s.id]) == null ? void 0 : _a.show), disabled: busy, onChange: (e) => set(s.id, e.target.checked) }));
+  })), L.length > 1 && /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", id: "pay-show-all", disabled: busy || on === L.length, onClick: () => set(null, true) }, "\uBAA8\uB450 \uCF1C\uAE30"), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", id: "pay-show-none", disabled: busy || !on, onClick: () => set(null, false) }, "\uBAA8\uB450 \uB044\uAE30")));
+}
+function MyPayCard() {
+  const { srv, db } = useStore();
+  const [rows, setRows] = useState(null);
+  useEffect(() => {
+    let live = true;
+    srv.sb.rpc("my_pay").then(({ data, error }) => {
+      if (live) setRows(error ? "bad" : data || []);
+    });
+    return () => {
+      live = false;
+    };
+  }, [db.schedules, db.packages]);
+  if (rows === "bad") return /* @__PURE__ */ React.createElement(Card, { title: "\uC774\uBC88 \uB2EC \uC218\uC5C5" }, /* @__PURE__ */ React.createElement("p", { className: "small errtxt" }, "\uC774\uBC88 \uB2EC \uC218\uC5C5\uC744 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694. \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694."));
+  if (!rows || !rows.length) return null;
+  return rows.map((r) => /* @__PURE__ */ React.createElement(Card, { key: r.center_id, title: `${+todayISO().slice(5, 7)}\uC6D4 \uC218\uC5C5${r.show_pay ? " \xB7 \uAE09\uC5EC" : ""}`, tone: "feature", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, r.center_name) }, /* @__PURE__ */ React.createElement("div", { className: "mypay", "data-mypay": r.center_name }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC218\uC5C5 \uD69F\uC218"), /* @__PURE__ */ React.createElement("b", { "data-k": "count" }, r.lessons, "\uD68C")), r.show_pay && r.gross != null && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC138\uC804"), /* @__PURE__ */ React.createElement("b", { "data-k": "gross" }, won(+r.gross))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC138\uD6C4"), /* @__PURE__ */ React.createElement("b", { "data-k": "net" }, won(+r.net))))), r.show_pay && r.gross == null && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uAD00\uB9AC\uC790\uAC00 \uC544\uC9C1 \uAE09\uC5EC\uB97C \uC815\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694."), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC624\uB298\uAE4C\uC9C0 \uB05D\uB09C \uC218\uC5C5 \uAE30\uC900\uC774\uC5D0\uC694.", r.planned > 0 ? ` \uC774\uBC88 \uB2EC\uC5D0 \uC608\uC815\uB41C \uC218\uC5C5\uC774 ${r.planned}\uD68C \uB354 \uC788\uC5B4\uC694.` : "", r.show_pay && r.gross != null ? " \uC608\uC0C1 \uAE08\uC561\uC774\uB77C \uC2E4\uC81C \uC9C0\uAE09\uC561\uACFC \uB2E4\uB97C \uC218 \uC788\uC5B4\uC694." : "")));
 }
 function PayTypeCard({ t, staff, notes, only, call, busy, load }) {
   const { srv } = useStore();
@@ -5221,7 +5217,7 @@ function PayTypeCard({ t, staff, notes, only, call, busy, load }) {
     setAll(false);
     setMsg("\uC800\uC7A5\uD588\uC5B4\uC694.");
   };
-  return /* @__PURE__ */ React.createElement(Card, { title: t.name, right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uC9C1\uC6D0 ", staff.length, "\uBA85") }, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uAD00\uB9AC\uC790\uB9CC \uBCFC \uC218 \uC788\uC5B4\uC694. \uC774 \uADFC\uBB34 \uD615\uD0DC\uC778 \uC9C1\uC6D0\uC758 \uAE09\uC5EC \uACC4\uC0B0\uC5D0 \uBC14\uB85C \uC4F0\uC5EC\uC694."), /* @__PURE__ */ React.createElement(Field, { label: "\uADFC\uBB34 \uD615\uD0DC \uC774\uB984" }, /* @__PURE__ */ React.createElement("input", { id: "pay-name", value: name, maxLength: 20, onChange: (e) => setName(e.target.value) })), /* @__PURE__ */ React.createElement(PayForm, { value: f, onChange: (x) => {
+  return /* @__PURE__ */ React.createElement(Card, { title: t.name, right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uC9C1\uC6D0 ", staff.length, "\uBA85") }, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uAD00\uB9AC\uC790\uB9CC \uBCF4\uACE0 \uACE0\uCE60 \uC218 \uC788\uC5B4\uC694. \uC774 \uADFC\uBB34 \uD615\uD0DC\uC778 \uC9C1\uC6D0\uC758 \uAE09\uC5EC \uACC4\uC0B0\uC5D0 \uBC14\uB85C \uC4F0\uC5EC\uC694."), /* @__PURE__ */ React.createElement(PayNotice, null), /* @__PURE__ */ React.createElement(Field, { label: "\uADFC\uBB34 \uD615\uD0DC \uC774\uB984" }, /* @__PURE__ */ React.createElement("input", { id: "pay-name", value: name, maxLength: 20, onChange: (e) => setName(e.target.value) })), /* @__PURE__ */ React.createElement(PayForm, { value: f, onChange: (x) => {
     setF(x);
     setMsg("");
   } }), staff.length > 0 && /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uC774 \uADFC\uBB34 \uD615\uD0DC\uC778 \uC9C1\uC6D0"), /* @__PURE__ */ React.createElement("div", { className: "chips", id: "pay-staff" }, staff.map((s) => {
@@ -5253,12 +5249,25 @@ function StaffPay({ t, note, types, locked, call, busy, onSaved }) {
     }
   };
   const ym = (last ? addDays(todayISO().slice(0, 8) + "01", -1) : todayISO()).slice(0, 7);
-  const r = eff && payCalc(db, srv.act, t.id, eff, ym, false), more = eff && !last ? payCalc(db, srv.act, t.id, eff, ym, true) : null;
+  const [calc, setCalc] = useState(null);
+  useEffect(() => {
+    let live = true;
+    setCalc(null);
+    if (!eff) return;
+    const get = (all) => srv.sb.rpc("staff_pay_calc", { c: srv.act, tid: t.id, ym, all_month: all });
+    Promise.all([get(false), last ? null : get(true)]).then(([a, b]) => {
+      if (live) setCalc(a.error || b && b.error ? { bad: true } : { r: a.data, more: b && b.data });
+    });
+    return () => {
+      live = false;
+    };
+  }, [k0, ym, db.schedules, db.packages]);
+  const { r, more } = calc || {};
   const line = (l, v, sub) => /* @__PURE__ */ React.createElement("li", { key: l }, /* @__PURE__ */ React.createElement("span", null, l, sub && /* @__PURE__ */ React.createElement("small", { className: "muted" }, " ", sub)), /* @__PURE__ */ React.createElement("b", null, v));
-  return /* @__PURE__ */ React.createElement("div", { className: "staffpay", id: "st-pay" }, /* @__PURE__ */ React.createElement("p", { className: "small muted", style: { marginTop: 12 } }, "\uAD00\uB9AC\uC790\uB9CC \uBCFC \uC218 \uC788\uC5B4\uC694. \uAC15\uC0AC\uC640 \uD68C\uC6D0\uC5D0\uAC8C\uB294 \uBCF4\uC774\uC9C0 \uC54A\uC544\uC694."), r ? /* @__PURE__ */ React.createElement("div", { className: "paysum", id: "pay-sum" }, /* @__PURE__ */ React.createElement(Seg, { value: last ? "last" : "now", options: [["now", "\uC774\uBC88 \uB2EC"], ["last", "\uC9C0\uB09C\uB2EC"]], onChange: (v) => setLast(v === "last"), small: true }), /* @__PURE__ */ React.createElement("div", { className: "paysum-h" }, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, +ym.slice(5), "\uC6D4 \uC608\uC0C1 \uAE09\uC5EC"), /* @__PURE__ */ React.createElement("b", { id: "pay-net" }, won(r.net))), /* @__PURE__ */ React.createElement("ul", null, line("\uAE30\uBCF8\uAE09", won(r.c.base)), r.lessons.map((x) => line(x.label, won(x.n * x.pay), `${won(x.pay)} \xD7 ${x.n}\uD68C`)), !r.lessons.length && line("\uC218\uC5C5\uB8CC", won(0), "\uB05D\uB09C \uC218\uC5C5 \uC5C6\uC74C"), r.c.inc.how && line("\uC778\uC13C\uD2F0\uBE0C", won(r.inc), `\uD310\uB9E4 ${won(r.sales)}`), r.c.tax.on && line("\uC138\uAE08 \uACF5\uC81C", "-" + won(r.tax), `${r.c.tax.rate}%`)), more && more.count > r.count && /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "pay-more" }, "\uB0A8\uC740 \uC608\uC815 \uC218\uC5C5 ", more.count - r.count, "\uD68C\uAE4C\uC9C0 \uB354\uD558\uBA74 ", won(more.net)), r.c.inc.how && r.noPrice > 0 && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uAC00\uACA9\uC744 \uC801\uC9C0 \uC54A\uC740 \uD310\uB9E4 ", r.noPrice, "\uAC74\uC740 \uBE60\uC84C\uC5B4\uC694."), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uB05D\uB09C \uC218\uC5C5\uAE4C\uC9C0 \uACC4\uC0B0\uD55C \uAE08\uC561\uC774\uC5D0\uC694. \uBCF4\uAC15\uC740 \uB123\uC9C0 \uC54A\uACE0, \uAC19\uC740 \uC2DC\uAC01 \uC218\uC5C5\uC740 \uD55C \uC218\uC5C5\uC73C\uB85C \uC138\uC694.")) : /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "pay-none" }, "\uADFC\uBB34 \uC815\uBCF4\uC5D0\uC11C \uADFC\uBB34 \uD615\uD0DC\uB97C \uACE0\uB974\uACE0 \uC800\uC7A5\uD558\uBA74 \uAE09\uC5EC\uAC00 \uACC4\uC0B0\uB3FC\uC694."), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uAE09\uC5EC \uC124\uC815"), /* @__PURE__ */ React.createElement("p", { className: "small", id: "pay-from" }, saved ? "\uC774 \uC9C1\uC6D0\uB9CC \uB530\uB85C \uC124\uC815\uD588\uC5B4\uC694." : type ? /* @__PURE__ */ React.createElement(React.Fragment, null, "\u2018", type.name, "\u2019 \uC124\uC815\uC744 \uB530\uB77C\uC694. ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => goTab("pay") }, "\uAE09\uC5EC \uC124\uC815 \uBCF4\uAE30")) : "\uC544\uC9C1 \uC815\uD55C \uC124\uC815\uC774 \uC5C6\uC5B4\uC694.")), !locked && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("label", { className: "check small", htmlFor: "pay-own" }, /* @__PURE__ */ React.createElement("input", { id: "pay-own", type: "checkbox", checked: own, onChange: (e) => {
+  return /* @__PURE__ */ React.createElement("div", { className: "staffpay", id: "st-pay" }, /* @__PURE__ */ React.createElement("p", { className: "small muted", style: { marginTop: 12 } }, "\uD68C\uC6D0\uC5D0\uAC8C\uB294 \uBCF4\uC774\uC9C0 \uC54A\uC544\uC694. ", t.role !== "trainer" ? "\uAD00\uB9AC\uC790\uB9CC \uBCFC \uC218 \uC788\uC5B4\uC694." : note.show ? "\uC774 \uAC15\uC0AC\uB294 \uC774\uBC88 \uB2EC \uC138\uC804\xB7\uC138\uD6C4 \uAE09\uC5EC\uB97C \uBCFC \uC218 \uC788\uC5B4\uC694." : "\uC774 \uAC15\uC0AC\uB294 \uC774\uBC88 \uB2EC \uC218\uC5C5 \uD69F\uC218\uB9CC \uBCFC \uC218 \uC788\uC5B4\uC694.", t.role === "trainer" && /* @__PURE__ */ React.createElement(React.Fragment, null, " ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", id: "pay-show-go", onClick: () => goTab("pay") }, "\uBCF4\uC774\uAE30 \uC124\uC815"))), eff && !r ? /* @__PURE__ */ React.createElement("p", { className: "small " + (calc && calc.bad ? "errtxt" : "muted") }, calc && calc.bad ? "\uAE09\uC5EC\uB97C \uACC4\uC0B0\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694." : "\uACC4\uC0B0\uD558\uB294 \uC911\u2026") : r ? /* @__PURE__ */ React.createElement("div", { className: "paysum", id: "pay-sum" }, /* @__PURE__ */ React.createElement(Seg, { value: last ? "last" : "now", options: [["now", "\uC774\uBC88 \uB2EC"], ["last", "\uC9C0\uB09C\uB2EC"]], onChange: (v) => setLast(v === "last"), small: true }), /* @__PURE__ */ React.createElement("div", { className: "paysum-h" }, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, +ym.slice(5), "\uC6D4 \uC608\uC0C1 \uAE09\uC5EC"), /* @__PURE__ */ React.createElement("b", { id: "pay-net" }, won(r.net))), /* @__PURE__ */ React.createElement("ul", null, line("\uAE30\uBCF8\uAE09", won(r.c.base)), r.lessons.map((x) => line(x.label, won(x.n * x.pay), `${won(x.pay)} \xD7 ${x.n}\uD68C`)), !r.lessons.length && line("\uC218\uC5C5\uB8CC", won(0), "\uB05D\uB09C \uC218\uC5C5 \uC5C6\uC74C"), r.c.inc.how && line("\uC778\uC13C\uD2F0\uBE0C", won(r.inc), `\uD310\uB9E4 ${won(r.sales)}`), r.c.tax.on && line("\uC138\uC804 \uD569\uACC4", won(r.gross)), r.c.tax.on && line("\uC138\uAE08 \uACF5\uC81C", "-" + won(r.tax), `${r.c.tax.rate}%`)), more && more.count > r.count && /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "pay-more" }, "\uB0A8\uC740 \uC608\uC815 \uC218\uC5C5 ", more.count - r.count, "\uD68C\uAE4C\uC9C0 \uB354\uD558\uBA74 ", won(more.net)), r.c.inc.how && r.noPrice > 0 && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uAC00\uACA9\uC744 \uC801\uC9C0 \uC54A\uC740 \uD310\uB9E4 ", r.noPrice, "\uAC74\uC740 \uBE60\uC84C\uC5B4\uC694."), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uB05D\uB09C \uC218\uC5C5\uAE4C\uC9C0 \uACC4\uC0B0\uD55C \uAE08\uC561\uC774\uC5D0\uC694. \uBCF4\uAC15\uC740 \uB123\uC9C0 \uC54A\uACE0, \uAC19\uC740 \uC2DC\uAC01 \uC218\uC5C5\uC740 \uD55C \uC218\uC5C5\uC73C\uB85C \uC138\uC694.")) : /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "pay-none" }, "\uADFC\uBB34 \uC815\uBCF4\uC5D0\uC11C \uADFC\uBB34 \uD615\uD0DC\uB97C \uACE0\uB974\uACE0 \uC800\uC7A5\uD558\uBA74 \uAE09\uC5EC\uAC00 \uACC4\uC0B0\uB3FC\uC694."), /* @__PURE__ */ React.createElement("div", { className: "field" }, /* @__PURE__ */ React.createElement("span", null, "\uAE09\uC5EC \uC124\uC815"), /* @__PURE__ */ React.createElement("p", { className: "small", id: "pay-from" }, saved ? "\uC774 \uC9C1\uC6D0\uB9CC \uB530\uB85C \uC124\uC815\uD588\uC5B4\uC694." : type ? /* @__PURE__ */ React.createElement(React.Fragment, null, "\u2018", type.name, "\u2019 \uC124\uC815\uC744 \uB530\uB77C\uC694. ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => goTab("pay") }, "\uAE09\uC5EC \uC124\uC815 \uBCF4\uAE30")) : "\uC544\uC9C1 \uC815\uD55C \uC124\uC815\uC774 \uC5C6\uC5B4\uC694.")), !locked && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("label", { className: "check small", htmlFor: "pay-own" }, /* @__PURE__ */ React.createElement("input", { id: "pay-own", type: "checkbox", checked: own, onChange: (e) => {
     setOwn(e.target.checked);
     setMsg("");
-  } }), /* @__PURE__ */ React.createElement("span", null, "\uC774 \uC9C1\uC6D0\uB9CC \uB530\uB85C \uC124\uC815")), own && /* @__PURE__ */ React.createElement(PayForm, { key: k0, value: f, onChange: (x) => {
+  } }), /* @__PURE__ */ React.createElement("span", null, "\uC774 \uC9C1\uC6D0\uB9CC \uB530\uB85C \uC124\uC815")), own && /* @__PURE__ */ React.createElement(PayNotice, null), own && /* @__PURE__ */ React.createElement(PayForm, { key: k0, value: f, onChange: (x) => {
     setF(x);
     setMsg("");
   } }), (own || dirty || msg) && /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("button", { className: "btn small", id: "st-pay-save", disabled: busy || !dirty || own && !!payBad(f), onClick: save }, "\uC800\uC7A5"), msg && !dirty && /* @__PURE__ */ React.createElement("span", { className: "small muted", id: "st-pay-msg" }, msg))));
@@ -5710,7 +5719,7 @@ const TOUR_STEPS = {
     ["workout", "\uD68C\uC6D0 \uAD00\uB9AC \u203A \uC6B4\uB3D9", "\uACE0\uB978 \uD68C\uC6D0\uC758 \uC6B4\uB3D9\uC744 \uAE30\uB85D\uD574\uC694. \uC138\uD2B8\uB9C8\uB2E4 \uBB34\uAC8C\xB7\uD69F\uC218\xB7RIR\uC744 \uC801\uC73C\uBA74 1RM\uACFC \uD68C\uBCF5\uC774 \uC790\uB3D9\uC73C\uB85C \uACC4\uC0B0\uB3FC\uC694."],
     ["nutrition", "\uD68C\uC6D0 \uAD00\uB9AC \u203A \uC601\uC591", "\uD68C\uC6D0 \uBAA9\uD45C\uC5D0 \uB9DE\uB294 \uD558\uB8E8 \uC5F4\uB7C9\uACFC \uD0C4\uB2E8\uC9C0\uB97C \uACC4\uC0B0\uD574\uC694."],
     ["stats", "\uD68C\uC6D0 \uAD00\uB9AC \u203A \uBD84\uC11D", "\uD68C\uC6D0\uC758 \uC2EC\uBC15 \uC874\uACFC \uBD80\uC704\uBCC4 \uD68C\uBCF5(\uC2E0\uCCB4 \uADF8\uB9BC)\uC744 \uBD10\uC694."],
-    ["staff", "\uAC15\uC0AC", "\uC0AC\uC9C4\xB7\uACBD\uB825\xB7\uC790\uACA9 \uAC19\uC740 \uAC15\uC0AC \uD504\uB85C\uD544\uC744 \uC62C\uB9AC\uACE0 \uACE0\uCCD0\uC694. \uB2F4\uB2F9 \uD68C\uC6D0\uC5D0\uAC8C \uBCF4\uC5EC\uC694."]
+    ["staff", "\uAC15\uC0AC", "\uC774\uBC88 \uB2EC \uC218\uC5C5 \uD69F\uC218\uB97C \uBCF4\uACE0, \uC0AC\uC9C4\xB7\uACBD\uB825\xB7\uC790\uACA9 \uAC19\uC740 \uAC15\uC0AC \uD504\uB85C\uD544\uC744 \uC62C\uB9AC\uACE0 \uACE0\uCCD0\uC694. \uD504\uB85C\uD544\uC740 \uB2F4\uB2F9 \uD68C\uC6D0\uC5D0\uAC8C \uBCF4\uC5EC\uC694."]
   ]
 };
 const TOUR_ADMIN = [
@@ -6257,7 +6266,7 @@ function App() {
       if (cur === "usage") return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "sub-member" }, subSeg("member"), /* @__PURE__ */ React.createElement(UsageTab, null));
       if (cur === "lesson") return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "sub-member" }, subSeg("member"), /* @__PURE__ */ React.createElement(LessonTab, null));
       if (cur === "pay" && srv.admin) return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "staff-tab" }, subSeg("staff"), srv.act === NO_CENTER ? /* @__PURE__ */ React.createElement(PickCenter, { what: "\uAE09\uC5EC\uB97C \uC124\uC815\uD560" }) : /* @__PURE__ */ React.createElement(PaySettings, { key: srv.act }));
-      if (cur === "staff" || cur === "pay") return srv.admin ? /* @__PURE__ */ React.createElement("div", { className: "stack", id: "staff-tab" }, subSeg("staff"), /* @__PURE__ */ React.createElement(StaffTab, null)) : /* @__PURE__ */ React.createElement(TrainerProfileForm, { tid: srv.user.id, preview: true });
+      if (cur === "staff" || cur === "pay") return srv.admin ? /* @__PURE__ */ React.createElement("div", { className: "stack", id: "staff-tab" }, subSeg("staff"), /* @__PURE__ */ React.createElement(StaffTab, null)) : /* @__PURE__ */ React.createElement("div", { className: "stack", id: "my-staff" }, /* @__PURE__ */ React.createElement(MyPayCard, null), /* @__PURE__ */ React.createElement(TrainerProfileForm, { tid: srv.user.id, preview: true }));
       if (cur === "products" || cur === "prodmake") return /* @__PURE__ */ React.createElement("div", { className: "stack", id: "products-tab" }, subSeg("products"), srv.act === NO_CENTER ? /* @__PURE__ */ React.createElement(PickCenter, { what: "\uC0C1\uD488\uC744 \uAD00\uB9AC\uD560" }) : cur === "products" ? /* @__PURE__ */ React.createElement(LessonTab, { key: srv.act }) : /* @__PURE__ */ React.createElement(ProductAdmin, { key: srv.act }));
       if (cur === "admin") return /* @__PURE__ */ React.createElement("div", { className: "stack" }, /* @__PURE__ */ React.createElement(MasterAdmins, null));
       if (srv.wantAdmin) return /* @__PURE__ */ React.createElement(AdminActivate, null);

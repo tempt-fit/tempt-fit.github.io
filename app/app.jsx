@@ -4556,7 +4556,8 @@ function PickMembers({ members, who, busy, onAssign, onClose }) {
 
 /* ───────── 급여 설정 (관리자만) ─────────
    근무 형태(pay_types)마다 급여 설정이 있고, 직원은 직원 정보의 '근무 형태'를 따름. 따로 설정한 직원만 staff_pay에 자기 설정이 있음.
-   급여 금액은 저장하지 않고 일정(schedules)과 판매한 상품(packages)으로 계산. 서버의 pay_clean과 같은 모양 */
+   급여 금액은 저장하지 않고 서버의 pay_calc가 일정과 판매한 상품으로 계산. 설정은 서버의 pay_clean과 같은 모양.
+   강사 본인에게는 이번 달 수업 횟수만, 관리자가 켠 강사는 세전·세후까지 보임(MyPayCard, 서버 my_pay) */
 const PAY_SIZE = [["1", "개인 수업 (1:1)"], ["2", "듀엣 수업 (1:2)"], ["3", "트리플 수업 (1:3)"]];
 const PAY_TAX = [3.3, 3.4];
 const payN = (v) => { const n = parseFloat(v); return n > 0 ? n : 0; };
@@ -4576,35 +4577,9 @@ function payBad(c) {
   if (n.tax.on && n.tax.rate > 100) return "공제율은 100% 이하로 적어 주세요.";
   return "";
 }
-/* 한 달 급여 계산. 수업: 취소를 뺀 그 센터 회원의 수업(보강 제외), 같은 시각에 시작한 수업은 한 수업으로 봄.
-   인원: 같은 시각 회원 수와 상품의 레슨 공유 인원 중 큰 쪽. 4명부터 그룹. 체험: 상품이나 종목 이름에 '체험'이 있는 것. 판매: 그 달에 판매한 이 강사의 상품 */
-function payCalc(db, center, tid, conf, ym, all, now = new Date()) {
-  const c = payNorm(conf), mids = new Set(db.members.filter((m) => (m.centers || []).includes(center)).map((m) => m.id));
-  const prods = new Map((db.products || []).map((p) => [p.id, p])), pkgs = new Map((db.packages || []).map((p) => [p.id, p]));
-  const cats = new Map((db.prodCats || []).map((x) => [x.id, x.name]));
-  const sizeOf = (p) => { const g = p && prods.get(p.productId); return g && g.share === "lesson" ? +g.shareN || 1 : 1; };
-  const isTrial = (p) => { const g = p && prods.get(p.productId); return !!p && /체험/.test([p.productName, g && g.name, g && cats.get(g.cat)].join(" ")); };
-  const slots = new Map();
-  (db.schedules || []).forEach((s) => {
-    if (s.trainerId !== tid || s.kind !== "lesson" || s.status === "canceled" || !mids.has(s.memberId) || !dayOf(s.at).startsWith(ym) || (!all && schEnd(s) > now)) return;
-    const k = s.at.getTime(); slots.set(k, [...(slots.get(k) || []), s]);
-  });
-  const rows = new Map(), add = (key, label, pay) => { const r = rows.get(key) || { key, label, pay, n: 0 }; r.n++; rows.set(key, r); };
-  slots.forEach((L) => {
-    const came = L.filter((s) => c.absent || s.status !== "noshow").length;
-    if (!came) return;
-    const size = Math.max(L.length, ...L.map((s) => sizeOf(pkgs.get(s.packageId))));
-    if (size > 3) { const g = c.group.find((x) => came >= x.from && came <= x.to); add(g ? "g" + g.from : "g?", g ? `그룹 ${g.from}~${g.to}명` : "그룹 (금액 없는 인원)", g ? g.pay : 0); return; }
-    const tr = L.some((s) => isTrial(pkgs.get(s.packageId)));
-    add((tr ? "t" : "p") + size, (tr ? "체험 " : "수업 ") + "1:" + size, (tr ? c.trial : c.priv)[size]);
-  });
-  const lessons = [...rows.values()].sort((a, b) => a.key.localeCompare(b.key)), lessonPay = lessons.reduce((a, r) => a + r.n * r.pay, 0);
-  const sold = (db.packages || []).filter((p) => p.trainerId === tid && mids.has(p.memberId) && p.createdAt && dayOf(new Date(p.createdAt)).startsWith(ym) && (c.inc.on === "all" || (sizeOf(p) > 3) === (c.inc.on === "group")));
-  const sales = sold.reduce((a, p) => a + (p.price || 0), 0), over = c.inc.how && sales > c.inc.min;
-  const inc = !over ? 0 : c.inc.unit === "won" ? c.inc.val : Math.floor((c.inc.how === "over" ? sales - c.inc.min : sales) * c.inc.val / 100 + 1e-6);
-  const gross = c.base + lessonPay + inc, tax = c.tax.on ? Math.floor(gross * c.tax.rate / 100 + 1e-6) : 0;
-  return { c, lessons, count: lessons.reduce((a, r) => a + r.n, 0), lessonPay, sales, noPrice: sold.filter((p) => p.price == null).length, inc, gross, tax, net: gross - tax };
-}
+// 개인정보처리방침에 급여 설정이 들어가는 날. 그 전에는 직원별 금액을 넣지 않도록 안내 (지나면 저절로 사라짐)
+const PAY_FROM = "2027-01-05";
+const PayNotice = () => (todayISO() < PAY_FROM ? <p className="small warn" id="pay-notice">직원의 급여는 개인정보처리방침이 바뀌는 {+PAY_FROM.slice(5, 7)}월 {+PAY_FROM.slice(8)}일부터 넣어 주세요. 그 전에는 화면만 둘러보세요.</p> : null);
 const PaySec = ({ no, title, desc, on, onToggle, id, children }) => (
   <section className="paysec" id={id}>
     <b className="paysec-n" aria-hidden="true">{no}</b>
@@ -4677,7 +4652,7 @@ function useStaffData() {
     if (n.error || i.error || t.error || p.error) { setBad(true); return; }
     const notes = {};
     n.data.forEach((x) => { notes[x.trainer_id] = { phone: x.phone, memo: x.memo }; });
-    i.data.forEach((x) => { notes[x.trainer_id] = { ...notes[x.trainer_id], info: x.info }; });
+    i.data.forEach((x) => { notes[x.trainer_id] = { ...notes[x.trainer_id], info: x.info, show: !!x.show_pay }; });
     p.data.forEach((x) => { notes[x.trainer_id] = { ...notes[x.trainer_id], pay: x.cfg }; });
     setData({ notes, types: t.data.slice().sort((a, b) => a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))) });
   };
@@ -4702,10 +4677,43 @@ function PaySettings() {
         <div className="paytypes" id="pay-types">{types.map((t) => <button key={t.id} type="button" data-type={t.name} className={t === cur ? "on" : ""} aria-pressed={t === cur} onClick={() => setSel(t.id)}><span>{t.name}</span><small className="muted">{staffOf(t).length}명</small></button>)}</div>
         <div className="addbar flat"><input id="pay-new" aria-label="새 근무 형태" placeholder="새 근무 형태" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="pay-add" disabled={busy || !nm.trim()} onClick={add}>추가</button></div>
         {err && <p className="small errtxt" id="pay-err">{err}</p>}
-      </Card></div>
+      </Card>
+      <PayVisible notes={data.notes} call={call} busy={busy} load={load} /></div>
       {cur && <PayTypeCard key={cur.id} t={cur} staff={staffOf(cur)} notes={data.notes} only={types.length === 1} call={call} busy={busy} load={load} />}
     </div>
   );
+}
+/* 강사별로 급여를 본인에게 보일지. 끄면 이번 달 수업 횟수만, 켜면 세전·세후까지 */
+function PayVisible({ notes, call, busy, load }) {
+  const { srv } = useStore();
+  const L = srv.centerStaff.filter((s) => s.role === "trainer"), on = L.filter((s) => notes[s.id]?.show).length;
+  const set = async (tid, vis) => { if (await call("save_pay_visible", { c: srv.act, tid, vis })) await load(); };
+  if (!L.length) return null;
+  return (
+    <Card title="강사에게 급여 보이기" right={<span className="muted small">{on}/{L.length}명 켬</span>}>
+      <p className="small muted">켜면 강사 본인이 이번 달 세전·세후 급여와 수업 횟수를 봐요. 끄면 수업 횟수만 보여요.</p>
+      <div className="payshow" id="pay-show">{L.map((s) => <label key={s.id} className="swrow" data-show={s.name}><span>{s.name}</span><input type="checkbox" role="switch" className="switch" checked={!!notes[s.id]?.show} disabled={busy} onChange={(e) => set(s.id, e.target.checked)} /></label>)}</div>
+      {L.length > 1 && <div className="row"><button type="button" className="btn ghost small" id="pay-show-all" disabled={busy || on === L.length} onClick={() => set(null, true)}>모두 켜기</button><button type="button" className="btn ghost small" id="pay-show-none" disabled={busy || !on} onClick={() => set(null, false)}>모두 끄기</button></div>}
+    </Card>
+  );
+}
+/* 강사 본인: 이번 달 수업 횟수, 관리자가 켜면 세전·세후까지. 무엇을 보낼지는 서버(my_pay)가 정함 */
+function MyPayCard() {
+  const { srv, db } = useStore();
+  const [rows, setRows] = useState(null);
+  useEffect(() => { let live = true; srv.sb.rpc("my_pay").then(({ data, error }) => { if (live) setRows(error ? "bad" : data || []); }); return () => { live = false; }; }, [db.schedules, db.packages]);
+  if (rows === "bad") return <Card title="이번 달 수업"><p className="small errtxt">이번 달 수업을 불러오지 못했어요. 새로고침해 주세요.</p></Card>;
+  if (!rows || !rows.length) return null;
+  return rows.map((r) => (
+    <Card key={r.center_id} title={`${+todayISO().slice(5, 7)}월 수업${r.show_pay ? " · 급여" : ""}`} tone="feature" right={<span className="muted small">{r.center_name}</span>}>
+      <div className="mypay" data-mypay={r.center_name}>
+        <div><span className="small muted">수업 횟수</span><b data-k="count">{r.lessons}회</b></div>
+        {r.show_pay && r.gross != null && <><div><span className="small muted">세전</span><b data-k="gross">{won(+r.gross)}</b></div><div><span className="small muted">세후</span><b data-k="net">{won(+r.net)}</b></div></>}
+      </div>
+      {r.show_pay && r.gross == null && <p className="small muted">관리자가 아직 급여를 정하지 않았어요.</p>}
+      <p className="small muted">오늘까지 끝난 수업 기준이에요.{r.planned > 0 ? ` 이번 달에 예정된 수업이 ${r.planned}회 더 있어요.` : ""}{r.show_pay && r.gross != null ? " 예상 금액이라 실제 지급액과 다를 수 있어요." : ""}</p>
+    </Card>
+  ));
 }
 function PayTypeCard({ t, staff, notes, only, call, busy, load }) {
   const { srv } = useStore();
@@ -4719,7 +4727,8 @@ function PayTypeCard({ t, staff, notes, only, call, busy, load }) {
   };
   return (
     <Card title={t.name} right={<span className="muted small">직원 {staff.length}명</span>}>
-      <p className="small muted">관리자만 볼 수 있어요. 이 근무 형태인 직원의 급여 계산에 바로 쓰여요.</p>
+      <p className="small muted">관리자만 보고 고칠 수 있어요. 이 근무 형태인 직원의 급여 계산에 바로 쓰여요.</p>
+      <PayNotice />
       <Field label="근무 형태 이름"><input id="pay-name" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} /></Field>
       <PayForm value={f} onChange={(x) => { setF(x); setMsg(""); }} />
       {staff.length > 0 && <div className="field"><span>이 근무 형태인 직원</span><div className="chips" id="pay-staff">{staff.map((s) => <span key={s.id} className="chip t"><button type="button" className="linkbtn" onClick={() => openStaff(s.id, "pay")}>{s.name}</button>{notes[s.id]?.pay ? " · 따로 설정" : ""}</span>)}</div></div>}
@@ -4744,12 +4753,20 @@ function StaffPay({ t, note, types, locked, call, busy, onSaved }) {
   const dirty = own !== !!saved || (own && !paySame(f, saved));
   const save = async () => { setMsg(""); if (await call("save_staff_pay", { c: srv.act, tid: t.id, conf: own ? payNorm(f) : null })) { await onSaved(); setMsg("저장했어요."); } };
   const ym = (last ? addDays(todayISO().slice(0, 8) + "01", -1) : todayISO()).slice(0, 7);
-  const r = eff && payCalc(db, srv.act, t.id, eff, ym, false), more = eff && !last ? payCalc(db, srv.act, t.id, eff, ym, true) : null;
+  const [calc, setCalc] = useState(null); // { r: 끝난 수업까지, more: 예정까지 }
+  useEffect(() => {
+    let live = true; setCalc(null);
+    if (!eff) return;
+    const get = (all) => srv.sb.rpc("staff_pay_calc", { c: srv.act, tid: t.id, ym, all_month: all });
+    Promise.all([get(false), last ? null : get(true)]).then(([a, b]) => { if (live) setCalc(a.error || (b && b.error) ? { bad: true } : { r: a.data, more: b && b.data }); });
+    return () => { live = false; };
+  }, [k0, ym, db.schedules, db.packages]);
+  const { r, more } = calc || {};
   const line = (l, v, sub) => <li key={l}><span>{l}{sub && <small className="muted"> {sub}</small>}</span><b>{v}</b></li>;
   return (
     <div className="staffpay" id="st-pay">
-      <p className="small muted" style={{ marginTop: 12 }}>관리자만 볼 수 있어요. 강사와 회원에게는 보이지 않아요.</p>
-      {r ? <div className="paysum" id="pay-sum">
+      <p className="small muted" style={{ marginTop: 12 }}>회원에게는 보이지 않아요. {t.role !== "trainer" ? "관리자만 볼 수 있어요." : note.show ? "이 강사는 이번 달 세전·세후 급여를 볼 수 있어요." : "이 강사는 이번 달 수업 횟수만 볼 수 있어요."}{t.role === "trainer" && <> <button type="button" className="linkbtn" id="pay-show-go" onClick={() => goTab("pay")}>보이기 설정</button></>}</p>
+      {eff && !r ? <p className={"small " + (calc && calc.bad ? "errtxt" : "muted")}>{calc && calc.bad ? "급여를 계산하지 못했어요. 새로고침해 주세요." : "계산하는 중…"}</p> : r ? <div className="paysum" id="pay-sum">
         <Seg value={last ? "last" : "now"} options={[["now", "이번 달"], ["last", "지난달"]]} onChange={(v) => setLast(v === "last")} small />
         <div className="paysum-h"><span className="small muted">{+ym.slice(5)}월 예상 급여</span><b id="pay-net">{won(r.net)}</b></div>
         <ul>
@@ -4757,6 +4774,7 @@ function StaffPay({ t, note, types, locked, call, busy, onSaved }) {
           {r.lessons.map((x) => line(x.label, won(x.n * x.pay), `${won(x.pay)} × ${x.n}회`))}
           {!r.lessons.length && line("수업료", won(0), "끝난 수업 없음")}
           {r.c.inc.how && line("인센티브", won(r.inc), `판매 ${won(r.sales)}`)}
+          {r.c.tax.on && line("세전 합계", won(r.gross))}
           {r.c.tax.on && line("세금 공제", "-" + won(r.tax), `${r.c.tax.rate}%`)}
         </ul>
         {more && more.count > r.count && <p className="small muted" id="pay-more">남은 예정 수업 {more.count - r.count}회까지 더하면 {won(more.net)}</p>}
@@ -4767,7 +4785,7 @@ function StaffPay({ t, note, types, locked, call, busy, onSaved }) {
         <p className="small" id="pay-from">{saved ? "이 직원만 따로 설정했어요." : type ? <>‘{type.name}’ 설정을 따라요. <button type="button" className="linkbtn" onClick={() => goTab("pay")}>급여 설정 보기</button></> : "아직 정한 설정이 없어요."}</p></div>
       {!locked && <>
         <label className="check small" htmlFor="pay-own"><input id="pay-own" type="checkbox" checked={own} onChange={(e) => { setOwn(e.target.checked); setMsg(""); }} /><span>이 직원만 따로 설정</span></label>
-        {own && <PayForm key={k0} value={f} onChange={(x) => { setF(x); setMsg(""); }} />}
+        {own && <PayNotice />}{own && <PayForm key={k0} value={f} onChange={(x) => { setF(x); setMsg(""); }} />}
         {(own || dirty || msg) && <div className="row"><button className="btn small" id="st-pay-save" disabled={busy || !dirty || (own && !!payBad(f))} onClick={save}>저장</button>{msg && !dirty && <span className="small muted" id="st-pay-msg">{msg}</span>}</div>}
       </>}
     </div>
@@ -5296,7 +5314,7 @@ const TOUR_STEPS = {
     ["workout", "회원 관리 › 운동", "고른 회원의 운동을 기록해요. 세트마다 무게·횟수·RIR을 적으면 1RM과 회복이 자동으로 계산돼요."],
     ["nutrition", "회원 관리 › 영양", "회원 목표에 맞는 하루 열량과 탄단지를 계산해요."],
     ["stats", "회원 관리 › 분석", "회원의 심박 존과 부위별 회복(신체 그림)을 봐요."],
-    ["staff", "강사", "사진·경력·자격 같은 강사 프로필을 올리고 고쳐요. 담당 회원에게 보여요."],
+    ["staff", "강사", "이번 달 수업 횟수를 보고, 사진·경력·자격 같은 강사 프로필을 올리고 고쳐요. 프로필은 담당 회원에게 보여요."],
   ],
 };
 const TOUR_ADMIN = [
@@ -5651,7 +5669,7 @@ function App() {
       if (cur === "usage") return <div className="stack" id="sub-member">{subSeg("member")}<UsageTab /></div>;
       if (cur === "lesson") return <div className="stack" id="sub-member">{subSeg("member")}<LessonTab /></div>;
       if (cur === "pay" && srv.admin) return <div className="stack" id="staff-tab">{subSeg("staff")}{srv.act === NO_CENTER ? <PickCenter what="급여를 설정할" /> : <PaySettings key={srv.act} />}</div>;
-      if (cur === "staff" || cur === "pay") return srv.admin ? <div className="stack" id="staff-tab">{subSeg("staff")}<StaffTab /></div> : <TrainerProfileForm tid={srv.user.id} preview />;
+      if (cur === "staff" || cur === "pay") return srv.admin ? <div className="stack" id="staff-tab">{subSeg("staff")}<StaffTab /></div> : <div className="stack" id="my-staff"><MyPayCard /><TrainerProfileForm tid={srv.user.id} preview /></div>;
       if (cur === "products" || cur === "prodmake") return <div className="stack" id="products-tab">{subSeg("products")}{srv.act === NO_CENTER ? <PickCenter what="상품을 관리할" /> : cur === "products" ? <LessonTab key={srv.act} /> : <ProductAdmin key={srv.act} />}</div>;
       if (cur === "admin") return <div className="stack"><MasterAdmins /></div>;
       if (srv.wantAdmin) return <AdminActivate />;

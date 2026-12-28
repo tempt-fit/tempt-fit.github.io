@@ -2380,7 +2380,7 @@ grant execute on function public.save_staff_info(uuid, uuid, jsonb) to authentic
 
 -- ───────── 급여 설정 (관리자만 봄) ─────────
 -- 근무 형태(pay_types, 센터마다 따로)에 급여 설정을 두고, 직원은 staff_info.info.work에 적힌 이름의 근무 형태를 따름.
--- 따로 설정한 직원만 staff_pay에 한 줄이 있음. 급여 금액은 저장하지 않고 앱이 일정·판매 기록으로 계산
+-- 따로 설정한 직원만 staff_pay에 한 줄이 있음. 급여 금액은 저장하지 않고 아래 pay_calc가 일정·판매 기록으로 계산
 create table if not exists public.pay_types (
   id uuid primary key default gen_random_uuid(),
   center_id uuid not null references public.centers(id) on delete cascade,
@@ -2505,6 +2505,88 @@ do $$ declare f text; begin
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   foreach f in array array['save_pay_type(uuid, uuid, text, jsonb, boolean)', 'delete_pay_type(uuid)', 'save_staff_pay(uuid, uuid, jsonb)', 'save_staff_order(uuid, uuid[])'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
+
+-- 급여 계산 (한 곳에서만): 관리자의 직원 급여(staff_pay_calc)와 강사 본인의 이번 달 급여(my_pay)가 같이 씀. 금액은 저장하지 않음
+-- 수업: 취소를 뺀 그 센터 회원의 수업(보강 제외). 같은 시각에 시작한 수업은 한 수업, 인원은 같은 시각 회원 수와 상품의 레슨 공유 인원 중 큰 쪽, 4명부터 그룹
+-- 체험: 상품이나 종목 이름에 '체험'이 있는 것. 판매: 그 달에 판매한 이 강사의 상품. all_month면 아직 안 끝난 예정 수업까지
+alter table public.staff_info add column if not exists show_pay boolean not null default false;   -- 강사 본인에게 급여를 보일지 (관리자가 정함)
+create or replace function public.pay_cfg(c uuid, tid uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select public.pay_clean(x.cfg) from (
+    select p.cfg, 1 o from public.staff_pay p where p.center_id = c and p.trainer_id = tid
+    union all select t.cfg, 2 from public.staff_info i join public.pay_types t on t.center_id = i.center_id and t.name = i.info->>'work' where i.center_id = c and i.trainer_id = tid) x order by o limit 1;
+$$;
+create or replace function public.pay_calc(c uuid, tid uuid, ym text, all_month boolean) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare cfg jsonb := public.pay_cfg(c, tid); k jsonb := coalesce(cfg, public.pay_clean('{}')); ls jsonb; cnt int; fee numeric; sales numeric; noprice int; inc numeric := 0; gross numeric; tax numeric := 0;
+begin
+  with l as (
+    select s.starts_at, s.status, case when g.share = 'lesson' then g.share_count else 1 end as sz, p.id is not null and concat_ws(' ', p.product_name, g.name, pc.name) like '%체험%' as tr
+    from public.schedules s left join public.packages p on p.id = s.package_id left join public.products g on g.id = p.product_id left join public.product_categories pc on pc.id = g.category_id
+    where s.trainer_id = tid and s.kind = 'lesson' and s.status <> 'canceled' and to_char(s.starts_at at time zone 'Asia/Seoul', 'YYYY-MM') = ym
+      and (all_month or s.starts_at + s.minutes * interval '1 minute' <= now())
+      and exists (select 1 from public.center_members m where m.center_id = c and m.member_id = s.member_id)
+  ), slot as (
+    select count(*) filter (where (k->>'absent')::boolean or status <> 'noshow') as came, greatest(count(*), max(sz)) as size, bool_or(tr) as tr from l group by starts_at
+  ), priced as (
+    select case when size > 3 then coalesce('그룹 ' || (g.v->>'from') || '~' || (g.v->>'to') || '명', '그룹 (금액 없는 인원)') when tr then '체험 1:' || size else '수업 1:' || size end as label,
+      case when size > 3 then coalesce((g.v->>'pay')::numeric, 0) when tr then (k#>>array['trial', size::text])::numeric else (k#>>array['priv', size::text])::numeric end as pay
+    from slot left join lateral (select v from jsonb_array_elements(k->'group') v where size > 3 and came between (v->>'from')::numeric and (v->>'to')::numeric limit 1) g on true
+    where came > 0
+  ), r as (select label, pay, count(*) as n from priced group by label, pay)
+  select coalesce(jsonb_agg(jsonb_build_object('label', label, 'pay', pay, 'n', n) order by label), '[]'::jsonb), coalesce(sum(n), 0), coalesce(sum(n * pay), 0) into ls, cnt, fee from r;
+  select coalesce(sum(p.price), 0), count(*) filter (where p.price is null) into sales, noprice
+    from public.packages p left join public.products g on g.id = p.product_id
+    where p.trainer_id = tid and to_char(p.created_at at time zone 'Asia/Seoul', 'YYYY-MM') = ym
+      and exists (select 1 from public.center_members m where m.center_id = c and m.member_id = p.member_id)
+      and (k#>>'{inc,on}' = 'all' or (g.share is not distinct from 'lesson' and g.share_count > 3) = (k#>>'{inc,on}' = 'group'));
+  if k#>>'{inc,how}' <> '' and sales > (k#>>'{inc,min}')::numeric then
+    inc := case when k#>>'{inc,unit}' = 'won' then (k#>>'{inc,val}')::numeric
+      else floor((case when k#>>'{inc,how}' = 'over' then sales - (k#>>'{inc,min}')::numeric else sales end) * (k#>>'{inc,val}')::numeric / 100) end;
+  end if;
+  gross := (k->>'base')::numeric + fee + inc;
+  if (k#>>'{tax,on}')::boolean then tax := floor(gross * (k#>>'{tax,rate}')::numeric / 100); end if;
+  return jsonb_build_object('set', cfg is not null, 'c', k, 'lessons', ls, 'count', cnt, 'sales', sales, 'noPrice', noprice, 'inc', inc, 'gross', gross, 'tax', tax, 'net', gross - tax);
+end $$;
+-- 관리자: 직원 한 명의 한 달 급여
+create or replace function public.staff_pay_calc(c uuid, tid uuid, ym text, all_month boolean default false) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_center_admin(c) or not exists (select 1 from public.center_staff where center_id = c and user_id = tid) then raise exception 'not_allowed'; end if;
+  return public.pay_calc(c, tid, ym, all_month);
+end $$;
+-- 강사 본인의 이번 달: 늘 수업 횟수만, 관리자가 켜 둔 센터만 세전·세후까지. 급여 설정(단가·인센티브 등)은 켜도 보내지 않음
+create or replace function public.my_pay() returns table (center_id uuid, center_name text, lessons int, planned int, show_pay boolean, gross numeric, net numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare s record; d jsonb; a jsonb; ym text := to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM'); vis boolean;
+begin
+  for s in select st.center_id as cid, ce.name as nm from public.center_staff st join public.centers ce on ce.id = st.center_id where st.user_id = auth.uid() order by st.created_at loop
+    d := public.pay_calc(s.cid, auth.uid(), ym, false); a := public.pay_calc(s.cid, auth.uid(), ym, true);
+    vis := coalesce((select i.show_pay from public.staff_info i where i.center_id = s.cid and i.trainer_id = auth.uid()), false);
+    center_id := s.cid; center_name := s.nm; lessons := (d->>'count')::int; planned := greatest(0, (a->>'count')::int - (d->>'count')::int); show_pay := vis;
+    gross := case when vis and (d->>'set')::boolean then (d->>'gross')::numeric end; net := case when vis and (d->>'set')::boolean then (d->>'net')::numeric end;
+    return next;
+  end loop;
+end $$;
+-- 강사에게 급여 보이기 켜기·끄기. tid가 null이면 그 센터 강사 모두
+create or replace function public.save_pay_visible(c uuid, tid uuid, vis boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  if tid is not null and not exists (select 1 from public.center_staff where center_id = c and user_id = tid and role = 'trainer') then raise exception 'not_allowed'; end if;
+  insert into public.staff_info (center_id, trainer_id, show_pay)
+    select c, s.user_id, coalesce(vis, false) from public.center_staff s where s.center_id = c and s.role = 'trainer' and (tid is null or s.user_id = tid)
+    on conflict (center_id, trainer_id) do update set show_pay = excluded.show_pay, updated_at = now();
+end $$;
+do $$ declare f text; begin
+  foreach f in array array['pay_cfg(uuid, uuid)', 'pay_calc(uuid, uuid, text, boolean)'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  end loop;
+  foreach f in array array['staff_pay_calc(uuid, uuid, text, boolean)', 'my_pay()', 'save_pay_visible(uuid, uuid, boolean)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
