@@ -1063,7 +1063,7 @@ create unique index if not exists requests_one_cancel on public.requests(schedul
 -- 강사가 승인 또는 거절. 수업 일정 요청은 승인할 때 시각을 바꿀 수 있음
 create or replace function public.decide_request(rid uuid, ok boolean, at timestamptz default null, mins int default null) returns text
 language plpgsql security definer set search_path = public as $$
-declare r public.requests; sid text;
+declare r public.requests; s public.schedules; sid text;
 begin
   select * into r from public.requests where id = rid for update;
   if r.id is null or r.status <> 'pending' then raise exception 'not_pending'; end if;
@@ -1082,6 +1082,10 @@ begin
     case when r.kind = 'book' then '수업 일정 요청' else '취소 요청' end || case when ok then ' 승인' else ' 거절' end,
     case when ok and r.kind = 'book' then to_char(coalesce(at, r.want_at) at time zone 'Asia/Seoul', 'MM.DD HH24:MI') || ' 수업이 잡혔어요.'
          when ok then '수업이 취소됐어요. 세션은 소진되지 않아요.' else '강사가 요청을 거절했어요.' end, coalesce(sid, r.schedule_id));
+  if ok then
+    select * into s from public.schedules where id = sid;
+    perform public.notify_schedule_staff(s.member_id, s.trainer_id, case when r.kind = 'book' then '새 수업 일정' else '일정 취소' end, public.kst(s.starts_at), s.id);
+  end if;
   perform set_config('app.admin', '', true);
   return sid;
 end $$;
@@ -1190,7 +1194,20 @@ $$;
 create or replace function public.kst(t timestamptz) returns text
 language sql immutable as $$ select to_char(t at time zone 'Asia/Seoul', 'MM.DD HH24:MI'); $$;
 
--- 일정이 생기거나 바뀌면 회원에게 알림 (요청 승인으로 생긴 일정은 위에서 따로 알림)
+-- 일정 알림을 직원에게: 그 수업의 강사와, 강사·회원이 함께 있는 센터의 관리자. 바꾼 본인과 회원 본인은 빼고, 지워지는 중인 회원 일정은 알리지 않음
+create or replace function public.notify_schedule_staff(mid text, tid uuid, t text, b text, r text) returns void
+language sql security definer set search_path = public as $$
+  select public.notify_user(x.uid, 'schedule', t, public.mname(mid) || ' 회원 · ' || public.tname(tid) || ' 강사 · ' || b, r) from (
+    select tid as uid
+    union select a.user_id from public.center_staff a
+      join public.center_staff s on s.center_id = a.center_id and s.user_id = tid
+      join public.center_members cm on cm.center_id = a.center_id and cm.member_id = mid
+      where a.role = 'admin') x
+  where exists (select 1 from public.members m where m.id = mid and m.user_id is distinct from x.uid);
+$$;
+revoke all on function public.notify_schedule_staff(text, uuid, text, text, text) from public, anon, authenticated;
+
+-- 일정이 생기거나 바뀌면 회원과 직원에게 알림 (요청 승인으로 생긴 일정은 decide_request에서 따로 알림)
 create or replace function public.schedule_notify() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare k text;
@@ -1200,14 +1217,19 @@ begin
     if coalesce(current_setting('app.bulk', true), '') = '1' then return new; end if;
     k := case when new.kind = 'bonus' then '보강' else '수업' end;
     perform public.notify_member(new.member_id, 'schedule', '새 ' || k || ' 일정', public.tname(new.trainer_id) || ' 강사 · ' || public.kst(new.starts_at), new.id);
+    perform public.notify_schedule_staff(new.member_id, new.trainer_id, '새 ' || k || ' 일정', public.kst(new.starts_at), new.id);
   elsif tg_op = 'UPDATE' then
     if new.status = 'canceled' and old.status <> 'canceled' then
       perform public.notify_member(new.member_id, 'schedule', '일정 취소', public.kst(new.starts_at) || ' 일정이 취소됐어요.', new.id);
+      perform public.notify_schedule_staff(new.member_id, new.trainer_id, '일정 취소', public.kst(new.starts_at), new.id);
     elsif new.starts_at <> old.starts_at or new.minutes <> old.minutes then
       perform public.notify_member(new.member_id, 'schedule', '일정 변경', public.kst(old.starts_at) || ' → ' || public.kst(new.starts_at), new.id);
+      perform public.notify_schedule_staff(new.member_id, new.trainer_id, '일정 변경',
+        case when new.starts_at <> old.starts_at then public.kst(old.starts_at) || ' → ' || public.kst(new.starts_at) else public.kst(new.starts_at) || ' · ' || old.minutes || '분 → ' || new.minutes || '분' end, new.id);
     end if;
   elsif tg_op = 'DELETE' and old.starts_at > now() and old.status = 'planned' then
     perform public.notify_member(old.member_id, 'schedule', '일정 취소', public.kst(old.starts_at) || ' 일정이 취소됐어요.', old.id);
+    perform public.notify_schedule_staff(old.member_id, old.trainer_id, '일정 취소', public.kst(old.starts_at), old.id);
   end if;
   return coalesce(new, old);
 end $$;
@@ -1229,7 +1251,10 @@ begin
     n := n + 1;
   end loop;
   perform set_config('app.bulk', '', true);
-  if n > 0 then perform public.notify_member(mid, 'schedule', '새 일정 ' || n || '개', public.tname(auth.uid()) || ' 강사가 일정을 한꺼번에 잡았어요.', null); end if;
+  if n > 0 then
+    perform public.notify_member(mid, 'schedule', '새 일정 ' || n || '개', public.tname(auth.uid()) || ' 강사가 일정을 한꺼번에 잡았어요.', null);
+    perform public.notify_schedule_staff(mid, auth.uid(), '새 일정 ' || n || '개', '한꺼번에 등록', null);
+  end if;
   return n;
 end $$;
 
@@ -1272,6 +1297,11 @@ create trigger assignments_notify after insert on public.assignments for each ro
 create or replace function public.read_notifications(upto bigint default null) returns void
 language sql security definer set search_path = public as $$
   update public.notifications set read = true where user_id = auth.uid() and not read and (upto is null or id <= upto);
+$$;
+-- 고른 알림만 읽음으로 (알림 하나, 또는 종류별로 모두)
+create or replace function public.read_notes(ids bigint[]) returns void
+language sql security definer set search_path = public as $$
+  update public.notifications set read = true where user_id = auth.uid() and not read and id = any(ids);
 $$;
 
 -- 마스터: 구독 만료일·강사 등급 지정 (결제 연동 전 임시). p_plan이 null이면 등급은 그대로
@@ -1478,7 +1508,7 @@ create policy notifications_delete on public.notifications for delete to authent
 -- 함수 실행 권한: 로그인한 사람만
 do $$ declare f text; begin
   foreach f in array array['claim_member(text)', 'unlink_trainer(text, uuid)', 'set_fav_exercises(text[])', 'decide_request(uuid, boolean, timestamptz, integer)',
-    'submit_assignment(text, jsonb, text)', 'bulk_schedule(jsonb)', 'read_notifications(bigint)', 'set_subscription(uuid, date, text)', 'request_subscription(text)',
+    'submit_assignment(text, jsonb, text)', 'bulk_schedule(jsonb)', 'read_notifications(bigint)', 'read_notes(bigint[])', 'set_subscription(uuid, date, text)', 'request_subscription(text)',
     'set_record_public(text, text, boolean)', 'private_records()', 'my_ex_centers()'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);

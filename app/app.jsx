@@ -621,7 +621,7 @@ const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else 
 const STORE_APP = typeof window !== "undefined" && !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const WEB_BASE = "https://tempt-fit.github.io/";
 const webUrl = (p) => (STORE_APP ? WEB_BASE + p : p);
-const upgradeHint = () => (STORE_APP ? "" : billingOn() ? " 사람 아이콘 › 내 구독에서 등급을 올려 주세요." : " 사람 아이콘 › 센터에 들어가기에서 센터 강사 코드를 넣으면 제한 없이 등록할 수 있어요.");
+const upgradeHint = () => (STORE_APP ? "" : billingOn() ? " 오른쪽 위 내 메뉴 › 마이페이지 › 내 구독에서 등급을 올려 주세요." : " 오른쪽 위 내 메뉴 › 마이페이지 › 센터에 들어가기에서 센터 강사 코드를 넣으면 제한 없이 등록할 수 있어요.");
 /* 뒤로가기 (안드로이드 뒤로 버튼): 열린 창·하위 화면을 위에서부터 하나씩 닫음. 다 닫혔으면 App이 이전 탭으로 */
 /* 넓은 화면(데스크탑 웹, 1024px 이상)인지. head.html의 데스크탑 배치와 같은 기준 */
 const WIDE_MQ = typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(min-width:1024px)") : null;
@@ -994,6 +994,7 @@ const ROLE_NAME = { trainer: "강사", member: "회원", admin: "관리자" };
 const NO_CENTER = "none"; // 마스터가 고르는 "센터 없는 회원·개인 강사" 묶음
 // 내가 맡은 회원인지: 담당 강사, 또는 지금 센터의 관리자. 회원 본인 기록은 아님
 const isMyMember = (srv, m) => !m.mine && ((m.trainerIds || []).includes(srv.user.id) || (srv.admin && (m.centers || []).includes(srv.act)));
+const myName = (srv) => srv.profile.display_name || loginLabel(srv.user);
 const roleLabel = (srv) => (srv.master ? "마스터" : srv.admin ? "관리자" : ROLE_NAME[srv.profile.role] || "회원");
 const BUCKET = "session-media", PHOTO_BUCKET = "trainer-photo"; // 강사 프로필 사진은 연결된 사람만 봄
 const memberRow = (m) => { const data = { ...m }; delete data.id; delete data.name; SERVER_ONLY.forEach((k) => delete data[k]); return { id: m.id, name: m.name || "", data }; };
@@ -1342,14 +1343,16 @@ function HoldRow({ h }) {
 }
 function MemberBrowser({ onPick, onEdit, hold }) {
   const { db, srv, staff } = useStore();
-  const [q, setQ] = useState(""), [hf, setHf] = useState("");
+  const { mq: q, setMq: setQ } = useStore(), wide = useWide(); // 검색어는 상단 회원 찾기와 하나. 넓은 화면은 상단 검색창만 씀
+  const [hf, setHf] = useState("");
   const H = useHoldings(!!hold), hn = (k) => Object.values(H).filter((h) => h[k]).length;
   const list = sortMembers(db.members.filter((m) => matchMember(m, q) && (!hold || !hf || (H[m.id] && H[m.id][hf]))));
   const last = useMemo(() => { const o = {}; db.sessions.forEach((s) => { if (!o[s.memberId] || s.date > o[s.memberId]) o[s.memberId] = s.date; }); return o; }, [db.sessions]);
   const staffView = srv && srv.profile.role !== "member";
   return (
       <div className="mbrowser">
-        <input id="ml-q" className="search" type="search" placeholder="이름 또는 전화번호 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+        {!wide ? <input id="ml-q" className="search" type="search" placeholder="이름 또는 전화번호 검색" value={q} onChange={(e) => setQ(e.target.value)} />
+          : q.trim() && <p className="small muted" id="ml-filter">‘{q.trim()}’ 검색 결과 {list.length}명 · <button type="button" className="linkbtn" onClick={() => setQ("")}>전체 보기</button></p>}
         {hold && <div className="holdsum" id="hold-dash"><p className="small muted">보유 상품</p>
           <div className="kv3 utiles">{Object.keys(HOLD).map((k) => <button key={k} type="button" className={"utile" + (hf === k ? " on" : "")} data-h={k} aria-pressed={hf === k} onClick={() => setHf(hf === k ? "" : k)}><b>{hn(k)}<small>명</small></b><span>{HOLD[k]}</span></button>)}</div>
           {hf && <p className="small muted" id="hold-filter">{HOLD[hf]} 회원만 보는 중{hf === "soon" ? ` (남은 세션 ${SOON_LEFT}회 이하 또는 기한 ${SOON_DAYS}일 이내)` : ""} · <button type="button" className="linkbtn" onClick={() => setHf("")}>전체 보기</button></p>}</div>}
@@ -1403,21 +1406,20 @@ function ServerSettings({ cfg, onSave }) {
 }
 function atobSafe(s) { try { return atob((s || "").replace(/-/g, "+").replace(/_/g, "/")); } catch (e) { return ""; } }
 
-function AccountSheet({ onClose, cfg, saveCfg, srv, sync, flush, local, goLogin, logout, deleted, localData, importLocal, loginNote }) {
+function AccountSheet({ onClose, cfg, saveCfg, srv, sync, flush, local, goLogin, deleted, localData, importLocal, loginNote }) {
   useBack(onClose);
   const [showCfg, setShowCfg] = useState(!cfg);
   return (
     <div className="sheet" role="dialog" aria-modal="true">
-      <div className="sheet-h"><b>계정 · 저장</b><button className="btn ghost small" onClick={onClose}>닫기</button></div>
+      <div className="sheet-h"><b>{srv ? "마이페이지 · 계정 · 저장" : "계정 · 저장"}</b><button className="btn ghost small" onClick={onClose}>닫기</button></div>
       <div className="sheet-b"><div className="stack">
-        {srv ? <Card title={srv.profile.display_name || loginLabel(srv.user)} right={<SyncBadge sync={sync} />}>
+        {srv ? <Card title={myName(srv)} right={<SyncBadge sync={sync} />}>
           <p className="small muted">{loginLabel(srv.user)} · <span id="acct-role">{roleLabel(srv)}</span>{srv.myCenters.length ? " · " + srv.myCenters.map((c) => c.name).join(", ") : ""}</p>
           {sync.state === "error" && <p className="small errtxt">{sync.msg} 바뀐 내용은 이 화면이 열려 있는 동안 기억하고 있다가 다시 보냅니다.</p>}
           <div className="row">
             {sync.state === "error" && <button className="btn small" onClick={flush}>다시 저장</button>}
             <button className="btn ghost small" onClick={() => srv.reload()}>서버에서 새로고침</button>
           </div>
-          <button className="btn wide logout" id="acct-logout" onClick={logout}>로그아웃</button>
         </Card> : <Card title="이 기기에만 저장 중" right={<SyncBadge local />}>
           <p className="small">지금은 기록이 이 브라우저 안에만 있습니다. 서버에 연결하고 로그인하면 PC·휴대폰 어디서든 같은 기록을 보고, 회원도 자기 계정으로 볼 수 있습니다.</p>
           {cfg && <button className="btn" onClick={goLogin}>로그인하기</button>}
@@ -4272,21 +4274,89 @@ function TrainerProfileForm({ tid, locked, preview }) {
 }
 
 /* ───────── 알림 ───────── */
+// 알림 종류: 서버의 kind에 일정 알림은 제목(새 … 일정 / 일정 변경 / 일정 취소)으로 예약·변경·취소를 나눔
+const NOTE_TYPES = { book: "예약", change: "일정 변경", cancel: "일정 취소", request: "일정 요청", task: "과제", link: "회원·강사 연결", billing: "구독", etc: "기타" };
+const noteType = (n) => (n.kind === "schedule" ? (n.title === "일정 취소" ? "cancel" : n.title === "일정 변경" ? "change" : "book")
+  : n.kind === "request" || n.kind === "decided" ? "request" : n.kind === "assignment" || n.kind === "submitted" ? "task" : n.kind === "link" || n.kind === "unlink" ? "link" : n.kind === "billing" ? "billing" : "etc");
+const NOTE_GO = { schedule: "일정 보기", decided: "일정 보기", request: "요청 보기", assignment: "과제 보기", submitted: "과제 보기", billing: "내 구독 보기" };
+// 지운 일정은 목록에 없으므로 알림 글의 날짜(MM.DD, 바뀌었으면 뒤쪽)로 그날을 엶. 해가 바뀌는 때는 알림 받은 날과 가까운 해로
+const noteDay = (n) => {
+  const m = (n.body.match(/\d\d\.\d\d(?= \d\d:\d\d)/g) || []).pop(); if (!m) return null;
+  const c = new Date(n.created_at), y = c.getFullYear(), [mo, d] = m.split(".").map(Number);
+  return iso([y - 1, y, y + 1].map((x) => new Date(x, mo - 1, d)).sort((p, q) => Math.abs(p - c) - Math.abs(q - c))[0]);
+};
 function NotifySheet({ notes, onClose, onGo }) {
   useBack(onClose);
   const { srv } = useStore();
-  useEffect(() => { if (notes.some((n) => !n.read)) srv.sb.rpc("read_notifications", { upto: notes[0]?.id || null }).then(() => srv.markRead()); }, []);
-  const when = (t) => { const d = new Date(t); return `${mdText(dayOf(d))} ${hm(d)}`; };
+  const [type, setType] = useState(""), [busy, setBusy] = useState(false);
+  const types = Object.keys(NOTE_TYPES).filter((k) => notes.some((n) => noteType(n) === k));
+  const cur = types.includes(type) ? type : "", list = cur ? notes.filter((n) => noteType(n) === cur) : notes, fresh = list.filter((n) => !n.read);
+  const when = (t) => { const d = new Date(t), day = dayOf(d); return day === iso(new Date()) ? hm(d) : `${mdText(day)} ${hm(d)}`; };
+  const goText = (n) => NOTE_GO[n.kind] || (n.kind === "link" ? (srv.profile.role === "member" ? "강사 보기" : "회원 보기") : null);
+  const refresh = async () => { setBusy(true); await srv.flush(); await srv.reload(); setBusy(false); };
   return (
-    <div className="sheet" role="dialog" aria-modal="true" id="notify">
-      <div className="sheet-h"><b>알림</b><button className="btn ghost small" onClick={onClose}>닫기</button></div>
+    <div className="sheet" role="dialog" aria-modal="true" aria-label="알림" id="notify">
+      <div className="sheet-h"><b>알림</b><div className="row">
+        <button className="icon line" id="note-refresh" aria-label="알림 새로고침" disabled={busy} onClick={refresh}><Ic k="refresh" /></button>
+        <button className="btn ghost small" onClick={onClose}>닫기</button></div></div>
+      <div className="notebar">
+        <select id="note-type" aria-label="알림 종류" value={cur} onChange={(e) => setType(e.target.value)}>
+          <option value="">전체 알림</option>{types.map((k) => <option key={k} value={k}>{NOTE_TYPES[k]}</option>)}</select>
+        <button className="btn ghost small" id="note-all" disabled={!fresh.length} onClick={() => srv.markRead(cur ? fresh.map((n) => n.id) : null)}>모두 읽음</button>
+      </div>
       <div className="sheet-b">
-        {!notes.length && <p className="small muted">새 알림이 없어요.</p>}
-        <ul className="nlist">{notes.map((n) => <li key={n.id} className={n.read ? "" : "new"} data-kind={n.kind}>
-          <button type="button" onClick={() => onGo(n)}><b>{n.title}</b><span className="small">{n.body}</span><span className="small muted">{when(n.created_at)}</span></button>
+        {!list.length && <p className="small muted">새 알림이 없어요.</p>}
+        <ul className="nlist">{list.map((n) => <li key={n.id} className={n.read ? "" : "new"} data-kind={n.kind} data-type={noteType(n)}>
+          <div className="nhead"><b>{n.title}</b><span className="small muted">{when(n.created_at)}{!n.read && <i className="ndot" role="img" aria-label="안 읽음" />}</span></div>
+          <p>{n.body}</p>
+          {(goText(n) || !n.read) && <div className="nacts">{goText(n) && <button type="button" data-act="go" onClick={() => onGo(n)}>{goText(n)}</button>}{!n.read && <button type="button" data-act="read" onClick={() => srv.markRead([n.id])}>읽음</button>}</div>}
         </li>)}</ul>
       </div>
     </div>
+  );
+}
+
+/* ───────── 상단 메뉴: 회원 찾기 · 내 메뉴 ───────── */
+const Ic = ({ k }) => <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[k]} /></svg>;
+/* 회원 찾기. filter면 화면에 있는 회원 목록이 바로 걸러지고(검색어를 목록과 같이 씀), 아니면 찾은 회원을 아래에 보여 줌 */
+const FIND_MAX = 8;
+function MemberFind({ q, setQ, filter, onPick, onClose, autoFocus }) {
+  const { db, srv, staff } = useStore();
+  const [open, setOpen] = useState(true), [at, setAt] = useState(0);
+  const all = q.trim() ? sortMembers(db.members.filter((m) => matchMember(m, q))) : [], list = all.slice(0, FIND_MAX), show = open && !filter && !!q.trim(), i = Math.min(at, list.length - 1);
+  const pick = (m) => { if (m) onPick(m.id); };
+  const key = (e) => {
+    if (e.key === "Escape") { if (q) setQ(""); else if (onClose) onClose(); return; }
+    if (e.nativeEvent.isComposing || !show) return; // 한글 입력 중의 Enter는 글자 확정
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setAt(Math.max(0, Math.min(list.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))); }
+    else if (e.key === "Enter") pick(list[i]);
+  };
+  return (
+    <div className="mfind" role="search">
+      <Ic k="search" />
+      <input id="top-q" type="search" autoComplete="off" autoFocus={autoFocus} placeholder="이름 또는 전화번호로 검색" aria-label="회원 이름 또는 전화번호로 검색" role="combobox" aria-expanded={show} aria-controls="find-list" aria-activedescendant={show && list[i] ? "find-" + i : undefined}
+        value={q} onChange={(e) => { setQ(e.target.value); setAt(0); setOpen(true); }} onKeyDown={key} onFocus={() => setOpen(true)} onBlur={() => setOpen(false)} />
+      {show && <div className="findpop" id="find-list" role="listbox" aria-label="찾은 회원" onMouseDown={(e) => e.preventDefault()}>
+        {list.map((m, n) => <button key={m.id} type="button" id={"find-" + n} role="option" aria-selected={n === i} tabIndex={-1} className={"mitem" + (n === i ? " on" : "")} data-find={m.name} onClick={() => pick(m)}>
+          <b>{m.name || "(이름 없음)"}</b><span className="small muted">{[m.phone, srv && (m.trainerIds || []).length ? "담당 " + staffNames(staff, m.trainerIds) : ""].filter(Boolean).join(" · ") || "전화번호 없음"}</span></button>)}
+        {!list.length && <p className="small muted">‘{q.trim()}’에 맞는 회원이 없어요.</p>}
+        {all.length > list.length && <p className="small muted">외 {all.length - list.length}명. 이름을 더 넣어 주세요.</p>}
+      </div>}
+    </div>
+  );
+}
+function MyMenu({ srv, onClose, onMy, onLogout, onLogin }) {
+  useBack(onClose);
+  const run = (f) => () => { onClose(); f(); };
+  return (
+    <>
+      <div className="mmenu-bg" onClick={onClose} />
+      <div className="mmenu" id="my-menu" role="menu">
+        <p className="small muted">{srv ? <><b className="fgc">{myName(srv)}</b> · {roleLabel(srv)}{srv.myCenters.length > 0 && <><br />{srv.myCenters.map((c) => c.name).join(", ")}</>}</> : "이 기기에만 저장 중"}</p>
+        <button role="menuitem" className="mitem" id="menu-my" onClick={run(onMy)}>마이페이지</button>
+        {srv ? <button role="menuitem" className="mitem" id="acct-logout" onClick={run(onLogout)}>로그아웃</button> : onLogin && <button role="menuitem" className="mitem" id="menu-login" onClick={run(onLogin)}>로그인</button>}
+      </div>
+    </>
   );
 }
 
@@ -4447,7 +4517,7 @@ function SignupCode() {
       {codes ? <div className="codes">
         <div><span className="muted small">강사 가입 코드</span><b id="trainer-code">{codes.trainer_code}</b><button className="btn ghost small" disabled={busy} onClick={regen}>새로 발급</button></div>
       </div> : <p className="small muted">불러오는 중…</p>}
-      <p className="small muted">새 강사는 가입할 때 ‘강사’를 고르고 이 코드를 넣으면 이 센터에 들어와요. 이미 가입한 개인 강사는 사람 아이콘 › 센터에 들어가기에서 넣어요. 새로 발급하면 예전 코드는 쓸 수 없어요.</p>
+      <p className="small muted">새 강사는 가입할 때 ‘강사’를 고르고 이 코드를 넣으면 이 센터에 들어와요. 이미 가입한 개인 강사는 오른쪽 위 내 메뉴 › 마이페이지 › 센터에 들어가기에서 넣어요. 새로 발급하면 예전 코드는 쓸 수 없어요.</p>
       {err && <p className="small errtxt">{err}</p>}
     </Card>
   );
@@ -5167,7 +5237,7 @@ function TrainerLock() {
         <button className="btn ghost small" id="lock-check" disabled={busy} onClick={check}>열렸는지 확인</button>
       </Card>
       <JoinCenterCard />
-      <p className="small muted center">강사 프로필은 지금도 오른쪽 위 사람 아이콘에서 쓸 수 있어요.</p>
+      <p className="small muted center">강사 프로필은 지금도 오른쪽 위 내 메뉴 › 마이페이지에서 쓸 수 있어요.</p>
     </div>
   );
 }
@@ -5193,7 +5263,7 @@ function StoreLock({ srv }) {
         {msg && <p className="small" id="lock-msg" role="status">{msg}</p>}
       </Card>
       <JoinCenterCard />
-      <p className="small muted center">강사 프로필은 지금도 오른쪽 위 사람 아이콘에서 쓸 수 있어요.</p>
+      <p className="small muted center">강사 프로필은 지금도 오른쪽 위 내 메뉴 › 마이페이지에서 쓸 수 있어요.</p>
     </div>
   );
 }
@@ -5342,7 +5412,7 @@ function Tour({ role, admin, go, onDone }) {
         <div className="row nowrap"><button className="btn ghost small" id="tour-skip" onClick={() => setI(n)}>그만 보기</button><span className="grow" />{i > 0 && <button className="btn ghost small" onClick={() => setI(i - 1)}>이전</button>}<button className="btn small" id="tour-next" onClick={() => setI(i + 1)}>다음</button></div>
       </> : <>
         <b>사용법이 궁금할 땐 여기서</b>
-        <p className="small" id="tour-guide">오른쪽 위 <span className="tour-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={ICONS.member} /></svg></span> 사람 아이콘을 누르면 아래쪽에 <b>{guide}</b>와 <b>용어집</b>이 있어요. 이 둘러보기도 거기서 다시 볼 수 있어요. 화면에서 밑줄 친 용어는 누르면 바로 설명이 나와요.</p>
+        <p className="small" id="tour-guide">오른쪽 위 <span className="tour-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d={ICONS.member} /></svg></span> 사람 아이콘을 누르고 <b>마이페이지</b>를 열면 <b>{guide}</b>와 <b>용어집</b>이 있어요. 이 둘러보기도 거기서 다시 볼 수 있어요. 화면에서 밑줄 친 용어는 누르면 바로 설명이 나와요.</p>
         <div className="row"><button className="btn" id="tour-done" onClick={onDone}>시작하기</button></div>
       </>}
     </div>
@@ -5360,6 +5430,9 @@ const ICONS = {
   nutrition: "M12 21c-4 0-7-3-7-7 0-3 2-6 7-7 5 1 7 4 7 7 0 4-3 7-7 7zM12 7c0-2 1-4 3-4",
   admin: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM9 12l2 2 4-4",
   products: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+  search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.3 15.3L21 21",
+  addmember: "M10 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 20.5a7.5 7.5 0 0 1 11.5-6.3M18 14v7M14.5 17.5h7",
+  refresh: "M20 12a8 8 0 1 1-2.4-5.7M20 3v4.5h-4.5",
   bell: "M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4",
 };
 // 일정 시각(Date)이 문자열로 바뀌지 않게 복사
@@ -5376,10 +5449,12 @@ function App() {
   const [bell, setBell] = useState(false);
   const wide = useWide();
   useEffect(() => { // 키보드 Esc로 옆 창 닫기 (.modal은 스스로 닫음)
-    const f = (e) => { if (e.key === "Escape" && BACK.length && document.querySelector(".sheet") && !document.querySelector(".modal-bg, .viewer")) BACK[BACK.length - 1](); };
+    const f = (e) => { if (e.key === "Escape" && BACK.length && document.querySelector(".sheet, #my-menu") && !document.querySelector(".modal-bg, .viewer")) BACK[BACK.length - 1](); };
     window.addEventListener("keydown", f); return () => window.removeEventListener("keydown", f);
   }, []);
-  const [menu, setMenu] = useState(false); // 마스터: 센터 고르기
+  const [menu, setMenu] = useState(""); // 상단에서 열린 메뉴: center(마스터: 센터 고르기) · my(내 메뉴)
+  const [mq, setMq] = useState(""), [find, setFind] = useState(false); // 회원 찾기: 검색어, 휴대폰에서 검색줄이 열렸는지
+  useBack(() => setFind(false), find && !wide);
   const [toast, setToast] = useState("");
   useEffect(() => { // 숫자 범위·날짜(100–150, 2026-11-21)가 줄 끝에서 쪼개지지 않게
     const root = document.querySelector(".app"); if (!root) return;
@@ -5603,7 +5678,14 @@ function App() {
     });
     lsSet(UPLOADED_KEY, "1"); bump((n) => n + 1);
   };
-  const markRead = (kind, ref) => setNotes((L) => L.map((n) => (!kind || (n.kind === kind && n.ref === ref) ? { ...n, read: true } : n)));
+  // 알림 읽음: ids를 주면 그 알림만, 없으면 모두. 화면을 먼저 바꾸고, 저장이 안 되면 되돌림
+  const markRead = async (ids) => {
+    const before = notesRef.current, hit = before.filter((n) => !n.read && (!ids || ids.includes(n.id))).map((n) => n.id); if (!hit.length) return;
+    const put = (read) => setNotes((L) => L.map((n) => (hit.includes(n.id) ? { ...n, read } : n)));
+    put(true);
+    const { error } = await (ids ? sb.rpc("read_notes", { ids: hit }) : sb.rpc("read_notifications", { upto: before[0].id }));
+    if (error) { put(false); alertMsg("읽음으로 저장하지 못했어요. 잠시 뒤 다시 눌러 주세요."); }
+  };
   const switchAct = async (id) => { await flush(); lsSet(ACT_KEY, id); lsSet(ACTIVE_KEY, null); setMview("list"); await reload(); };
   const srv = mode === "server" ? { sb, user: session.user, profile, staff, reload, flush, markRead, switchAct, ...smeta } : null;
   // 즐겨찾기 운동: 계정마다 (서버는 profiles.fav_exercises, 로컬은 이 기기)
@@ -5620,7 +5702,7 @@ function App() {
     if (favs.filter((x) => EX[x] && exCat(EX[x]) === exCat(e)).length >= FAV_MAX) return false;
     setFavs([...favs.filter((x) => EX[x]), e.id]); return true;
   };
-  const ctx = { db, setDB, update, srv, toast, sync, favs, toggleFav, openMember: (id) => { update((x) => { x.activeId = id; }); go("member"); }, openAdd: () => setAdding(true), staff: srv ? staff : [], openRefs: (ids) => setRefs({ ids }) };
+  const ctx = { mq, setMq, db, setDB, update, srv, toast, sync, favs, toggleFav, openMember: (id) => { update((x) => { x.activeId = id; }); go("member"); }, openAdd: () => setAdding(true), staff: srv ? staff : [], openRefs: (ids) => setRefs({ ids }) };
   const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : srv.master ? TABS_MASTER : srv.admin ? TABS_ADMIN : TABS_TRAINER;
   const onNav = (k) => tabs.some(([t]) => t === k);
   // 메뉴에 따로 있는 탭(회원의 운동·영양·분석)은 다른 탭 안에 넣지 않음
@@ -5628,6 +5710,7 @@ function App() {
   const cur = onNav(tab) || subOk(tab) ? tab : "home";
   const navOn = subOk(cur) ? PARENT[cur] : cur;
   navNow.current = { tab: cur, mview, ana };
+  useEffect(() => { setMq(""); setFind(false); }, [navOn]);
   const subSeg = (parent) => parent === "member" && role === "member" ? null : <Seg value={cur} options={SUBTABS[parent !== "member" ? parent : !srv ? "memberL" : srv.admin ? "memberA" : "memberT"]} onChange={(k) => go(k, "list")} />;
   const bellNotes = notes.filter((n) => n.kind !== "chat" && n.kind !== "consult"); // 문의·채팅은 없앴으므로 예전 알림도 숨김
   const unread = bellNotes.filter((n) => !n.read).length;
@@ -5636,8 +5719,8 @@ function App() {
   const tourOn = !locked && !(srv && srv.wantAdmin) && (tour || (!!srv && !tourDone(userId)));
   const quota = srv && role === "trainer" && !srv.covered ? quotaOf(db, userId, profile.plan, false) : null;
   const openNote = (n) => {
-    setBell(false);
-    if (n.kind === "schedule" || n.kind === "decided" || n.kind === "request") { const s = n.ref && (db.schedules || []).find((x) => x.id === n.ref); tabCmd("tempt-cal", s ? { date: dayOf(s.at), view: "day", open: { id: s.id } } : {}); go("schedule"); }
+    setBell(false); if (!n.read) markRead([n.id]);
+    if (n.kind === "schedule" || n.kind === "decided" || n.kind === "request") { const s = n.ref && (db.schedules || []).find((x) => x.id === n.ref); tabCmd("tempt-cal", s ? { date: dayOf(s.at), view: "day", open: { id: s.id } } : n.kind === "request" ? {} : { date: noteDay(n) || todayISO(), view: "day" }); go("schedule"); }
     else if (n.kind === "assignment" || n.kind === "submitted") { tabCmd("tempt-assign", n.ref && (db.assignments || []).some((a) => a.id === n.ref) ? { open: n.ref } : {}); go("assign"); }
     else if (n.kind === "billing") setAcct(true);
     else if (n.kind === "link") { if (role === "member") go("trainers"); else if (n.ref && db.members.some((m) => m.id === n.ref)) ctx.openMember(n.ref); else go("member", "list"); }
@@ -5657,7 +5740,7 @@ function App() {
   </>;
   if (mode === "server" && profile.setup_done === false) return <>
     <FinishSignup sb={sb} user={session.user} profile={profile} onDone={reload} onLogout={logout} onRemoved={async () => {
-      setAuthNote({ t: "이메일로 로그인한 뒤 사람 아이콘 › 로그인 방법에서 연결하세요." });
+      setAuthNote({ t: "이메일로 로그인한 뒤 오른쪽 위 내 메뉴 › 마이페이지 › 로그인 방법에서 연결하세요." });
       try { await sb.auth.signOut({ scope: "local" }); } catch (e) {} setSession(null); }} />
     {doc && <DocViewer path={doc} onClose={() => setDoc(null)} />}
   </>;
@@ -5688,7 +5771,7 @@ function App() {
     // 넓은 화면: 왼쪽 회원 목록은 그대로 두고 오른쪽만 회원 정보·운동·영양·분석으로 바뀜
     const holds = !!srv && role === "trainer"; // 회원 화면의 목록에만 보유 상품 대시보드
     const beside = (el, hold) => <div className="stack" id="sub-member">{role !== "member" && subSeg("member")}<div className="mdsplit">
-      <div className="mdlist"><MemberListView onPick={pickMember} onAdd={role !== "member" ? () => setAdding(true) : null} hold={hold} /></div><div className="mdbody">{el}</div></div></div>;
+      <div className="mdlist"><MemberListView onPick={pickMember} hold={hold} /></div><div className="mdbody">{el}</div></div></div>;
     const record = (el) => (!inMember ? <>{curBar}{el}</> : wide ? beside(el) : <div className="stack" id="sub-member">{subSeg("member")}{curBar}{el}</div>);
     switch (cur) {
       case "member": {
@@ -5704,6 +5787,11 @@ function App() {
     }
   };
   const hasNav = !locked && !(srv && srv.wantAdmin);
+  const canFind = hasNav && role !== "member"; // 강사·관리자·마스터·이 기기에서만 쓸 때
+  const listOn = canFind && !!d && (wide ? navOn === "member" && !["usage", "lesson"].includes(cur) : cur === "member" && mview === "list"); // 화면에 회원 목록이 있으면 그 목록을 거름
+  const findPick = (id) => { setMq(""); setFind(false); ctx.openMember(id); };
+  const openFind = () => { const el = listOn && document.getElementById("ml-q"); if (el) { el.scrollIntoView({ block: "center" }); el.focus(); } else setFind(!find); };
+  const addBtn = <button className="icon line" id="top-add" aria-label="회원 추가" title="회원 추가" onClick={() => { setFind(false); setAdding(true); }}><Ic k="addmember" /></button>;
   const dot = mode === "local" ? "" : sync.state === "error" ? " bad" : sync.state === "saving" || sync.state === "loading" ? " busy" : " ok";
   return (
     <Store.Provider value={ctx}>
@@ -5712,12 +5800,15 @@ function App() {
           {hasNav && <b className="ptitle">{(tabs.find(([k]) => k === navOn) || [])[1]}</b>}
           <div className="brand"><img src={window.TEMPT_MARK} alt="" className="mark" /><div className="wm"><b>TEMPT</b><small>PILATES &amp; PT</small></div></div>
           <div className="row nowrap">
-            {srv && srv.master && <button className="actchip" id="act-chip" aria-haspopup="menu" aria-expanded={menu} aria-label="볼 센터 고르기" onClick={() => setMenu(!menu)}><span>{srv.centerNames[srv.act] || "센터"}</span><i aria-hidden="true">▾</i></button>}
+            {canFind && (wide ? <><MemberFind q={mq} setQ={setMq} filter={listOn} onPick={findPick} />{addBtn}</> : <button className="icon line" id="top-find" aria-label="회원 찾기" aria-expanded={find} onClick={openFind}><Ic k="search" /></button>)}
+            {srv && srv.master && <button className="actchip" id="act-chip" aria-haspopup="menu" aria-expanded={menu === "center"} aria-label="볼 센터 고르기" onClick={() => setMenu(menu === "center" ? "" : "center")}><span>{srv.centerNames[srv.act] || "센터"}</span><i aria-hidden="true">▾</i></button>}
             {srv && <button className="icon bell" id="bell" aria-label={unread ? `알림 ${unread}개` : "알림"} onClick={() => setBell(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.bell} /></svg>{unread > 0 && <i className="badge">{unread > 9 ? "9+" : unread}</i>}</button>}
-            <button className={"icon acct" + dot} aria-label="계정과 저장 상태" onClick={() => setAcct(true)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.member} /></svg></button>
+            <button className="whobtn" id="my-btn" aria-label={"내 메뉴" + (srv ? " · " + myName(srv) : "")} aria-haspopup="menu" aria-expanded={menu === "my"} onClick={() => setMenu(menu === "my" ? "" : "my")}><span className={"icon acct" + dot}><Ic k="member" /></span>{srv && <span className="whoname"><b>{myName(srv)}</b> {roleLabel(srv)}</span>}<i aria-hidden="true">▾</i></button>
           </div>
-          {menu && srv && srv.master && <MasterMenu srv={srv} onClose={() => setMenu(false)} />}
+          {menu === "center" && srv && srv.master && <MasterMenu srv={srv} onClose={() => setMenu("")} />}
+          {menu === "my" && <MyMenu srv={srv} onClose={() => setMenu("")} onMy={() => setAcct(true)} onLogout={logout} onLogin={cfg ? goLogin : null} />}
         </header>
+        {find && !wide && canFind && !listOn && <div className="addbar findbar"><MemberFind q={mq} setQ={setMq} onPick={findPick} onClose={() => setFind(false)} autoFocus />{addBtn}<button className="btn ghost small" onClick={() => { setMq(""); setFind(false); }}>닫기</button></div>}
         {adding && role !== "member" && !locked && <div className="addbar"><input id="new-name" placeholder="새 회원 이름" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addMember()} /><button className="btn" onClick={addMember}>추가</button><button className="btn ghost small" onClick={() => { setAdding(false); setNewName(""); }}>취소</button></div>}
         {mode === "local" && <div className="notice">지금은 이 기기에만 저장됩니다. 일정·과제·강사 연결은 <button className="linkbtn" onClick={() => (cfg ? goLogin() : setAcct(true))}>{cfg ? "로그인" : "서버 연결"}</button>하면 쓸 수 있어요.{db.sample && <> 아래는 예시 회원 2명의 샘플입니다. <button className="linkbtn" onClick={() => setDB({ sample: false, activeId: null, members: [], measurements: [], sessions: [], exercises: db.exercises || DEFAULT_EXERCISES })}>모두 비우기</button></>}</div>}
         {mode === "server" && sync.state === "error" && <div className="notice bad">{sync.msg} <button className="linkbtn" onClick={flush}>다시 저장</button></div>}
@@ -5736,7 +5827,7 @@ function App() {
         {tourOn && <Tour role={role} admin={!!(srv && srv.admin)} go={go} onDone={() => { if (userId) tourMark(userId); setTour(false); }} />}
         {doc && <DocViewer path={doc} onClose={() => setDoc(null)} />}
         {bell && srv && <NotifySheet notes={bellNotes} onClose={() => setBell(false)} onGo={openNote} />}
-        {acct && <AccountSheet onClose={() => { setAcct(false); setLoginNote(null); }} loginNote={loginNote} cfg={cfg} saveCfg={saveCfg} srv={srv} sync={sync} flush={flush} local={mode === "local"} goLogin={goLogin} logout={logout} deleted={deleted} localData={localData} importLocal={importLocal} />}
+        {acct && <AccountSheet onClose={() => { setAcct(false); setLoginNote(null); }} loginNote={loginNote} cfg={cfg} saveCfg={saveCfg} srv={srv} sync={sync} flush={flush} local={mode === "local"} goLogin={goLogin} deleted={deleted} localData={localData} importLocal={importLocal} />}
       </div>
     </Store.Provider>
   );

@@ -67,7 +67,7 @@ async function reopen(p) {
 }
 async function refresh(p) {
   while (await p.$(".modal-bg")) { await p.keyboard.press("Escape"); await wait(150); }
-  await p.click('button[aria-label="계정과 저장 상태"]');
+  await p.click("#my-btn"); await p.click("#menu-my");
   await p.click("text=서버에서 새로고침"); await wait(700); await p.click(".sheet >> text=닫기"); await wait(300);
 }
 const SUB = { assign: ["schedule", "과제"], usage: ["member", "소진률"], workout: ["member", "운동"], nutrition: ["member", "영양"], stats: ["member", "분석"] };
@@ -269,7 +269,7 @@ async function overflowCheck(p, tag) {
   await shot(M, "m-tour-guide");
   await M.click("#tour-done"); await reopen(M); await M.waitForSelector("nav.nav"); await wait(400);
   ok(!(await M.$("#tour")), "한 번 끝내면 다시 안 뜸");
-  await M.click('button[aria-label="계정과 저장 상태"]'); await M.click("#acct-tour"); await M.waitForSelector("#tour-no");
+  await M.click("#my-btn"); await M.click("#menu-my"); await M.click("#acct-tour"); await M.waitForSelector("#tour-no");
   await M.click("#tour-no"); ok(!!(await M.$("#tour-guide")), "‘괜찮아요’를 눌러도 안내서 위치는 알려 줌");
   await M.click("#tour-done"); await M.evaluate(() => sessionStorage.removeItem("cg-tour"));
 
@@ -461,8 +461,8 @@ async function overflowCheck(p, tag) {
   ok((await count("assignments where title='지울 자율학습'")) === 0, "자율학습 지우기");
 
   // 회원 알림 읽음
-  await M.click("#bell"); await M.waitForSelector("#notify"); await wait(600); await M.click("#notify >> text=닫기");
-  ok((await count(`notifications where user_id='${muid}' and not read`)) === 0 && (await M.getAttribute("#bell", "aria-label")) === "알림", "알림 열면 읽음 처리");
+  await M.click("#bell"); await M.waitForSelector("#notify"); await wait(300); ok((await count(`notifications where user_id='${muid}' and not read`)) > 0, "알림 창을 열기만 하면 안 읽은 채로"); await M.click("#note-all"); await wait(400); await M.click("#notify >> text=닫기");
+  ok((await count(`notifications where user_id='${muid}' and not read`)) === 0 && (await M.getAttribute("#bell", "aria-label")) === "알림", "모두 읽음");
 
   // ── 다른 강사: 남의 회원·일정 못 봄, 코드 못 씀
   const T2 = await open(browser, "trainer2");
@@ -497,7 +497,7 @@ async function overflowCheck(p, tag) {
   await overflowCheck(T, "440px 회원 한도"); await shot(T, "t-quota");
   await T.click('[aria-label="회원 추가"]'); await T.fill("#new-name", "여섯째"); await T.press("#new-name", "Enter"); await wait(500);
   ok((await count("members where name='여섯째'")) === 0 && (await T.textContent(".toast")).includes("15명까지"), "화면: 한도 넘으면 추가 막고 안내");
-  await T.click('button[aria-label="계정과 저장 상태"]'); await T.waitForSelector("#tplan-line");
+  await T.click("#my-btn"); await T.click("#menu-my"); await T.waitForSelector("#tplan-line");
   ok((await T.textContent("#tplan-state")) === "베이직", "강사 계정 화면: 내 구독 등급");
   ok(!(await T.$("#tplan-change")), "결제가 꺼져 있으면 등급 바꾸기 신청 없음"); await shot(T, "t-plan"); await T.click(".sheet >> text=닫기");
   await q1("DELETE FROM members WHERE id LIKE 'lim%'");
@@ -505,7 +505,7 @@ async function overflowCheck(p, tag) {
   await refresh(T);
   ok(!(await q1("select 1 from pg_proc where proname in ('fee_status', 'member_fee_waived')")).length, "서버: 회원 구독료 관련 함수 없음 (회원 무료)");
   await shot(T2, "master");
-  await refresh(M); await M.click('button[aria-label="계정과 저장 상태"]'); await M.waitForSelector("#acct-glossary");
+  await refresh(M); await M.click("#my-btn"); await M.click("#menu-my"); await M.waitForSelector("#acct-glossary");
   ok(!(await M.$("#sub-state")) && !(await M.textContent(".sheet")).includes("500원"), "회원 계정 화면: 구독 카드 없음 (회원 무료)");
   await shot(M, "m-account"); await M.click(".sheet >> text=닫기");
 

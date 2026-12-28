@@ -63,7 +63,7 @@ const emailSignup = async (p, role, name, email) => {
   await p.waitForSelector("nav.nav, #trainer-lock");
 };
 const finish = async (p, role, name) => { await p.click(`#finish .seg button:has-text("${role}")`); if (name != null) await p.fill("#fin-name", name); await p.click("#fin-go"); await p.waitForSelector("nav.nav, #trainer-lock"); };
-const acct = async (p) => { await p.click('button[aria-label="계정과 저장 상태"]'); await p.waitForSelector(".sheet"); };
+const acct = async (p) => { await p.click("#my-btn"); await p.click("#menu-my"); await p.waitForSelector(".sheet"); };
 const row = (k) => `#acct-logins [data-login="${k}"]`;
 const prof = async (name) => (await q1("select * from profiles where display_name=$1", [name]))[0];
 
@@ -127,7 +127,7 @@ async function servers() {
   ok(/permission denied/.test(await rpcAs(me.id, "select * from public.apple_tokens")), "서버: 애플 값은 앱에서 못 읽음");
   // 다시 로그인하면 바로 들어감
   await acct(K); await K.waitForSelector(row("kakao") + ":not(:has-text('확인 중'))"); ok((await K.textContent(row("kakao"))).includes("사용 중") && !(await K.$(row("kakao") + " button")), "하나뿐인 로그인은 해제 버튼 없음");
-  await fits(K, "320px 로그인 방법"); await K.click("#acct-logout"); await K.waitForSelector("#a-social");
+  await fits(K, "320px 로그인 방법"); await K.click(".sheet >> text=닫기"); await K.click("#my-btn"); await K.click("#acct-logout"); await K.waitForSelector("#a-social");
   await K.click('[data-social="kakao"]'); await K.waitForSelector("nav.nav"); ok(!(await K.$("#finish")), "두 번째부터는 바로 로그인");
 
   // 비밀번호 만들기 → 아이폰 앱에서 이메일로 로그인

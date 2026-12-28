@@ -56,7 +56,7 @@ async function open(browser, tag, opts = PHONE) {
 const asRoleCommit = async (sub, sql, a) => { const c = await pool.connect(); try { await c.query("begin"); await c.query("set local role authenticated"); await c.query("select set_config('request.jwt.claim.sub', $1, true)", [sub]); const r = await c.query(sql, a); await c.query("commit"); return r; } finally { c.release(); } };
 async function refresh(p) {
   while (await p.$(".modal-bg")) { await p.keyboard.press("Escape"); await wait(150); }
-  await p.click('button[aria-label="계정과 저장 상태"]');
+  await p.click("#my-btn"); await p.click("#menu-my");
   await p.click("text=서버에서 새로고침"); await wait(700); await p.click(".sheet >> text=닫기"); await wait(300);
 }
 const SUB = { assign: ["schedule", "과제"], usage: ["member", "소진률"], lesson: ["member", "레슨 상품"], workout: ["member", "운동"], nutrition: ["member", "영양"], stats: ["member", "분석"] };
@@ -201,7 +201,7 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   ok((await T.textContent("#cur-member")).includes("배정없음") && await navOn(T) === "member", "휴대폰: 회원 관리 안에서 고른 회원의 영양");
   await T.click("#cur-member >> text=회원 바꾸기"); await wait(200); ok(await names(T) === "배정없음,회원", "휴대폰: 회원 바꾸기 → 목록");
   await tab(T, "home"); await T.click(".card >> text=최근 운동"); await wait(200); ok(await navOn(T) === "member" && !!(await T.$("#sub-member .seg >> text=기록하기")), "홈 최근 운동 → 회원 관리 › 운동"); await tab(T, "member");
-  await T.click('button[aria-label="계정과 저장 상태"]'); ok((await T.textContent("#tplan-state")) === "센터 소속" && (await T.textContent(".sheet")).includes("센터A") && !(await T.$("#join-code")), "계정: 센터 소속 표시, 구독 권유 없음"); await shot(T, "trainer-account"); await T.click(".sheet >> text=닫기");
+  await T.click("#my-btn"); await T.click("#menu-my"); ok((await T.textContent("#tplan-state")) === "센터 소속" && (await T.textContent(".sheet")).includes("센터A") && !(await T.$("#join-code")), "계정: 센터 소속 표시, 구독 권유 없음"); await shot(T, "trainer-account"); await T.click(".sheet >> text=닫기");
   await T.click('.mlrow[data-member="회원"] [data-act="edit"]'); await T.waitForSelector("#m-away"); ok((await T.textContent("#m-leave")) === "내 담당에서 빼기", "강사 연결 카드: 담당에서 빼기 · 다른 센터 안내");
   await calTo(T, "2026-11-01"); ok((await T.textContent('[data-session="s_priv"]')).includes("3일이 지난"), "강사: 3일 지난 기록은 보기만"); ok((await T.textContent('[data-session="s_priv"]')).includes("벤치프레스"), "옮긴 뒤에도 지난 기록의 운동 이름");
   await calTo(T, "2026-11-04"); ok((await T.textContent(".main")).includes("비공개 기록"), "강사: 회원이 비공개로 둔 기록은 날짜만"); await both(T, "비공개 기록");
@@ -326,7 +326,7 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
     ok(w >= 1280 ? mi.x < ho.x && Math.abs(ho.y - mi.y) < 200 && ho.y < ib.y && ib.x > mi.x + mi.w : ho.y < mi.y && mi.y < ib.y, `${w}px 회원 화면: ` + (w >= 1280 ? "회원 정보 왼쪽, 보유 상품·인바디 오른쪽" : "한 열, 보유 상품 먼저")); await overflowCheck(DK, `${w}px 회원 두 열`); await shot(DK, "desktop-member-cols-" + w); } await DK.setViewportSize({ width: 1440, height: 900 }); await wait(200);
   await DK.click('#sub-member > .seg >> text=운동'); await wait(200); ok(await names(DK) === "A2담당,배정없음,혼자,회원" && !!(await DK.$('.mdbody .seg >> text=기록하기')) && (await navOn(DK)) === "member", "데스크탑: 운동을 열어도 왼쪽에 회원 목록");
   await DK.click('.mlrow[data-member="회원"] .minfo'); await wait(200); ok((await DK.textContent(".mlrow.on .mname")).startsWith("회원") && !!(await DK.$('.mdbody .seg >> text=기록하기')), "데스크탑: 운동을 보면서 회원 바꾸기"); await tab(DK, "member");
-  await DK.click('button[aria-label="계정과 저장 상태"]'); await DK.waitForSelector(".sheet"); await DK.keyboard.press("Escape"); await wait(200); ok(!(await DK.$(".sheet")), "데스크탑: Esc로 옆 창 닫기");
+  await DK.click("#my-btn"); await DK.click("#menu-my"); await DK.waitForSelector(".sheet"); await DK.keyboard.press("Escape"); await wait(200); ok(!(await DK.$(".sheet")), "데스크탑: Esc로 옆 창 닫기");
   await DK.setViewportSize({ width: 440, height: 956 }); await wait(200); ok((await box("nav.nav")).y > 850 && !!(await DK.$('[data-act="edit"]')), "창을 좁히면 휴대폰 배치로");
   ok(errors.length === 0, "페이지 오류 없음 " + errors.join(" | "));
   console.log(`\n${passed}개 통과`); await browser.close(); await pool.end();

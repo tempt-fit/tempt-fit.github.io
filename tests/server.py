@@ -298,6 +298,33 @@ check("관리자가 됨", sql(f"select p.role||s.role from profiles p join cente
 no("쓴 코드 다시 쓰기", "solo", f"select activate_admin('{inv}','x')")
 check("빈 센터 관리자는 계정과 센터를 지울 수 있음", ok("삭제", "indie", "select delete_my_account()", "reset role", "select count(*) from centers where name='새 센터'").strip(), "0")
 
+print("6-1. 일정 알림")
+NT = lambda who: sql(f"select coalesce(string_agg(title || '|' || body, ' / ' order by id), '') from notifications where user_id = '{U[who]}'")
+def fresh(): sql("delete from notifications")
+sql("update members set name='회원' where id='m1'")
+KST = "to_char({} at time zone 'Asia/Seoul', 'MM.DD HH24:MI')"
+t1, t2 = "date_trunc('hour', now()) + interval '2 days'", "date_trunc('hour', now()) + interval '3 days'"
+k1, k2 = sql("select " + KST.format(f"({t1})")), sql("select " + KST.format(f"({t2})"))
+who1 = "회원 회원 · " + sql(f"select tname('{U['trA']}')") + " 강사 · "
+fresh(); ok("강사가 예약", "trA", f"insert into schedules(id, member_id, starts_at) values ('nt1','m1',{t1})", keep=True)
+check("센터 관리자에게 예약 알림", NT("adminA"), f"새 수업 일정|{who1}{k1}")
+check("예약한 강사 본인에게는 안 감", NT("trA"), ""); check("다른 센터 직원에게는 안 감", NT("adminB") + NT("trB"), ""); check("회원에게는 예전처럼 한 개", NT("mem").count("새 수업 일정"), 1)
+fresh(); ok("시간 변경", "trA", f"update schedules set starts_at={t2} where id='nt1'", keep=True); check("변경 알림: 앞뒤 시각", NT("adminA"), f"일정 변경|{who1}{k1} → {k2}")
+fresh(); ok("길이만 변경", "trA", "update schedules set minutes=30 where id='nt1'", keep=True); check("변경 알림: 길이", NT("adminA"), f"일정 변경|{who1}{k2} · 50분 → 30분")
+fresh(); ok("메모만 변경", "trA", "update schedules set note='x' where id='nt1'", keep=True); check("메모만 바꾸면 알림 없음", NT("adminA"), "")
+fresh(); ok("삭제", "trA", "delete from schedules where id='nt1'", keep=True); check("삭제 알림", NT("adminA"), f"일정 취소|{who1}{k2}")
+fresh(); ok("한꺼번에 등록", "trA", f"select bulk_schedule(jsonb_build_array(jsonb_build_object('id','nb1','member_id','m1','starts_at',{t1}), jsonb_build_object('id','nb2','member_id','m1','starts_at',{t2})))", keep=True)
+check("한꺼번에 등록: 알림 하나", NT("adminA"), f"새 일정 2개|{who1}한꺼번에 등록")
+sql("delete from schedules where id in ('nb1','nb2')"); fresh()
+ok("회원이 일정 요청", "mem", f"insert into requests(kind, member_id, trainer_id, want_at) values ('book','m1','{U['trA']}',{t1})", keep=True)
+ok("강사가 승인", "trA", "select decide_request((select id from requests where status='pending' and member_id='m1' limit 1), true)", keep=True)
+check("승인으로 생긴 예약도 관리자에게", NT("adminA"), f"새 수업 일정|{who1}{k1}")
+sql(f"insert into notifications(user_id, kind, title) values ('{U['adminA']}','schedule','a'), ('{U['mem']}','schedule','b')")
+ok("남의 알림까지 읽음으로 시도", "adminA", "select read_notes((select array_agg(id) from (select generate_series(1, 100000) id) x))", keep=True)
+check("읽음은 내 알림만", sql(f"select count(*) filter (where user_id='{U['adminA']}' and not read) || '/' || count(*) filter (where title='b' and not read) from notifications"), "0/1")
+no("직원 알림 함수는 앱에서 못 부름", "adminA", f"select notify_schedule_staff('m1','{U['trA']}','x','y',null)", "permission denied")
+sql("delete from schedules where id like 'rq%'"); sql("delete from requests where member_id='m1'"); fresh()
+
 print("7. 마스터")
 check("모든 회원", ids("master", "members"), "m1,m2,m3,solo")
 check("고른 센터로 회원 등록", ok("등록", "master", f"insert into members(id, trainer_id, name, data) values ('q1','{U['master']}','새','{{\"_center\":\"{B}\"}}')", "select center_id from center_members where member_id='q1'"), B)
