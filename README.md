@@ -20,6 +20,12 @@
 - `supabase/schema.sql`: 서버 전체 (여러 번 실행해도 됨). `supabase/functions`: 결제·푸시·구글 캘린더 등 (켜지 않아도 앱은 동작)
 - `manual-src/`: 안내서·용어집·약관 원본 → `guide/`, `legal/`
 
+## Crack GYM과 함께 쓰는 공유 음식
+식단에 직접 입력한 음식(이름·1회 양·열량·탄단지)만 두 앱이 함께 씁니다. 목록은 Crack GYM 서버(`shared_foods`)에만 있고, 앱 → `supabase/functions/food-share`(로그인한 회원인지 확인, 회원 번호를 익명 번호로 바꿈) → Crack GYM의 `food-link` 순서로 오갑니다. 다른 정보는 오가지 않습니다.
+- 켜기: Crack GYM 서버에 `schema.sql` 재실행과 `food-link` 배포 → 이 서버에 `food-share` 배포(Verify JWT 끔) → 두 서버의 Edge Functions Secrets에 같은 `FOOD_LINK_KEY`(긴 무작위 글자). 이 서버의 `schema.sql`은 바뀌지 않습니다.
+- 끄기: 어느 한쪽의 `FOOD_LINK_KEY`를 지우면 공유 음식만 안 보이고 두 앱은 그대로 동작합니다.
+- 시험: `E2E_DB=<TEMPT DB> CRACK_DB=<Crack GYM DB> CRACK_DIR=../crack-gym TZ=Asia/Seoul node tests/e2e-food.js` (실행마다 새 DB)
+
 ## 화면 모드 (다크·파스텔)
 색은 `app/head.html`의 변수 두 벌(`:root`, `:root[data-theme=pastel]`)에만 있습니다. 새 화면을 만들 때 색을 직접 쓰지 말고 이 변수를 쓰세요. 고른 모드는 기기와 계정(`user_metadata.theme`)에 저장합니다. 시험: `node tests/e2e-theme.js`
 

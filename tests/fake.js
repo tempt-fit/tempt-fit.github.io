@@ -104,9 +104,17 @@ async function billing(body, uid, cronKey) {
   const cronOk = cronKey ? !!(await serviceRpc("billing_cron_ok", { k: cronKey })) : false;
   return handleBilling({ body, uid, cronOk, rpc: serviceRpc, toss: tossApi, ready: true });
 }
+// ── 음식 공유(food-share): secret이 비어 있으면 연결 전. fetchFn이 Crack GYM 서버 대신 대답
+const food = { secret: "", fetchFn: async () => { throw new Error("no link"); }, timeout: 4000 };
+food.call = async (body, uid) => {
+  const { handleFoodShare } = await import(path.resolve(__dirname, "../supabase/functions/food-share/core.js"));
+  const role = uid ? ((await pool.query("select role from public.profiles where id = $1", [uid])).rows[0] || {}).role : null;
+  return handleFoodShare({ body, uid, role, secret: food.secret, url: "https://link.test/food-link", fetchFn: food.fetchFn, timeout: food.timeout });
+};
 async function handle(method, url, headers, bodyText, bodyBuf) {
   const u = new URL(url); const p = u.pathname;
   if (p === "/functions/v1/billing") { log.push(method + " " + p); return billing(bodyText ? JSON.parse(bodyText) : {}, tokenUser(headers), headers["x-cron-key"]); }
+  if (p === "/functions/v1/food-share") return food.call(bodyText ? JSON.parse(bodyText) : {}, tokenUser(headers));
   if (p === "/functions/v1/apple") { const b = bodyText ? JSON.parse(bodyText) : {}; social.calls.push({ ...b, uid: tokenUser(headers) }); return [200, b.action === "revoke" ? { revoked: 1, failed: 0 } : { ok: true }]; }
   if (p.startsWith("/storage/v1/")) return storage(method, u, headers, bodyText, bodyBuf);
   const body = bodyText ? JSON.parse(bodyText) : null;
@@ -250,4 +258,4 @@ async function storage(method, u, headers, bodyText, bodyBuf) {
   } catch (e) { return [e.code === "42501" ? 403 : 400, { statusCode: "403", error: "Unauthorized", message: e.message }]; }
   return [404, { message: "storage " + p }];
 }
-module.exports = { users, handle, pool, ANON, log, toss, social, billing, serviceRpc };
+module.exports = { users, handle, pool, ANON, log, toss, social, food, billing, serviceRpc };

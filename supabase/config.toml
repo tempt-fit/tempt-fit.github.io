@@ -10,3 +10,6 @@ verify_jwt = false
 
 [functions.apple]
 verify_jwt = false
+
+[functions.food-share]
+verify_jwt = false

@@ -1,0 +1,143 @@
+// Crack GYM과 음식 공유 e2e: TEMPT PT 화면 → food-share → (진짜 코드) Crack GYM food-link → Crack GYM DB
+// 실행: E2E_DB=<TEMPT DB> CRACK_DB=<Crack GYM DB> CRACK_DIR=../crack-gym TZ=Asia/Seoul node tests/e2e-food.js [스크린샷 폴더]
+const { chromium } = require("playwright");
+const { Pool } = require("pg");
+const fs = require("fs");
+const path = require("path");
+const { handle, pool, ANON, food } = require("./fake");
+const ROOT = path.resolve(__dirname, "..");
+const CRACK_DIR = path.resolve(process.env.CRACK_DIR || path.join(ROOT, "../crack-gym"));
+const crack = new Pool({ host: "localhost", user: "postgres", password: "pg", database: process.env.CRACK_DB || "crack" });
+const SHOTS = process.argv[2] || "/tmp/foodshots";
+fs.mkdirSync(SHOTS, { recursive: true });
+const NM = ROOT + "/node_modules/";
+const LIBS = {
+  "react.production.min.js": NM + "react/umd/react.production.min.js",
+  "react-dom.production.min.js": NM + "react-dom/umd/react-dom.production.min.js",
+  "supabase.js": NM + "@supabase/supabase-js/dist/umd/supabase.js",
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let passed = 0;
+const ok = (c, m) => { if (!c) throw new Error("FAIL: " + m); passed++; console.log("✓", m); };
+const errors = [];
+const crackAs = async (role, sub, sql, a) => {
+  const c = await crack.connect();
+  try { await c.query("begin"); await c.query("set local role " + role); await c.query("select set_config('request.jwt.claim.sub', $1, true)", [sub]); const r = await c.query(sql, a); await c.query("commit"); return r.rows; }
+  catch (e) { await c.query("rollback"); throw e; } finally { c.release(); }
+};
+const crackRpc = async (fn, args) => {
+  const k = Object.keys(args);
+  const rows = await crackAs("service_role", "", `select * from public.${fn}(${k.map((x, i) => `${x} => $${i + 1}`).join(",")})`, k.map((x) => args[x]));
+  return /search/.test(fn) ? rows : Object.values(rows[0] || {})[0];
+};
+async function open(browser, tag, width = 440) {
+  const ctx = await browser.newContext({ viewport: { width, height: 956 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, timezoneId: "Asia/Seoul", locale: "ko-KR" });
+  await ctx.route("**/*", async (route) => {
+    const req = route.request(), url = req.url();
+    if (url.startsWith("file://")) return route.continue();
+    if (url.startsWith("https://test.supabase.co/")) {
+      const [status, body] = await handle(req.method(), url, req.headers(), req.postData(), req.postDataBuffer());
+      return route.fulfill({ status, contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: body == null ? "" : JSON.stringify(body) });
+    }
+    const name = url.split("/").pop();
+    return route.fulfill({ status: 200, contentType: LIBS[name] ? "application/javascript" : undefined, body: LIBS[name] ? fs.readFileSync(LIBS[name]) : "" });
+  });
+  await ctx.addInitScript((k) => { localStorage.setItem("crackgym.guide.v1.server", JSON.stringify({ url: "https://test.supabase.co", key: k })); localStorage.setItem("crackgym.guide.v1.tour", "*"); }, ANON);
+  const p = await ctx.newPage();
+  p.on("pageerror", (e) => errors.push(tag + " " + e.message));
+  await p.goto("file://" + ROOT + "/index.html");
+  await p.waitForSelector("text=로그인 없이 이 기기에서만 쓰기");
+  return p;
+}
+async function member(browser, name, email, width) {
+  const p = await open(browser, name, width);
+  await p.click(".authwrap .seg >> text=가입"); await p.click('.authwrap .seg button:has-text("회원")');
+  await p.fill("#a-name", name); await p.fill("#a-email", email); await p.fill("#a-pw", "secret12"); await p.click("button[type=submit]");
+  await p.waitForSelector("nav.nav"); await p.click("text=내 기록 만들기"); await wait(1200); await p.click("nav [data-tab=nutrition]"); await p.waitForSelector("#food-q");
+  return p;
+}
+const search = async (p, q) => { await p.fill("#food-q", ""); await p.fill("#food-q", q); await wait(900); return p.textContent("#food-hits"); };
+const own = async (p, name, v) => { await search(p, name); await p.click("#food-own"); for (const k of ["kcal", "carb", "protein", "fat"]) await p.fill("#fd-" + k, String(v[k])); };
+
+(async () => {
+  const { handleFoodLink } = await import(path.join(CRACK_DIR, "supabase/functions/food-link/core.js"));
+  const KEY = "shared-test-key", sent = [];
+  const link = async (url, o) => {
+    sent.push(JSON.parse(o.body));
+    const [status, out] = await handleFoodLink({ body: JSON.parse(o.body), key: o.headers["x-food-key"], secret: KEY, rpc: crackRpc });
+    return { ok: status === 200, status, json: async () => out };
+  };
+  const browser = await chromium.launch();
+  try {
+    // 연결 전 (비밀 값 없음): 지금 앱과 똑같이
+    const A = await member(browser, "김템프", "a@test.kr");
+    ok((await search(A, "현미")).includes("현미밥"), "연결 전: 기본 음식 검색은 그대로");
+    await A.click("#food-own"); ok(!(await A.$("#fd-share")) && !!(await A.$("#food-add")), "연결 전: 직접 입력은 되고 공유 칸은 안 보임");
+    await A.click('#food-form button:has-text("취소")');
+
+    food.secret = KEY; food.fetchFn = link;
+    const v = { kcal: 410, carb: 40, protein: 30, fat: 12 };
+    await own(A, "비밀 볶음", v);
+    ok(!!(await A.$("#fd-share")) && !(await A.isChecked("#fd-share")), "연결되면 공유 칸이 보이고, 기본은 꺼짐");
+    await A.click("#food-add"); await wait(600);
+    ok(!sent.some((x) => x.action === "share"), "공유를 안 고르면 음식 값을 보내지 않음");
+
+    await own(A, "두부 덮밥", v); await A.check("#fd-share");
+    await A.screenshot({ path: SHOTS + "/share.png" });
+    await A.click("#food-add"); await wait(800);
+    const s = sent.find((x) => x.action === "share");
+    ok(s && Object.keys(s).sort().join() === "action,carb,fat,kcal,name,protein,unit,who" && /^[0-9a-f]{64}$/.test(s.who), "공유: 음식 값과 익명 번호만 보냄");
+    const uid = (await pool.query("select id from profiles where display_name = '김템프'")).rows[0].id;
+    ok(!JSON.stringify(sent).includes(uid) && !JSON.stringify(sent).includes("김템프") && !JSON.stringify(sent).includes("a@test.kr"), "이름·이메일·회원 번호는 보내지 않음");
+
+    // Crack GYM 회원이 같은 음식을 쓰면 양쪽에 나옴
+    const cu = (await crack.query("insert into auth.users(raw_user_meta_data) values ('{\"role\":\"member\",\"display_name\":\"크랙\"}') returning id")).rows[0].id;
+    ok((await crackAs("authenticated", cu, "select * from search_shared_foods('두부 덮밥')")).length === 0, "한 명만 쓴 음식은 Crack GYM에도 안 나옴");
+    await crackAs("authenticated", cu, "select share_food('두부 덮밥', '1회', 410, 40, 30, 12)");
+    const cs = await crackAs("authenticated", cu, "select * from search_shared_foods('두부')");
+    ok(cs.length === 1 && cs[0].users === 2, "Crack GYM 회원도 쓰면 Crack GYM 검색에 나옴 (2명)");
+    const B = await member(browser, "이템프", "b@test.kr", 320);
+    ok((await search(B, "두부 덮")).includes("회원 입력 2명"), "다른 TEMPT PT 회원 검색에도 ‘회원 입력 2명’으로 나옴");
+    await B.screenshot({ path: SHOTS + "/search.png" });
+    await B.click('.food-hit:has-text("두부 덮밥")');
+    ok((await B.inputValue("#fd-kcal")) === "410" && (await B.textContent("#fd-shared")).includes("2명"), "고르면 값이 채워지고 회원 입력 안내");
+    ok(await B.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "320px에서 옆으로 넘치지 않음");
+    await B.screenshot({ path: SHOTS + "/pick.png" });
+    await B.click("#fd-report"); await B.waitForSelector("#fd-reported"); ok(true, "‘값이 이상해요’ 신고");
+    await B.click("#food-add"); await wait(1500);
+    ok((await crackAs("authenticated", cu, "select * from search_shared_foods('두부')"))[0].users === 3, "골라 쓰면 쓴 사람 3명");
+    const meal = (await pool.query("select * from meals where name = '두부 덮밥' and created_by = (select id from profiles where display_name = '이템프')")).rows;
+    ok(meal.length === 1 && +meal[0].kcal === 410 && meal[0].food_id === null, "식단은 TEMPT PT 서버에 값으로 저장 (Crack GYM과 상관없이 남음)");
+
+    // Crack GYM 서버가 멈춤 / 대답 없음 / 키가 다름
+    const downs = [["멈춤", async () => { throw new Error("down"); }], ["대답 없음", (u, o) => new Promise((_, no) => o.signal.addEventListener("abort", () => no(new Error("timeout"))))],
+      ["오류 화면", async () => ({ ok: false, status: 540, json: async () => { throw new Error("html"); } })], ["키가 다름", async () => ({ ok: false, status: 401, json: async () => ({ error: "unauthorized" }) })]];
+    for (const [n, fn] of downs) {
+      food.fetchFn = fn; food.timeout = 500;
+      const t = await search(B, "두부");
+      await wait(300);
+      ok(!t.includes("회원 입력") && t.includes("두부") && !!(await B.$('[data-meal="두부 덮밥"]')), `Crack GYM 서버 ${n}: 공유 음식만 빠지고 기본 검색과 적은 식단은 그대로`);
+    }
+    await own(B, "혼자 먹는 죽", v); ok(!(await B.$("#fd-share")), "끊긴 동안 공유 칸 숨김");
+    await B.click("#food-add"); await wait(1500);
+    ok((await pool.query("select 1 from meals where name = '혼자 먹는 죽'")).rowCount === 1, "끊긴 동안에도 식단 저장");
+
+    // 권한: 강사·로그인 안 한 사람
+    food.fetchFn = link; const n0 = sent.length;
+    const tr = (await pool.query("insert into auth.users(raw_user_meta_data) values ('{\"role\":\"trainer\",\"display_name\":\"강사\"}') returning id")).rows[0].id;
+    ok((await food.call({ action: "search", q: "두부" }, tr))[0] === 403 && (await food.call({ action: "search", q: "두부" }, null))[0] === 401 && sent.length === n0, "강사와 로그인 안 한 사람은 막히고 Crack GYM까지 가지 않음");
+    ok((await food.call({ action: "members" }, uid))[0] === 400 && sent.length === n0, "음식 외 요청은 보내지 않음");
+
+    // 계정 삭제 → 익명 번호 정리
+    const who = s.who, left = async () => +(await crack.query("select (select count(*) from shared_food_ext_uses where ext_id = $1) + (select count(*) from shared_foods where created_ext = $1) n", ["tempt:" + who])).rows[0].n;
+    ok((await left()) > 0, "삭제 전: 익명 번호 있음");
+    await A.click('button[aria-label="계정과 저장 상태"]'); await A.click("#acct-del"); await A.waitForSelector("#acct-del-ask");
+    await A.fill("#acct-del-ask input", "삭제"); await A.click("#acct-del-ok"); await wait(1500);
+    ok((await pool.query("select 1 from auth.users where id = $1", [uid])).rowCount === 0 && (await left()) === 0, "TEMPT PT 계정 삭제 → Crack GYM 서버의 익명 번호도 지워짐");
+    ok(errors.length === 0, "화면 오류 없음 " + errors.join(" | "));
+    console.log(`\n${passed} passed`);
+  } catch (e) {
+    console.error(e); process.exitCode = 1;
+    for (const [i, c] of browser.contexts().entries()) for (const p of c.pages()) await p.screenshot({ path: `${SHOTS}/FAIL-${i}.png` }).catch(() => {});
+  } finally { await browser.close(); await pool.end(); await crack.end(); }
+})();
