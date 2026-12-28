@@ -414,10 +414,21 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .calbar .seg{border-radius:12px}.calbar .seg button{border-radius:9px}
 .calbar .btn.small{border-radius:10px}
 /* 2026-12-28 일정 화면 배치: 큰 날짜 제목 · 종류 탭 · 이번주/강사별보기/월간·주간·일간 · 날짜별 개수 · 테두리 카드 · + 버튼 */
-.calhead{display:flex;align-items:center;gap:8px;margin-bottom:8px}
+.calhead{position:relative;display:flex;align-items:center;gap:8px;margin-bottom:8px}
 .calhead h3{margin:0;font:400 17px/1.3 var(--f-body);color:var(--fg);letter-spacing:-.02em;min-width:0}.calhead h3 b{font-weight:800}
 .caldrop{position:relative;flex:none;width:34px;height:34px;border-radius:8px;background:var(--sunk);display:grid;place-items:center;cursor:pointer}.caldrop svg{width:16px;height:16px;fill:none;stroke:var(--fg);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.caldrop input{position:absolute;inset:0;width:100%;height:100%;min-width:0;padding:0;opacity:0;cursor:pointer}.caldrop:focus-within{outline:2px solid var(--accent)}
+.caldrop{border:0;padding:0}.caldrop.on{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--gold)}.caldrop.on svg{stroke:var(--gold-hi);transform:rotate(180deg)}
+.datepop{position:absolute;left:0;top:calc(100% + 6px);z-index:16;width:316px;max-width:100%;background:#15191C;border:1px solid var(--gold-lo);border-radius:12px;padding:10px 10px 12px;box-shadow:0 14px 36px rgba(0,0,0,.65)}
+.datepop button{background:none;border:0;color:var(--fg);cursor:pointer;font-size:14px;padding:0}
+.dp-h{display:flex;align-items:center;min-height:38px}.dp-nav{width:32px;height:36px;display:grid;place-items:center;border-radius:8px}.dp-nav svg{width:16px;height:16px;fill:none;stroke:var(--gold);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.dp-t{flex:1;display:flex;justify-content:center;gap:2px;white-space:nowrap}.dp-t b,.datepop .dp-t button{font-size:16px;font-weight:700;padding:6px 7px;border-radius:8px}.dp-t b{color:var(--fg)}
+.dp-days{display:grid;grid-template-columns:repeat(7,1fr);row-gap:3px}.dp-wd{text-align:center;font-size:12px;color:var(--muted);padding:6px 0 8px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.dp-days button{height:34px;display:grid;place-items:center}.dp-days i{font:500 14px/1 var(--f-num);font-style:normal;width:30px;height:30px;border-radius:50%;display:grid;place-items:center}
+.dp-days .sat i{color:#9DC0E4}.dp-days .sun i{color:#EE9A90}.dp-days .out i{opacity:.4}.dp-days .today i{color:var(--gold-hi);box-shadow:inset 0 0 0 1px var(--gold-lo)}
+.dp-days .in{background:var(--accent-soft)}.dp-days .in.a{border-radius:17px 0 0 17px}.dp-days .in.b{border-radius:0 17px 17px 0}
+.dp-days .edge i{background:var(--grad);color:var(--on-accent);font-weight:800;opacity:1;box-shadow:none}
+.dp-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;border-top:1px solid var(--line);padding-top:10px;margin-top:4px}.datepop .dp-grid button{height:58px;border-radius:10px}.datepop .dp-grid .on{color:var(--gold-hi);font-weight:800;background:var(--accent-soft)}
+@media (hover:hover){.dp-nav:hover,.dp-t button:hover,.dp-grid button:hover{background:var(--accent-soft)}.dp-days button:not(.edge):hover i{background:var(--accent-soft)}}
 .calgear{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 4px;background:none;border:0;color:var(--muted);font-size:13px;cursor:pointer;white-space:nowrap}.calgear svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}.calgear.on{color:var(--gold-hi)}
 .calbar.sched{flex-direction:column;align-items:stretch;gap:8px}
 .calrow{display:flex;align-items:center;justify-content:space-between;gap:8px}.calnav{gap:4px}

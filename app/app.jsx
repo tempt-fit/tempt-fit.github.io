@@ -3217,6 +3217,49 @@ function CalTitle({ view, range }) {
   if (view === "day") return <>{y(a)}년 {m(a)}월 {day(a)} {wdOf(a)}요일</>;
   return <><span className="nw">{y(a)}년 {m(a)}월 {day(a)}</span> ~ <span className="nw">{y(b) !== y(a) ? y(b) + "년 " : ""}{m(b)}월 {day(b)}</span></>;
 }
+/* 날짜 바로 가기: 날짜 → (월 누르기) 월 → (연도 누르기) 연도. 주간은 그 주 전체를 표시하고, 월간은 월만 고르면 됨 */
+function DatePop({ date, view, range, onPick, onClose }) {
+  const [mode, setMode] = useState(view === "month" ? "month" : "day"); // day | month | year
+  const [y, setY] = useState(+date.slice(0, 4)), [m, setM] = useState(+date.slice(5, 7));
+  const box = useRef(null);
+  useBack(onClose);
+  useEffect(() => {
+    const out = (e) => { if (box.current && !box.current.contains(e.target) && !e.target.closest("#cal-jump")) onClose(); };
+    const esc = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("pointerdown", out); window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", out); window.removeEventListener("keydown", esc); };
+  }, []);
+  const go = (n) => { const x = new Date(y, m - 1 + n, 1); setY(x.getFullYear()); setM(x.getMonth() + 1); };
+  const ten = y - (y % 10), today = todayISO(), sy = +date.slice(0, 4), sm = +date.slice(5, 7);
+  const first = mondayOf(`${y}-${pad2(m)}-01`), days = Array.from({ length: 42 }, (_, i) => addDays(first, i));
+  const [a, b] = view === "day" ? [date, date] : range;
+  const pickMonth = (k) => { if (view === "month") onPick(`${y}-${pad2(k)}-01`); else { setM(k); setMode("day"); } };
+  const nav = (id, label, d, fn) => <button type="button" className="dp-nav" data-nav={id} aria-label={label} onClick={fn}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={d} /></svg></button>;
+  const L1 = "M15 5l-7 7 7 7", R1 = "M9 5l7 7-7 7", L2 = "M12 5l-7 7 7 7M19 5l-7 7 7 7", R2 = "M12 5l7 7-7 7M5 5l7 7-7 7";
+  const step = mode === "year" ? 10 : 1, unit = mode === "year" ? "10년" : "해";
+  return (
+    <div className="datepop" id="date-pop" ref={box} role="dialog" aria-label="날짜 바로 가기" data-mode={mode}>
+      <div className="dp-h">
+        {nav("y-", "이전 " + unit, L2, () => setY(y - step))}
+        {mode === "day" && nav("m-", "이전 달로", L1, () => go(-1))}
+        <span className="dp-t">
+          {mode === "year" ? <b>{ten}년 - {ten + 9}년</b> : <button type="button" id="dp-year" onClick={() => setMode("year")}>{y}년</button>}
+          {mode === "day" && <button type="button" id="dp-month" onClick={() => setMode("month")}>{m}월</button>}
+        </span>
+        {mode === "day" && nav("m+", "다음 달로", R1, () => go(1))}
+        {nav("y+", "다음 " + unit, R2, () => setY(y + step))}
+      </div>
+      {mode === "day" && <div className="dp-days">
+        {WD_MON.map((w) => <span key={w} className="dp-wd">{w}</span>)}
+        {days.map((d) => { const inR = d >= a && d <= b && view !== "month", edge = inR && (d === a || d === b);
+          return <button type="button" key={d} data-d={d} aria-label={`${+d.slice(5, 7)}월 ${+d.slice(8)}일`} aria-pressed={inR} aria-current={d === today ? "date" : undefined}
+            className={(+d.slice(5, 7) !== m ? "out" : "") + (inR && a !== b ? " in" : "") + (d === a ? " a" : "") + (d === b ? " b" : "") + (edge ? " edge" : "") + (d === today ? " today" : "") + wkEnd(d)} onClick={() => onPick(d)}><i>{+d.slice(8)}</i></button>; })}
+      </div>}
+      {mode === "month" && <div className="dp-grid">{Array.from({ length: 12 }, (_, i) => i + 1).map((k) => <button type="button" key={k} data-m={k} className={y === sy && k === sm ? "on" : ""} onClick={() => pickMonth(k)}>{k}월</button>)}</div>}
+      {mode === "year" && <div className="dp-grid">{Array.from({ length: 10 }, (_, i) => ten + i).map((k) => <button type="button" key={k} data-y={k} className={k === sy ? "on" : ""} onClick={() => { setY(k); setMode("month"); }}>{k}</button>)}</div>}
+    </div>
+  );
+}
 function ScheduleTab() {
   const { db, srv } = useStore();
   const role = srv.profile.role;
@@ -3235,6 +3278,7 @@ function ScheduleTab() {
   const [open, setOpen] = useState(null);   // 일정 상세 (id 또는 {new})
   const [quick, setQuick] = useState(null); // 빈 칸 터치 {date, time}, + 버튼은 {date, time, free}
   const [drop, setDrop] = useState(null);   // 끌어 놓은 일정 { s, date, time }
+  const [jump, setJump] = useState(false);  // 날짜 바로 가기 창
   const [byT, setByT] = useState(false);    // 강사별보기 펼침
   const [bulk, setBulk] = useState(null);   // 일괄 잡기 {memberId}
   useEffect(() => { lsSet(KEY + ".calview", view); }, [view]);
@@ -3260,8 +3304,8 @@ function ScheduleTab() {
       <Card tone="calcard">
         <div className="calhead">
           <h3 id="cal-title"><CalTitle view={view} range={range} /></h3>
-          <label className="caldrop" title="날짜 바로 가기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
-            <input type="date" id="cal-jump" aria-label="날짜 바로 가기" value={date} onClick={(e) => { try { e.target.showPicker(); } catch (x) { /* 지원하지 않는 브라우저는 기본 동작 */ } }} onChange={(e) => e.target.value && setDate(e.target.value)} /></label>
+          <button type="button" className={"caldrop" + (jump ? " on" : "")} id="cal-jump" aria-label="날짜 바로 가기" aria-haspopup="dialog" aria-expanded={jump} onClick={() => setJump(!jump)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
+          {jump && <DatePop date={date} view={view} range={range} onPick={(d) => { setDate(d); setJump(false); }} onClose={() => setJump(false)} />}
           <button type="button" className={"calgear" + (setting ? " on" : "")} id="cal-gear" aria-label="달력 설정" aria-expanded={setting} onClick={() => { setSetting(!setting); setPrefErr(""); }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01" /></svg><span>달력 설정</span></button>
         </div>
         {setting && <CalSettings pref={pref} onChange={savePref} err={prefErr} />}
