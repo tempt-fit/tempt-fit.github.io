@@ -333,4 +333,62 @@ ok("강사를 관리자로", "master", f"select save_staff('{U['trB']}','','admi
 for t in ["billing_keys", "billing_secrets", "push_tokens", "payments_archive", "apple_tokens"]: no(f"{t}는 앱에서 못 읽음", "master", f"select * from {t}", "permission denied")
 no("링크 정리 함수는 앱에서 못 부름", "adminA", f"select drop_link('m1','{U['trA']}')", "permission denied")
 
+print("8. 탭별 세부 권한")
+def setp(r, patch, uid=None, c=A, who="master"):
+    return as_(who, f"select save_perms('{c}','{r}',{'null' if uid is None else chr(39)+U[uid]+chr(39)},{'null' if patch is None else chr(39)+json.dumps(patch)+chr(39)})", keep=True)[1]
+def off(who): return as_(who, "select coalesce(string_agg(array_to_string(off, ' '), '|' order by center_id), '') from my_perms()")[0]
+def lone(): sql("delete from center_perms")
+check("처음에는 모두 켜짐", off("trA") + off("adminA") + off("mem"), "|")
+check("마스터는 목록에 없음(늘 켜짐)", as_("master", "select count(*) from my_perms()")[0], "0")
+sql(f"insert into sessions(id, member_id, date, center_id, created_by, entries) values ('p_s','m1','2026-12-01','{A}','{U['trA']}','[]')")
+sql(f"insert into measurements(id, member_id, date, weight_kg, center_id, created_by) values ('p_b','m1','2026-12-01',60,'{A}','{U['trA']}')")
+sql(f"insert into schedules(id, member_id, trainer_id, starts_at) values ('p_c','m1','{U['trA']}',{t1})")
+sql(f"insert into assignments(id, member_id, trainer_id, title, due_on) values ('p_a','m1','{U['trA']}','과제','2027-01-10')")
+sql(f"insert into packages(id, member_id, trainer_id, total, starts_on, expires_on) values ('p_p','m1','{U['trA']}',10,'2026-12-01','2027-03-01')")
+sql(f"insert into products(id, center_id, name, total) values ('p_d','{A}','상품',10)")
+sql(f"insert into meals(id, member_id, date, name, created_by) values ('p_m','m1','2026-12-01','밥','{U['mem']}')")
+sql(f"insert into requests(id, kind, member_id, trainer_id, want_at) values ('00000000-0000-0000-0000-000000009001','book','m1','{U['trA']}',{t2})")
+up_s = lambda i: f"insert into sessions(id, member_id, date, center_id, entries, note) values ('{i}','m1','2026-12-01','{A}','[]','x') on conflict (id) do update set note = excluded.note returning id"
+up_b = lambda i: f"insert into measurements(id, member_id, date, weight_kg, center_id) values ('{i}','m1','2026-12-01',61,'{A}') on conflict (id) do update set weight_kg = excluded.weight_kg returning id"
+T_ = {"cal.add": f"insert into schedules(id, member_id, starts_at) values ('p_c2','m1',{t2}) returning id", "cal.edit": "update schedules set note='x' where id='p_c' returning id", "cal.del": "delete from schedules where id='p_c' returning id",
+  "cal.req": "select decide_request('00000000-0000-0000-0000-000000009001', true)", "asg.view": "select id from assignments where id='p_a'", "asg.add": f"insert into assignments(id, member_id, trainer_id, title, due_on) values ('p_a2','m1','{U['trA']}','x','2027-01-10') returning id",
+  "asg.edit": "update assignments set title='y' where id='p_a' returning id", "asg.del": "delete from assignments where id='p_a' returning id", "mem.add": f"insert into members(id, trainer_id, name) values ('p_n','{U['trA']}','새')", "mem.edit": "update members set name='바꿈' where id='m1' returning id",
+  "body.add": up_b("p_b2"), "body.del": "delete from measurements where id='p_b' returning id", "work.view": "select id from sessions where id='p_s'", "work.add": up_s("p_s2"), "work.edit": up_s("p_s"), "work.del": "delete from sessions where id='p_s' returning id",
+  "ex.add": f"insert into exercises(id, name, center_id) values ('p_e','새운동','{A}') returning id", "meal.view": "select id from meals where id='p_m'", "lesson.view": "select id from products where id='p_d'",
+  "lesson.sell": f"insert into packages(id, member_id, trainer_id, total, starts_on, expires_on) values ('p_p2','m1','{U['trA']}',10,'2026-12-01','2027-03-01') returning id", "lesson.edit": "update packages set total=11 where id='p_p' returning id", "lesson.del": "delete from packages where id='p_p' returning id",
+  "prof.edit": f"select save_trainer_profile('{U['trA']}','{{}}')"}
+A_ = {**{k: v for k, v in T_.items() if k not in ("lesson.view", "prof.edit")}, "mem.assign": f"select assign_trainer('m2','{U['trA']}')", "mem.leave": f"select leave_center('m2','{A}')", "mem.del": "delete from members where id='m2' returning id",
+  "prod.add": f"insert into products(id, center_id, name, total) values ('p_d2','{A}','새',10) returning id", "prod.edit": "update products set name='z' where id='p_d' returning id", "prod.del": "delete from products where id='p_d' returning id",
+  "staff.edit": f"select save_staff_info('{A}','{U['trA']}','{{}}')", "staff.out": f"select save_staff('{U['trA']}','','member','','')", "staff.code": "select count(*) from my_center_codes()",
+  "wage.view": f"select id from pay_types where center_id='{A}'", "wage.edit": f"select save_pay_type('{A}', null, '새형태', '{{}}', false)", "perm.edit": f"select save_perms('{A}','trainer',null,'{{\"cal.add\":false}}')"}
+A_["mem.add"] = A_["mem.add"].replace(U["trA"], U["adminA"])
+blocked = lambda r: bool(r[1]) or r[0] in ("", "0")
+for r, who, M in (("trainer", "trA", T_), ("admin", "adminA", A_)):
+    sql(f"update requests set trainer_id='{U[who]}' where id='00000000-0000-0000-0000-000000009001'")
+    wrong = []
+    for k, q in M.items():
+        lone(); a = as_(who, q)
+        setp(r, {k: False}); b = as_(who, q); leak = [x for x in M if x != k and x.split(".")[0] != k.split(".")[0] and as_(who, M[x])[1] and x not in ("staff.code",)] if k in ("work.view", "wage.view", "asg.view") else []
+        if a[1] or not blocked(b) or leak: wrong.append((k, a, b, leak))
+    check(f"{dict(trainer="강사", admin="관리자")[r]}: 항목 {len(M)}개가 켜면 되고 끄면 막힘", wrong, [])
+lone(); setp("admin", {"staff.view": False, "wage.view": False}); check("직원·급여를 끈 관리자는 직원 정보를 못 읽음", as_("adminA", "select count(*) from staff_info")[0], "0")
+lone(); setp("trainer", {"work.view": False}); check("보기를 끄면 추가·수정·삭제도 꺼짐", off("trA"), "work.view work.add work.edit work.del"); check("보기를 끄면 추가도 막힘", blocked(as_("trA", up_s("p_s3"))), True)
+check("다른 센터 강사는 그대로", off("trB"), ""); check("회원 본인 기록은 그대로", as_("mem", "select id from sessions where id='p_s'")[0], "p_s")
+setp("trainer", {"work.view": True}, "trA"); check("한 사람만 따로 켬", off("trA") + "/" + off("trA2")[:9], "/work.view"); check("따로 켠 사람은 보임", ids("trA", "sessions", "id='p_s'"), "p_s")
+setp("trainer", {"work.view": False}, "trA"); check("기본값과 같게 되돌리면 줄이 안 남음", sql("select count(*) from center_perms where user_id is not null"), "0")
+setp("trainer", {"cal.add": False}, "trA"); setp("trainer", None, "trA"); check("사람 설정 처음으로", off("trA"), "work.view work.add work.edit work.del"); setp("trainer", None); check("역할 설정 처음으로", off("trA") + sql("select count(*) from center_perms"), "0")
+setp("member", {"req.send": False}); no("회원: 요청을 끄면 막힘", "mem", f"insert into requests(kind, member_id, trainer_id, want_at) values ('book','m1','{U['trA']}',{t2})")
+ok("회원: 취소 요청은 됨", "mem", f"insert into requests(kind, schedule_id, member_id, trainer_id) values ('cancel','p_c','m1','{U['trA']}')")
+ok("회원: 다른 센터 강사에게는 됨", "mem", f"insert into requests(kind, member_id, trainer_id, want_at) values ('book','m1','{U['trB']}',{t2})")
+lone(); check("관리자도 강사 권한을 바꿈", setp("trainer", {"cal.del": False}, who="adminA"), ""); check("관리자도 강사 한 명·회원 한 명", setp("trainer", {"cal.del": True}, "trA", who="adminA") + setp("member", {"req.send": False}, "mem", who="adminA"), "")
+for name, a in {"관리자 권한은 마스터만": ("admin", {"cal.add": False}, None, A, "adminA"), "다른 센터는 못 바꿈": ("trainer", {"cal.add": False}, None, B, "adminA"), "강사는 못 바꿈": ("trainer", {"cal.del": True}, None, A, "trA"), "역할이 다른 사람": ("trainer", {"cal.del": False}, "mem", A, "master"), "다른 센터 사람": ("trainer", {"cal.del": False}, "trB", A, "master")}.items(): check(name, "not_allowed" in setp(*a), True)
+check("없는 항목은 거절", "bad_perm" in setp("member", {"work.view": False}), True); check("켜고 끄는 값만", "bad_perm" in setp("trainer", {"cal.add": "x"}), True)
+no("앱에서 표를 바로 못 고침", "adminA", f"insert into center_perms(center_id, role) values ('{A}','admin')", "permission denied")
+check("강사는 설정 표를 못 읽음", as_("trA", "select count(*) from center_perms")[0], "0"); check("다른 센터 관리자도 못 읽음", as_("adminB", "select count(*) from center_perms")[0], "0")
+setp("trainer", {"cal.add": False}, "trA2"); ok("강사 해제", "adminA", f"select save_staff('{U['trA2']}','','member','','')", f"select 1/(case when exists (select 1 from center_perms where user_id='{U['trA2']}') then 0 else 1 end)")
+lone(); setp("trainer", {"work.view": False, "cal.add": False, "mem.edit": False}); check("센터 없는 강사는 그대로", off("indie"), "")
+lone()
+for t in ("sessions", "measurements", "schedules", "assignments", "packages", "products", "meals"): sql(f"delete from {t} where id like 'p\\_%'")
+sql("delete from requests where id='00000000-0000-0000-0000-000000009001'")
+
 print("\n모두 통과" if not bad else f"\n실패 {bad}개"); sys.exit(bool(bad))

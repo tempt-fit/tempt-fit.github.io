@@ -321,6 +321,145 @@ language sql stable security definer set search_path = public as $$
   where cm.member_id = mid and public.staff_access(mid, cm.center_id)
   order by (s.role = 'admin') desc, cm.created_at limit 1;
 $$;
+
+-- ───────── 2-1. 탭별 세부 권한 ─────────
+-- 위 규칙(누가 어느 회원을 보는지)으로 할 수 있는 일을 센터마다 역할별·사람별로 더 끌 수 있음. 켜도 원래 못 하는 일이 생기지는 않음.
+-- 줄이 없으면 모두 켜짐. user_id가 null이면 그 역할의 기본값, 있으면 그 사람만 기본값과 다르게 둔 항목. 급여 보이기는 여기에 없고 staff_info.show_pay 한 곳에만 있음
+create table if not exists public.center_perms (
+  center_id uuid not null references public.centers(id) on delete cascade,
+  role text not null check (role in ('admin', 'trainer', 'member')),
+  user_id uuid references public.profiles(id) on delete cascade,
+  perms jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists center_perms_key on public.center_perms(center_id, role, coalesce(user_id, '00000000-0000-0000-0000-000000000000'));
+-- 끌 수 있는 항목 (앱의 PERM_TABS와 같아야 함). 앞부분이 같은 '.view'를 끄면 나머지도 꺼짐
+create or replace function public.perm_keys(r text) returns text[]
+language sql immutable set search_path = public as $$
+  select case when r = 'member' then array['req.send', 'coach.view']
+    when r in ('admin', 'trainer') then array['cal.add', 'cal.edit', 'cal.del', 'cal.req', 'asg.view', 'asg.add', 'asg.edit', 'asg.del', 'mem.add', 'mem.edit', 'body.add', 'body.del',
+        'work.view', 'work.add', 'work.edit', 'work.del', 'ex.add', 'meal.view', 'stats.view', 'lesson.view', 'lesson.sell', 'lesson.edit', 'lesson.del', 'usage.view']
+      || case when r = 'trainer' then array['prof.edit'] else array['mem.assign', 'mem.leave', 'mem.del', 'prod.view', 'prod.add', 'prod.edit', 'prod.del',
+        'staff.view', 'staff.edit', 'staff.out', 'staff.code', 'wage.view', 'wage.edit', 'perm.edit'] end
+    else '{}'::text[] end;
+$$;
+create or replace function public.perm_role(c uuid, uid uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select case when (select p.is_master from public.profiles p where p.id = uid) then null
+    else coalesce((select s.role from public.center_staff s where s.center_id = c and s.user_id = uid),
+      (select 'member' from public.center_members cm join public.members m on m.id = cm.member_id where cm.center_id = c and m.user_id = uid limit 1)) end;
+$$;
+create or replace function public.perm_raw(c uuid, r text, uid uuid, k text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select (x.perms->>k)::boolean from public.center_perms x where x.center_id = c and x.role = r and x.user_id = uid),
+    (select (x.perms->>k)::boolean from public.center_perms x where x.center_id = c and x.role = r and x.user_id is null), true);
+$$;
+-- 센터 c에서 이 사람의 항목 k가 켜져 있는지. 마스터와 그 역할에 없는 항목은 늘 켜짐(원래 규칙만 따름)
+create or replace function public.perm_for(c uuid, uid uuid, k text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare r text := public.perm_role(c, uid); v text := split_part(k, '.', 1) || '.view';
+begin
+  if r is null or not k = any(public.perm_keys(r)) then return true; end if;
+  return public.perm_raw(c, r, uid, k) and (v = k or not v = any(public.perm_keys(r)) or public.perm_raw(c, r, uid, v));
+end $$;
+create or replace function public.my_perm(c uuid, k text) returns boolean
+language sql stable security definer set search_path = public as $$ select public.perm_for(c, auth.uid(), k); $$;
+-- 회원 한 명에 대한 내 권한: 이 회원을 맡고 있는 센터 중 한 곳이라도 켜져 있으면 됨. 회원 본인·마스터·센터 밖에서 연결된 강사는 늘 켜짐
+create or replace function public.member_perm(mid0 text, k text) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare mid text := coalesce((select a.member_id from public.member_aliases a where a.old_id = mid0), mid0);
+begin
+  if public.is_master() or public.is_member_owner(mid) then return true; end if;
+  if exists (select 1 from public.member_trainers t where t.member_id = mid and t.trainer_id = auth.uid() and t.center_id is null) then return true; end if;
+  return coalesce((select bool_or(public.my_perm(cm.center_id, k)) from public.center_members cm where cm.member_id = mid and public.staff_access(mid, cm.center_id)), true);
+end $$;
+-- 기록 한 줄에 대한 내 권한: 그 기록을 쓴 센터의 설정. 내가 직원이 아닌 센터의 기록이면 회원에 대한 권한
+create or replace function public.rec_perm(mid text, cid uuid, k text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case when public.is_master() or public.is_member_owner(mid) then true when public.staff_access(mid, cid) then public.my_perm(cid, k) else public.member_perm(mid, k) end;
+$$;
+-- 앱은 고친 기록도 insert … on conflict로 보냄: 이미 있는 줄이면 추가 대신 수정 권한을 봄
+create or replace function public.sess_put(sid text, mid text, cid uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return public.rec_perm(mid, cid, case when exists (select 1 from public.sessions where id = sid) then 'work.edit' else 'work.add' end);
+end $$;
+create or replace function public.ex_put(eid text, cid uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return cid is null or public.my_perm(cid, 'ex.add') or exists (select 1 from public.exercises where id = eid);
+end $$;
+-- 새 회원이 들어갈 센터는 member_added와 같은 방법으로 찾음
+create or replace function public.member_add_ok(uid uuid, d jsonb) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+declare c uuid;
+begin
+  if uid = auth.uid() or public.is_master() then return true; end if;
+  begin c := nullif(d->>'_center', '')::uuid; exception when others then c := null; end;
+  if c is null or not public.is_center_staff(c) then
+    select s.center_id into c from public.center_staff s where s.user_id = auth.uid() order by (s.role = 'admin') desc, s.created_at limit 1;
+  end if;
+  return c is null or public.my_perm(c, 'mem.add');
+end $$;
+-- 회원이 이 강사에게 수업 일정을 요청해도 되는지 (취소 요청은 늘 됨)
+create or replace function public.req_ok(mid text, tid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select bool_or(t.center_id is null or public.my_perm(t.center_id, 'req.send')) from public.member_trainers t where t.member_id = mid and t.trainer_id = tid), true);
+$$;
+-- 사진·영상 파일 (운동 기록과 과제 인증이 같은 회원 폴더를 씀)
+create or replace function public.media_perm(path text, op text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select split_part(path, '/', 1) = 'lib' or exists (select 1 from unnest(case op when 'view' then array['work.view', 'asg.view']
+    when 'add' then array['work.add', 'work.edit', 'asg.add', 'asg.edit'] else array['work.edit', 'work.del', 'asg.edit', 'asg.del'] end) k where public.member_perm(split_part(path, '/', 1), k));
+$$;
+-- 내 센터마다 꺼진 항목 (앱이 메뉴와 버튼을 숨길 때 씀)
+create or replace function public.my_perms() returns table (center_id uuid, role text, off text[])
+language sql stable security definer set search_path = public as $$
+  select x.c, x.r, coalesce((select array_agg(k) from unnest(public.perm_keys(x.r)) k where not public.perm_for(x.c, auth.uid(), k)), '{}')
+  from (select cs.c, public.perm_role(cs.c, auth.uid()) r from (
+    select s.center_id c from public.center_staff s where s.user_id = auth.uid()
+    union select cm.center_id from public.center_members cm join public.members m on m.id = cm.member_id where m.user_id = auth.uid()) cs) x where x.r is not null;
+$$;
+-- 저장: 마스터는 모두, 센터 관리자는 자기 센터의 강사·회원만(마스터가 '권한 바꾸기'를 꺼 두지 않았을 때). uid가 null이면 역할 기본값.
+-- patch는 바꿀 항목만 {"cal.add": false}. null이면 처음으로(역할은 모두 켜짐, 사람은 기본값)
+create or replace function public.save_perms(c uuid, r text, uid uuid, patch jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare cur jsonb; k text; b boolean;
+begin
+  if not public.is_center_admin(c) or r not in ('admin', 'trainer', 'member') then raise exception 'not_allowed'; end if;
+  if not public.is_master() and (r = 'admin' or not public.my_perm(c, 'perm.edit')) then raise exception 'not_allowed'; end if;
+  if uid is not null and public.perm_role(c, uid) is distinct from r then raise exception 'not_allowed'; end if;
+  perform pg_advisory_xact_lock(hashtext('center_perms' || c::text));
+  if patch is null or jsonb_typeof(patch) <> 'object' then delete from public.center_perms x where x.center_id = c and x.role = r and x.user_id is not distinct from uid; return; end if;
+  cur := coalesce((select x.perms from public.center_perms x where x.center_id = c and x.role = r and x.user_id is not distinct from uid), '{}'::jsonb);
+  for k in select jsonb_object_keys(patch) loop
+    if not k = any(public.perm_keys(r)) or jsonb_typeof(patch->k) <> 'boolean' then raise exception 'bad_perm'; end if;
+    b := (patch->>k)::boolean;
+    -- 기본값과 같으면 따로 남기지 않음
+    if b = (case when uid is null then true else public.perm_raw(c, r, null, k) end) then cur := cur - k; else cur := cur || jsonb_build_object(k, b); end if;
+  end loop;
+  delete from public.center_perms x where x.center_id = c and x.role = r and x.user_id is not distinct from uid;
+  if cur <> '{}'::jsonb then insert into public.center_perms (center_id, role, user_id, perms) values (c, r, uid, cur); end if;
+end $$;
+-- 센터에서 빠지거나 역할이 바뀌면 그 사람만의 설정도 지움
+create or replace function public.perms_cleanup() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'DELETE' or new.role <> old.role then delete from public.center_perms x where x.center_id = old.center_id and x.user_id = old.user_id; end if;
+  return null;
+end $$;
+drop trigger if exists center_staff_perms on public.center_staff;
+create trigger center_staff_perms after update or delete on public.center_staff for each row execute function public.perms_cleanup();
+do $$ declare f text; begin
+  foreach f in array array['save_perms(uuid, text, uuid, jsonb)', 'my_perms()'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+  foreach f in array array['perms_cleanup()', 'perm_raw(uuid, text, uuid, text)', 'perm_role(uuid, uuid)', 'perm_for(uuid, uuid, text)'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  end loop;
+end $$;
+
 -- 서로 연결된 사람끼리: 강사 ↔ 연결된 회원, 센터 관리자 ↔ 센터 회원, 같은 센터 직원끼리. 마스터는 모두와
 create or replace function public.connected(a uuid, b uuid) returns boolean
 language sql stable security definer set search_path = public as $$
@@ -545,7 +684,7 @@ create or replace function public.private_records() returns table (kind text, id
 language sql stable security definer set search_path = public as $$
   select 'session', s.id, s.member_id, s.date, coalesce(c.name, '')
     from public.sessions s left join public.centers c on c.id = s.center_id
-    where not s.is_public and public.can_access_member(s.member_id) and not public.can_see_record(s.member_id, s.center_id, s.created_by, s.is_public)
+    where not s.is_public and public.can_access_member(s.member_id) and public.rec_perm(s.member_id, s.center_id, 'work.view') and not public.can_see_record(s.member_id, s.center_id, s.created_by, s.is_public)
   union all
   select 'measurement', x.id, x.member_id, x.date, coalesce(c.name, '')
     from public.measurements x left join public.centers c on c.id = x.center_id
@@ -1067,7 +1206,7 @@ declare r public.requests; s public.schedules; sid text;
 begin
   select * into r from public.requests where id = rid for update;
   if r.id is null or r.status <> 'pending' then raise exception 'not_pending'; end if;
-  if not ((r.trainer_id = auth.uid() and public.is_active_trainer()) or public.is_master()) then raise exception 'not_allowed'; end if;
+  if not ((r.trainer_id = auth.uid() and public.is_active_trainer() and public.member_perm(r.member_id, 'cal.req')) or public.is_master()) then raise exception 'not_allowed'; end if;
   perform set_config('app.admin', '1', true);
   update public.requests set status = case when ok then 'approved' else 'rejected' end, decided_at = now() where id = rid;
   if ok and r.kind = 'book' then
@@ -1245,7 +1384,7 @@ begin
   perform set_config('app.bulk', '1', true);
   for x in select * from jsonb_array_elements(rows) loop
     mid := x->>'member_id';
-    if not (public.is_member_staff(mid) or public.is_master()) then raise exception 'not_allowed'; end if;
+    if not (public.is_member_staff(mid) and public.member_perm(mid, 'cal.add') or public.is_master()) then raise exception 'not_allowed'; end if;
     insert into public.schedules (id, trainer_id, member_id, kind, starts_at, minutes, note)
       values (x->>'id', auth.uid(), mid, coalesce(x->>'kind', 'lesson'), (x->>'starts_at')::timestamptz, coalesce((x->>'minutes')::int, 50), coalesce(x->>'note', ''));
     n := n + 1;
@@ -2284,14 +2423,14 @@ end $$;
 -- 관리자: 자기 센터의 강사 코드 보기 · 새로 발급 (마스터는 모든 센터)
 create or replace function public.my_center_codes() returns table (id uuid, name text, admin_code text, trainer_code text)
 language sql stable security definer set search_path = public as $$
-  select c.id, c.name, c.admin_code, c.trainer_code from public.centers c where public.is_center_admin(c.id) order by c.created_at;
+  select c.id, c.name, c.admin_code, c.trainer_code from public.centers c where public.is_center_admin(c.id) and public.my_perm(c.id, 'staff.code') order by c.created_at;
 $$;
 create or replace function public.regen_signup_code(kind text, c uuid default null) returns text
 language plpgsql security definer set search_path = public as $$
 declare k text := upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 10)); cid uuid := c;
 begin
   if cid is null then select center_id into cid from public.center_staff where user_id = auth.uid() and role = 'admin' order by created_at limit 1; end if;
-  if cid is null or not public.is_center_admin(cid) then raise exception 'not_allowed'; end if;
+  if cid is null or not public.is_center_admin(cid) or not public.my_perm(cid, 'staff.code') then raise exception 'not_allowed'; end if;
   if kind <> 'trainer' then raise exception 'bad_kind'; end if;
   update public.centers set trainer_code = k where id = cid;
   return k;
@@ -2304,7 +2443,7 @@ declare c uuid;
 begin
   select cm.center_id into c from public.center_members cm
     join public.center_staff s on s.center_id = cm.center_id and s.user_id = tid
-    where cm.member_id = mid and public.is_center_admin(cm.center_id) order by cm.created_at limit 1;
+    where cm.member_id = mid and public.is_center_admin(cm.center_id) and public.my_perm(cm.center_id, 'mem.assign') order by cm.created_at limit 1;
   if c is null then raise exception 'not_allowed'; end if;
   insert into public.member_trainers (member_id, trainer_id, center_id) values (mid, tid, c)
     on conflict (member_id, trainer_id) do update set center_id = excluded.center_id;
@@ -2312,7 +2451,7 @@ end $$;
 create or replace function public.unassign_trainer(mid text, tid uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not exists (select 1 from public.member_trainers t where t.member_id = mid and t.trainer_id = tid and public.is_center_admin(t.center_id)) then raise exception 'not_allowed'; end if;
+  if not exists (select 1 from public.member_trainers t where t.member_id = mid and t.trainer_id = tid and public.is_center_admin(t.center_id) and public.my_perm(t.center_id, 'mem.assign')) then raise exception 'not_allowed'; end if;
   perform public.drop_link(mid, tid);
   perform set_config('app.admin', '1', true);
   update public.members set trainer_id = null where id = mid and trainer_id = tid;
@@ -2323,7 +2462,7 @@ end $$;
 create or replace function public.leave_center(mid text, c uuid) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not (public.is_member_owner(mid) or public.is_center_admin(c)) then raise exception 'not_allowed'; end if;
+  if not (public.is_member_owner(mid) or public.is_center_admin(c) and public.my_perm(c, 'mem.leave')) then raise exception 'not_allowed'; end if;
   perform public.drop_link(mid, t.trainer_id) from public.member_trainers t where t.member_id = mid and t.center_id = c;
   -- 배정 없이 직접 수업하던 관리자의 일정·요청도 정리
   delete from public.schedules s where s.member_id = mid and s.starts_at > now() and exists (select 1 from public.center_staff x where x.center_id = c and x.user_id = s.trainer_id)
@@ -2360,6 +2499,7 @@ begin
   select s.center_id into cid from public.center_staff s where s.user_id = tid and public.is_center_admin(s.center_id) order by (s.role = 'admin') desc, s.created_at limit 1;
   if cid is null then raise exception 'not_allowed'; end if;
   if rl not in ('admin', 'trainer', 'member') then raise exception 'bad_role'; end if;
+  if not public.my_perm(cid, case when rl = 'member' then 'staff.out' else 'staff.edit' end) then raise exception 'not_allowed'; end if;
   if tid = auth.uid() and rl <> 'admin' then raise exception 'self_role'; end if;
   if not public.is_master() and tid <> auth.uid() and exists (select 1 from public.center_staff where user_id = tid and center_id = cid and role = 'admin') then raise exception 'master_only'; end if;
   if rl = 'admin' and not public.is_master() and not exists (select 1 from public.center_staff where user_id = tid and center_id = cid and role = 'admin') then
@@ -2397,7 +2537,7 @@ language plpgsql security definer set search_path = public as $$
 declare r text;
 begin
   select s.role into r from public.center_staff s where s.center_id = c and s.user_id = tid;
-  if r is null or not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  if r is null or not public.is_center_admin(c) or not public.my_perm(c, 'staff.edit') then raise exception 'not_allowed'; end if;
   if r = 'admin' and tid <> auth.uid() and not public.is_master() then raise exception 'master_only'; end if;
   insert into public.staff_info (center_id, trainer_id, info) values (c, tid, jsonb_build_object(
       'joined', left(coalesce(inf->>'joined', ''), 10), 'work', left(coalesce(inf->>'work', ''), 20), 'hours', left(coalesce(inf->>'hours', ''), 200),
@@ -2483,7 +2623,7 @@ create or replace function public.save_pay_type(c uuid, pid uuid, nm text, conf 
 language plpgsql security definer set search_path = public as $$
 declare old text; r uuid;
 begin
-  if not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  if not public.is_center_admin(c) or not public.my_perm(c, 'wage.edit') then raise exception 'not_allowed'; end if;
   nm := trim(coalesce(nm, ''));
   if length(nm) not between 1 and 20 then raise exception 'name_required'; end if;
   if pid is null then
@@ -2506,7 +2646,7 @@ language plpgsql security definer set search_path = public as $$
 declare t public.pay_types;
 begin
   select * into t from public.pay_types where id = pid;
-  if t.id is null or not public.is_center_admin(t.center_id) then raise exception 'not_allowed'; end if;
+  if t.id is null or not public.is_center_admin(t.center_id) or not public.my_perm(t.center_id, 'wage.edit') then raise exception 'not_allowed'; end if;
   if exists (select 1 from public.staff_info where center_id = t.center_id and info->>'work' = t.name) then raise exception 'pay_type_in_use'; end if;
   if (select count(*) from public.pay_types where center_id = t.center_id) <= 1 then raise exception 'last_pay_type'; end if;
   delete from public.pay_types where id = pid;
@@ -2515,7 +2655,7 @@ end $$;
 create or replace function public.save_pay_type_order(c uuid, ids uuid[]) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  if not public.is_center_admin(c) or not public.my_perm(c, 'wage.edit') then raise exception 'not_allowed'; end if;
   update public.pay_types t set sort = coalesce(array_position(ids, t.id), 1000) where t.center_id = c;
 end $$;
 revoke all on function public.save_pay_type_order(uuid, uuid[]) from public, anon;
@@ -2526,7 +2666,7 @@ language plpgsql security definer set search_path = public as $$
 declare r text;
 begin
   select s.role into r from public.center_staff s where s.center_id = c and s.user_id = tid;
-  if r is null or not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  if r is null or not public.is_center_admin(c) or not public.my_perm(c, 'wage.edit') then raise exception 'not_allowed'; end if;
   if r = 'admin' and tid <> auth.uid() and not public.is_master() then raise exception 'master_only'; end if;
   if conf is null or jsonb_typeof(conf) = 'null' then delete from public.staff_pay where center_id = c and trainer_id = tid; return; end if;
   insert into public.staff_pay (center_id, trainer_id, cfg) values (c, tid, public.pay_clean(conf))
@@ -2536,7 +2676,7 @@ end $$;
 create or replace function public.save_staff_order(c uuid, ids uuid[]) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  if not public.is_center_admin(c) or not public.my_perm(c, 'staff.edit') then raise exception 'not_allowed'; end if;
   update public.center_staff s set sort = array_position(ids, s.user_id) where s.center_id = c;
 end $$;
 do $$ declare f text; begin
@@ -2595,7 +2735,7 @@ end $$;
 create or replace function public.staff_pay_calc(c uuid, tid uuid, ym text, all_month boolean default false) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
-  if not public.is_center_admin(c) or not exists (select 1 from public.center_staff where center_id = c and user_id = tid) then raise exception 'not_allowed'; end if;
+  if not public.is_center_admin(c) or not public.my_perm(c, 'wage.view') or not exists (select 1 from public.center_staff where center_id = c and user_id = tid) then raise exception 'not_allowed'; end if;
   return public.pay_calc(c, tid, ym, all_month);
 end $$;
 -- 강사 본인의 이번 달: 늘 수업 횟수만, 관리자가 켜 둔 센터만 세전·세후까지. 급여 설정(단가·인센티브 등)은 켜도 보내지 않음
@@ -2615,7 +2755,7 @@ end $$;
 create or replace function public.save_pay_visible(c uuid, tid uuid, vis boolean) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  if not public.is_center_admin(c) or not (public.my_perm(c, 'wage.edit') or public.my_perm(c, 'perm.edit')) then raise exception 'not_allowed'; end if;
   if tid is not null and not exists (select 1 from public.center_staff where center_id = c and user_id = tid and role = 'trainer') then raise exception 'not_allowed'; end if;
   insert into public.staff_info (center_id, trainer_id, show_pay)
     select c, s.user_id, coalesce(vis, false) from public.center_staff s where s.center_id = c and s.role = 'trainer' and (tid is null or s.user_id = tid)
@@ -2635,9 +2775,9 @@ end $$;
 create or replace function public.can_edit_trainer(tid uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.profiles p where p.id = tid and (p.role in ('trainer', 'admin') or p.is_master)
-    and (tid = auth.uid() or public.is_master()
+    and (public.is_master() or (tid = auth.uid() and (not public.in_center(tid) or exists (select 1 from public.center_staff s where s.user_id = tid and public.my_perm(s.center_id, 'prof.edit'))))
       or (not p.is_master and not exists (select 1 from public.center_staff a where a.user_id = tid and a.role = 'admin')
-        and exists (select 1 from public.center_staff s where s.user_id = tid and public.is_center_admin(s.center_id)))));
+        and exists (select 1 from public.center_staff s where s.user_id = tid and public.is_center_admin(s.center_id) and public.my_perm(s.center_id, 'staff.edit')))));
 $$;
 -- 보낸 칸만 바꿈. 활동 지역·서비스·강사 찾기 공개(regions, services, listed)는 본인만
 create or replace function public.save_trainer_profile(tid uuid, prof jsonb) returns void
@@ -2682,6 +2822,62 @@ do $$ declare f text; begin
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
 end $$;
+
+-- ───────── 17. 탭별 세부 권한으로 막기 ─────────
+-- 위의 규칙은 그대로 두고, 꺼진 항목만 더 막음 (restrictive: 두 규칙을 모두 지나야 함)
+alter table public.center_perms enable row level security;
+revoke all on public.center_perms from authenticated, anon;
+grant select on public.center_perms to authenticated;
+drop policy if exists center_perms_select on public.center_perms;
+create policy center_perms_select on public.center_perms for select to authenticated using (public.is_center_admin(center_id));
+do $$ declare x text[]; begin
+  foreach x slice 1 in array array[
+    ['sessions', 'select', 'public.rec_perm(member_id, center_id, ''work.view'')'],
+    ['sessions', 'insert', 'public.sess_put(id, member_id, center_id)'],
+    ['sessions', 'update', 'public.rec_perm(member_id, center_id, ''work.edit'')'],
+    ['sessions', 'delete', 'public.rec_perm(member_id, center_id, ''work.del'')'],
+    ['measurements', 'insert', 'public.rec_perm(member_id, center_id, ''body.add'')'],
+    ['measurements', 'update', 'public.rec_perm(member_id, center_id, ''body.add'')'],
+    ['measurements', 'delete', 'public.rec_perm(member_id, center_id, ''body.del'')'],
+    ['meals', 'select', 'public.member_perm(member_id, ''meal.view'')'],
+    ['exercises', 'insert', 'public.ex_put(id, center_id)'],
+    ['schedules', 'insert', 'public.member_perm(member_id, ''cal.add'')'],
+    ['schedules', 'update', 'public.member_perm(member_id, ''cal.edit'')'],
+    ['schedules', 'delete', 'public.member_perm(member_id, ''cal.del'')'],
+    ['assignments', 'select', 'public.member_perm(member_id, ''asg.view'')'],
+    ['assignments', 'insert', 'public.member_perm(member_id, ''asg.add'')'],
+    ['assignments', 'update', 'public.member_perm(member_id, ''asg.edit'')'],
+    ['assignments', 'delete', 'public.member_perm(member_id, ''asg.del'')'],
+    ['packages', 'insert', 'public.member_perm(member_id, ''lesson.sell'')'],
+    ['packages', 'update', 'public.member_perm(member_id, ''lesson.edit'')'],
+    ['packages', 'delete', 'public.member_perm(member_id, ''lesson.del'')'],
+    ['members', 'insert', 'public.member_add_ok(user_id, data)'],
+    ['members', 'update', 'public.member_perm(id, ''mem.edit'')'],
+    ['members', 'delete', 'public.member_perm(id, ''mem.del'')'],
+    ['requests', 'insert', 'kind <> ''book'' or public.req_ok(member_id, trainer_id)'],
+    ['products', 'select', 'public.my_perm(center_id, ''lesson.view'') or public.is_center_admin(center_id) and public.my_perm(center_id, ''prod.view'')'],
+    ['products', 'insert', 'public.my_perm(center_id, ''prod.add'')'],
+    ['products', 'update', 'public.my_perm(center_id, ''prod.edit'')'],
+    ['products', 'delete', 'public.my_perm(center_id, ''prod.del'')'],
+    ['product_categories', 'select', 'public.my_perm(center_id, ''lesson.view'') or public.is_center_admin(center_id) and public.my_perm(center_id, ''prod.view'')'],
+    ['product_categories', 'insert', 'public.my_perm(center_id, ''prod.add'')'],
+    ['product_categories', 'update', 'public.my_perm(center_id, ''prod.edit'')'],
+    ['product_categories', 'delete', 'public.my_perm(center_id, ''prod.del'')'],
+    ['staff_info', 'select', 'public.my_perm(center_id, ''staff.view'') or public.my_perm(center_id, ''wage.view'')'],
+    ['staff_notes', 'select', 'exists (select 1 from public.center_staff s where s.user_id = staff_notes.trainer_id and public.is_center_admin(s.center_id) and public.my_perm(s.center_id, ''staff.view''))'],
+    ['pay_types', 'select', 'public.my_perm(center_id, ''wage.view'')'],
+    ['staff_pay', 'select', 'public.my_perm(center_id, ''wage.view'')']
+  ] loop
+    execute format('drop policy if exists %1$s_perm_%2$s on public.%1$s', x[1], x[2]);
+    execute format('create policy %1$s_perm_%2$s on public.%1$s as restrictive for %2$s to authenticated ' || case when x[2] = 'insert' then 'with check' else 'using' end || ' (%3$s)', x[1], x[2], x[3]);
+  end loop;
+end $$;
+drop policy if exists session_media_perm_select on storage.objects;
+create policy session_media_perm_select on storage.objects as restrictive for select to authenticated using (bucket_id <> 'session-media' or public.media_perm(name, 'view'));
+drop policy if exists session_media_perm_insert on storage.objects;
+create policy session_media_perm_insert on storage.objects as restrictive for insert to authenticated with check (bucket_id <> 'session-media' or public.media_perm(name, 'add'));
+drop policy if exists session_media_perm_delete on storage.objects;
+create policy session_media_perm_delete on storage.objects as restrictive for delete to authenticated using (bucket_id <> 'session-media' or public.media_perm(name, 'del'));
 -- 마지막 확인: 백업과 비교해 하나라도 다르면 전체를 취소합니다 (운동 목록만 중복 복사본이 합쳐져 줄어듭니다).
 do $$ declare t text; a bigint; b bigint; begin
   foreach t in array array['profiles', 'members', 'member_trainers', 'measurements', 'sessions', 'centers', 'center_staff', 'center_members', 'staff_notes'] loop

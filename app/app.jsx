@@ -1042,14 +1042,14 @@ async function fetchAll(sb, table, order = ["created_at", "id"]) {
 }
 async function loadServer(sb, user) {
   const ok = (r) => { if (r.error) throw r.error; return r.data || []; };
-  const [profs, mem, links, meas, sess, exs, pkgs, schs, reqs, asg, meals, cstaff0, cmem0, cents0, priv, notes, prods, pcats] = await Promise.all([
+  const [profs, mem, links, meas, sess, exs, pkgs, schs, reqs, asg, meals, cstaff0, cmem0, cents0, priv, notes, prods, pcats, perms] = await Promise.all([
     fetchAll(sb, "profiles", ["created_at", "id"]),
     fetchAll(sb, "members"), fetchAll(sb, "member_trainers", ["created_at", "member_id", "trainer_id"]), fetchAll(sb, "measurements"), fetchAll(sb, "sessions"), fetchAll(sb, "exercises"),
     fetchAll(sb, "packages"), fetchAll(sb, "schedules", ["starts_at", "id"]), fetchAll(sb, "requests"), fetchAll(sb, "assignments"), fetchAll(sb, "meals"),
     fetchAll(sb, "center_staff", ["created_at", "center_id", "user_id"]), fetchAll(sb, "center_members", ["created_at", "center_id", "member_id"]),
     sb.from("centers").select("id,name,created_at").order("created_at").then(ok), sb.rpc("private_records").then(ok),
     sb.from("notifications").select("*").order("id", { ascending: false }).limit(100).then(ok),
-    fetchAll(sb, "products"), fetchAll(sb, "product_categories"),
+    fetchAll(sb, "products"), fetchAll(sb, "product_categories"), sb.rpc("my_perms").then((r) => (r.error ? [] : r.data || [])),
   ]);
   const meta = user.user_metadata || {};
   const p0 = profs.find((p) => p.id === user.id) || { id: user.id, display_name: meta.display_name || "", role: meta.role === "trainer" ? "trainer" : "member" };
@@ -1095,7 +1095,7 @@ async function loadServer(sb, user) {
   const saved = lsGet(ACTIVE_KEY);
   return {
     profile, staff, people, notes,
-    meta: { people, master, admin, covered, act, myCenters, centerNames, centersAll, centerStaff, allMembers, extraEx: allEx.filter((e) => !inScope(e)), wantAdmin: !!meta.want_admin && profile.role === "member" && !members.length },
+    meta: { offs: Object.fromEntries(perms.map((x) => [x.center_id, x.off || []])), people, master, admin, covered, act, myCenters, centerNames, centersAll, centerStaff, allMembers, extraEx: allEx.filter((e) => !inScope(e)), wantAdmin: !!meta.want_admin && profile.role === "member" && !members.length },
     db: { server: true, sample: false, activeId: (members.find((m) => m.id === saved) || members.find((m) => m.mine) || members[0] || {}).id || null,
       members, measurements: meas.map(fromMeasRow).filter((x) => mids.has(x.memberId)), sessions: sess.map(fromSessRow).filter((x) => mids.has(x.memberId)), exercises: allEx.filter(inScope), meals: meals.map(fromMealRow).filter((x) => mids.has(x.memberId)),
       privates: priv.map((x) => ({ kind: x.kind, id: x.id, memberId: x.member_id, date: String(x.date).slice(0, 10), centerName: x.center_name || "" })),
@@ -1238,10 +1238,11 @@ function LinkCard({ m }) {
   const adm = useAdminCalls();
   if (!srv || srv.profile.role === "member" || m.mine) return null;
   const cs = m.centers || [], adminC = srv.myCenters.find((c) => c.role === "admin" && cs.includes(c.id));
+  const mayAssign = may(srv, "mem.assign", m);
   // 함께 맡은 강사: 관리자가 센터에서 내보낼 때는 센터 밖 강사만 남음
   const linked = (m.trainerIds || []).filter((id) => id !== srv.user.id);
   const others = adminC ? linked.filter((id) => !srv.centerStaff.some((s) => s.id === id)) : linked;
-  const rest = srv.centerStaff.filter((t) => t.role === "trainer" && !(m.trainerIds || []).includes(t.id));
+  const rest = !mayAssign ? [] : srv.centerStaff.filter((t) => t.role === "trainer" && !(m.trainerIds || []).includes(t.id));
   const away = cs.filter((c) => !srv.myCenters.some((x) => x.id === c)).length;
   if (!adminC && !(m.trainerIds || []).includes(srv.user.id) && !srv.master) return null;
   const unlink = async () => {
@@ -1258,7 +1259,7 @@ function LinkCard({ m }) {
   return (
     <Card title="회원 앱 연결" right={<span className={"pill" + (m.linked ? " ok" : "")}>{m.linked ? "연결됨" : "대기"}</span>}>
       {adminC ? <div className="field" id="m-trainers"><span>담당 강사</span><div className="chips">
-        {(m.trainerIds || []).map((id) => <span key={id} className="chip t"><button type="button" className="linkbtn" onClick={() => openStaff(id)}>{staffNames(staff, [id])}</button><button className="x" aria-label="배정 해제" disabled={adm.busy} onClick={() => adm.call("unassign_trainer", { mid: m.id, tid: id })}>×</button></span>)}
+        {(m.trainerIds || []).map((id) => <span key={id} className="chip t"><button type="button" className="linkbtn" onClick={() => openStaff(id)}>{staffNames(staff, [id])}</button>{mayAssign && <button className="x" aria-label="배정 해제" disabled={adm.busy} onClick={() => adm.call("unassign_trainer", { mid: m.id, tid: id })}>×</button>}</span>)}
         {!(m.trainerIds || []).length && <span className="muted small">담당 없음</span>}
         {rest.length > 0 && <select className="assign-add" id="m-assign-t" aria-label="강사 배정" value="" disabled={adm.busy} onChange={(e) => e.target.value && adm.call("assign_trainer", { mid: m.id, tid: e.target.value })}><option value="">+ 강사 배정</option>{rest.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>}
       </div>{adm.err && <p className="small errtxt">{adm.err}</p>}</div>
@@ -1270,7 +1271,7 @@ function LinkCard({ m }) {
         <p className="invite"><span className="muted small">초대 코드</span><b id="invite-code">{m.inviteCode}</b></p>
         <p className="small muted">회원이 앱에서 ‘회원’으로 가입한 뒤 이 코드를 넣으면 연결됩니다. 이미 앱을 쓰던 회원이면 그 기록에 합쳐져요.</p>
       </> : <p className="small muted">서버에 저장되면 초대 코드가 생깁니다…</p>}
-      {!ask ? <button className="btn ghost small" id="m-leave" onClick={() => setAsk(true)}>{adminC ? "센터에서 내보내기" : cs.length ? "내 담당에서 빼기" : "연결 해제"}</button> :
+      {adminC && !may(srv, "mem.leave", m) ? null : !ask ? <button className="btn ghost small" id="m-leave" onClick={() => setAsk(true)}>{adminC ? "센터에서 내보내기" : cs.length ? "내 담당에서 빼기" : "연결 해제"}</button> :
         <div className="row wrap"><span className="small">{why}</span><button className="btn danger small" id="m-leave-ok" onClick={unlink} disabled={busy}>해제</button><button className="btn ghost small" onClick={() => setAsk(false)}>취소</button></div>}
       {err && <p className="small errtxt">{err}</p>}
     </Card>
@@ -1302,11 +1303,11 @@ function useListSearch(list, id, { ph = "회원 이름·전화번호 검색", mi
 /* 회원 목록: 검색 + 가나다·ABC 순, 누르면 그 회원 정보 화면으로 */
 // 회원 관리 탭 첫 화면
 function MemberListView({ onPick, onEdit, onAdd, hold }) {
-  const { db } = useStore();
+  const { db, srv } = useStore();
   const cur = db.members.find((m) => m.id === db.activeId);
   const q = useMemberQuota();
   return (
-    <Card title={`회원 목록 · ${db.members.length}명`} right={onAdd && <button className="btn small" aria-label="회원 추가" onClick={onAdd}>+ 회원 추가</button>}>
+    <Card title={`회원 목록 · ${db.members.length}명`} right={onAdd && may(srv, "mem.add") && <button className="btn small" aria-label="회원 추가" onClick={onAdd}>+ 회원 추가</button>}>
       {q && q.plan && <p className={"small" + (q.full ? " warn" : " muted")} id="quota">{q.plan.name} 등급 · <QuotaText q={q} />{q.full ? (STORE_APP ? " · 한도가 다 찼어요." : " · 더 등록하려면" + upgradeHint()) : ""}</p>}
       <p className="small muted" id="ml-cur">{cur ? <>지금 선택: <b className="gold">{cur.name || "(이름 없음)"}</b> · 홈·운동·영양·분석이 이 회원 기준으로 바뀌어요.</> : "회원을 선택하면 홈·운동·영양·분석이 그 회원 기준으로 바뀌어요."}</p>
       <MemberBrowser onPick={onPick} onEdit={onEdit} hold={hold} />
@@ -1364,7 +1365,7 @@ function MemberBrowser({ onPick, onEdit, hold }) {
                 <span className="mname">{m.name || "(이름 없음)"}{m.id === db.activeId && <span className="tag pt selt">선택됨</span>}</span>
                 <span className="muted small ml1">{GOALS[m.goal]?.name || ""}{m.phone ? <> · <span className="nw">{m.phone}</span></> : ""}</span>
                 {staffView && (m.trainerIds || []).length > 0 && <span className="muted small ml1">담당 {staffNames(staff, m.trainerIds)}</span>}
-                <span className="muted small ml1">{last[m.id] ? "최근 운동 " + last[m.id].slice(5).replace("-", ".") : "운동 기록 없음"}</span>
+                {may(srv, "work.view", m) && <span className="muted small ml1">{last[m.id] ? "최근 운동 " + last[m.id].slice(5).replace("-", ".") : "운동 기록 없음"}</span>}
               </button>
               <div className="mbtns">
                 <button type="button" className={"btn small" + (m.id === db.activeId ? " ghost" : "")} data-act="select" disabled={m.id === db.activeId} onClick={() => onPick(m.id)}>{m.id === db.activeId ? "선택됨" : "선택"}</button>
@@ -1684,7 +1685,7 @@ const ZCOL = ["var(--z1)", "var(--z2)", "var(--z3)", "var(--z4)", "var(--z5)"];
 /* ───────── 홈 ───────── */
 function Home({ d, go }) {
   const { m, body, energy, zones, recovery, weekly, sessions, zoneMin } = d;
-  const { db } = useStore();
+  const { db, srv } = useStore(), see = (k) => may(srv, k, m);
   const ready = Object.keys(MUSCLES).filter((k) => !recovery[k] || recovery[k].pct >= 1);
   const resting = Object.keys(MUSCLES).filter((k) => recovery[k] && recovery[k].pct < 1);
   const tpl = HR_TEMPLATES[GOALS[m.goal].hr];
@@ -1696,19 +1697,19 @@ function Home({ d, go }) {
         <div>
           <p className="eyebrow">{GOALS[m.goal].name} · {sexShort(m.sex)} · {ageText(d.age)}</p>
           <h2>{m.name} 회원님</h2>
-          <p className="muted small">최근 14일 운동 {d.recent14}회 · <Term k="act">활동계수</Term> {d.actFactor}</p>
+          <p className="muted small">{see("work.view") && <>최근 14일 운동 {d.recent14}회 · </>}<Term k="act">활동계수</Term> {d.actFactor}</p>
         </div>
         <button className="btn ghost" onClick={() => go("member")}>프로필</button>
       </div>
 
       <div className="grid2">
-        <Card title="오늘 목표 섭취" onClick={() => go("nutrition")} right={<span className="chip">{energy ? (energy.method === "katch" ? <Term k="katch">Katch-McArdle</Term> : <Term k="mifflin">Mifflin</Term>) : ""}</span>}>
+        {see("meal.view") && <Card title="오늘 목표 섭취" onClick={() => go("nutrition")} right={<span className="chip">{energy ? (energy.method === "katch" ? <Term k="katch">Katch-McArdle</Term> : <Term k="mifflin">Mifflin</Term>) : ""}</span>}>
           {energy ? <>
             <p className="big">{fmt(energy.target)}<small> kcal</small></p>
             <div className="macro-row"><span>단 {fmt(energy.protein)}g</span><span>탄 {fmt(energy.carb)}g</span><span>지 {fmt(energy.fat)}g</span></div>
             {(() => { const t = mealSum(mealsOn(db, d.m.id, todayISO())); const p = pctOf(t.kcal, energy.target); return <div id="home-meal" style={{ marginTop: 8 }}><p className="small"><span className="nw">오늘 먹은 것 {fmt(t.kcal)}kcal</span> · <b>{p}%</b></p><Bar pct={Math.min(1, p / 100)} color={p > 110 ? "var(--z5)" : p >= 90 ? "var(--ok-fill)" : "var(--fill)"} /></div>; })()}
           </> : <p className="muted">신체 정보를 입력하면 계산됩니다.</p>}
-        </Card>
+        </Card>}
         <Card title="최근 인바디" onClick={() => go("member")} right={body && <span className="muted small">{body.date}</span>}>
           {body ? <div className="kv3">
             <div><b>{fmt(body.weightKg, 1)}<small>kg</small></b><span>체중</span></div>
@@ -1719,24 +1720,24 @@ function Home({ d, go }) {
       </div>
 
       <div className="pcols"><div className="pcol">
-      <Card title="부위별 회복 상태" onClick={() => go("recovery")} right={<span className="muted small">운동 가능 {ready.length}/{Object.keys(MUSCLES).length}</span>}>
+      {see("stats.view") && <Card title="부위별 회복 상태" onClick={() => go("recovery")} right={<span className="muted small">운동 가능 {ready.length}/{Object.keys(MUSCLES).length}</span>}>
         <div className="chips">
           {ready.map((k) => <span key={k} className="chip ok">{MUSCLES[k].name}</span>)}
           {resting.map((k) => <span key={k} className="chip wait">{MUSCLES[k].name} {Math.round(recovery[k].pct * 100)}%</span>)}
         </div>
         {lowVol.length > 0 && <p className="small muted" style={{ marginTop: 10 }}>이번 주 10세트 미만: {lowVol.join(", ")}</p>}
-      </Card>
+      </Card>}
 
       </div><div className="pcol">
-      <Card title="심박 존" onClick={() => go("heart")} right={<span className="muted small">최대 {d.hrMax} bpm</span>}>
+      {see("stats.view") && <Card title="심박 존" onClick={() => go("heart")} right={<span className="muted small">최대 {d.hrMax} bpm</span>}>
         <div className="zstrip">{zones.map((z) => <div key={z.z} style={{ background: ZCOL[z.z - 1] }}><b>Z{z.z}</b><span>{z.from}–{z.to}</span></div>)}</div>
         <p className="small muted" style={{ marginTop: 10 }}>이번 주 유산소 {cardioWeek}분 · 템플릿 「{tpl.name}」 목표 <span className="nw">{tpl.total[0]}–{tpl.total[1]}분</span></p>
         <Bar pct={cardioWeek / tpl.total[0]} />
-      </Card>
+      </Card>}
 
-      <Card title="최근 운동" onClick={() => go("workout")} right={<span className="muted small">{sessions.length}회 기록</span>}>
+      {see("work.view") && <Card title="최근 운동" onClick={() => go("workout")} right={<span className="muted small">{sessions.length}회 기록</span>}>
         {sessions.slice(0, 3).map((s) => <SessionLine key={s.id} s={s} />)}
-      </Card>
+      </Card>}
       </div></div>
     </div>
   );
@@ -1794,7 +1795,7 @@ function MemberTab({ d, onBack }) {
   // 서버 규칙과 같게: 마스터, 아무와도 연결 없는 회원 본인, 앱 연결 전인 회원을 혼자 맡은 강사(센터 없는 회원) 또는 관리자(내 센터만 다니는 회원)
   const tids = m.trainerIds || [], cs = m.centers || [];
   const inMine = (id) => id === srv.user.id || srv.centerStaff.some((s) => s.id === id);
-  const canDelete = !srv || srv.master || (m.mine ? !tids.length && !cs.length : !m.linked && (cs.length ? srv.admin && cs.every((c) => c === srv.act) && tids.every(inMine) : tids.every((id) => id === srv.user.id)));
+  const see = (k) => may(srv, k, m), canDelete = see("mem.del") && (!srv || srv.master || (m.mine ? !tids.length && !cs.length : !m.linked && (cs.length ? srv.admin && cs.every((c) => c === srv.act) && tids.every(inMine) : tids.every((id) => id === srv.user.id))));
   const [form, setForm] = useState({ date: todayISO(), heightCm: body?.heightCm || "", weightKg: "", smmKg: "", bodyFatPct: "" });
   const [confirmDel, setConfirmDel] = useState(false);
   const up = (k, v) => update((x) => { x.members = x.members.map((mm) => (mm.id === m.id ? { ...mm, [k]: v } : mm)); });
@@ -1815,7 +1816,7 @@ function MemberTab({ d, onBack }) {
       <div className="pcols mcols"><div className="pcol">
       {!wide && hold}
       <Card title="회원 정보" right={<span className="muted small">한 번 입력하면 영양·분석에 반영</span>}>
-        <div className="form">
+        <fieldset className="plain" disabled={!see("mem.edit")}><div className="form">
           <Field label="이름"><input id="m-name" value={m.name} onChange={(e) => up("name", e.target.value)} /></Field>
           <Field label="성별"><Seg value={m.sex} options={[["M", "남"], ["F", "여"]]} onChange={(v) => up("sex", v)} small /></Field>
           <Field label="생년월일" hint={d.age != null ? `만 ${d.age}세` : ""}><input id="m-birth" type="date" value={m.birth} onChange={(e) => up("birth", e.target.value)} /></Field>
@@ -1826,15 +1827,15 @@ function MemberTab({ d, onBack }) {
           <Field label="안정시 심박 (bpm, 선택)" hint="아침에 눈뜨자마자 누운 채로 1분 동안 맥박 수, 또는 워치의 ‘안정시 심박’. 모르면 비워 두세요."><input id="m-rhr" type="number" inputMode="numeric" value={m.restingHR || ""} onChange={(e) => up("restingHR", e.target.value ? +e.target.value : "")} /></Field>
           {role === "member" && (m.trainerIds || []).length + (m.centers || []).length ? <div className="field"><span>강사 메모 (부상·특이사항)</span><p className="note" id="m-memo-ro">{m.memo || "없음"}</p><em>강사가 적는 칸이에요. 바꿀 내용은 강사에게 말해 주세요.</em></div>
             : <Field label="메모 (부상·특이사항)" ><textarea id="m-memo" rows="2" value={m.memo || ""} onChange={(e) => up("memo", e.target.value)} /></Field>}
-        </div>
-        <SaveBar />
+        </div></fieldset>
+        {see("mem.edit") ? <SaveBar /> : <p className="small muted" id="m-off">{offText("회원 정보 수정")}</p>}
       </Card>
 
       <LinkCard m={m} />
 
       </div><div className="pcol">
       {wide && hold}
-      <Card title="인바디 · 신체 측정 추가">
+      {see("body.add") && <Card title="인바디 · 신체 측정 추가">
         <div className="form cols">
           <Field label="측정일"><input id="b-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
           <Field label="키 cm"><input id="b-h" type="number" inputMode="decimal" value={form.heightCm} onChange={(e) => setForm({ ...form, heightCm: e.target.value })} /></Field>
@@ -1843,7 +1844,7 @@ function MemberTab({ d, onBack }) {
           <Field label="체지방률 %" hint="있으면 제지방 기반 공식 사용"><input id="b-bf" type="number" inputMode="decimal" value={form.bodyFatPct} onChange={(e) => setForm({ ...form, bodyFatPct: e.target.value })} /></Field>
         </div>
         <button className="btn" onClick={addMeas} disabled={!form.heightCm || !form.weightKg}>측정 기록 저장</button>
-      </Card>
+      </Card>}
 
       {body && <Card title="신체 조성 분석" right={<Cite ids={["ace", "kouri"]} />}>
         <div className="kv3">
@@ -1865,10 +1866,10 @@ function MemberTab({ d, onBack }) {
             ? <tr key={x.id} className="private-row"><td>{x.date}</td><td colSpan="5" className="muted small">비공개 기록{x.centerName ? ` · ${x.centerName}` : ""}</td></tr>
             : <tr key={x.id} data-meas={x.id}>
             <td>{x.date}{srv && <RecTag r={x} m={m} />}</td><td>{x.heightCm}</td><td>{x.weightKg}</td><td>{x.smmKg ?? "—"}</td><td>{x.bodyFatPct ?? "—"}</td>
-            <td className="nowrap"><PublicToggle kind="measurement" r={x} m={m} />{canEditRec(srv, x, m) && <button className="x" aria-label="삭제" onClick={() => update((y) => { y.measurements = y.measurements.filter((r) => r.id !== x.id); })}>×</button>}</td>
+            <td className="nowrap"><PublicToggle kind="measurement" r={x} m={m} />{canEditRec(srv, x, m, "body.del") && <button className="x" aria-label="삭제" onClick={() => update((y) => { y.measurements = y.measurements.filter((r) => r.id !== x.id); })}>×</button>}</td>
           </tr>)}</tbody>
         </table></div>
-        {srv && <p className="small muted">{m.mine ? "내가 쓴 기록만 지울 수 있어요." : srv.admin ? "우리 센터에서 쓴 기록은 언제든 지울 수 있어요." : "강사는 쓴 지 3일 안의 기록만 지울 수 있어요."}</p>}
+        {srv && <p className="small muted">{!see("body.del") ? offText("인바디 삭제") : m.mine ? "내가 쓴 기록만 지울 수 있어요." : srv.admin ? "우리 센터에서 쓴 기록은 언제든 지울 수 있어요." : "강사는 쓴 지 3일 안의 기록만 지울 수 있어요."}</p>}
       </Card>
 
       </div></div>
@@ -1982,6 +1983,38 @@ function ProfileBody({ name, realName, tp }) {
 }
 const dropFiles = (srv, paths) => { if (srv && paths.length) srv.sb.storage.from(BUCKET).remove(paths).catch(() => {}); };
 
+/* ───────── 탭별 세부 권한 ─────────
+   항목 이름은 서버의 perm_keys와 같아야 함. 처음에는 모두 켜져 있고, 서버(my_perms)는 내 센터마다 꺼진 항목만 알려 줌(srv.offs).
+   막는 일은 서버가 하고, 여기서는 못 하는 일의 메뉴와 버튼을 숨김. '.view'를 끄면 같은 묶음의 나머지도 꺼짐 */
+const P_WORK = [
+  ["일정 › 캘린더", [["cal.add", "수업 추가"], ["cal.edit", "수업 수정·이동", "취소와 노쇼 체크도 포함"], ["cal.del", "수업 삭제"], ["cal.req", "회원 요청 승인·거절"]]],
+  ["일정 › 과제", [["asg.view", "보기"], ["asg.add", "추가"], ["asg.edit", "수정"], ["asg.del", "삭제"]]],
+  ["회원 관리 › 회원", [["mem.add", "회원 추가"], ["mem.edit", "회원 정보 수정"], ["body.add", "인바디 추가"], ["body.del", "인바디 삭제"]]],
+  ["회원 관리 › 운동", [["work.view", "기록 보기"], ["work.add", "기록 추가"], ["work.edit", "기록 수정"], ["work.del", "기록 삭제"], ["ex.add", "센터 운동 목록에 추가"]]],
+  ["회원 관리 › 영양", [["meal.view", "보기"]]], ["회원 관리 › 분석", [["stats.view", "보기"]]],
+];
+const P_SELL = [["lesson.view", "보기"], ["lesson.sell", "회원에게 판매"], ["lesson.edit", "판매한 상품 수정"], ["lesson.del", "판매한 상품 삭제"]], P_USAGE = ["회원 관리 › 소진률", [["usage.view", "보기"]]];
+const PERM_TABS = {
+  trainer: [...P_WORK, ["회원 관리 › 레슨 상품", P_SELL], P_USAGE, ["강사", [["prof.edit", "내 프로필 수정"]]]],
+  admin: [...P_WORK.map(([t, L]) => (t === "회원 관리 › 회원" ? [t, [...L, ["mem.assign", "담당 강사 배정"], ["mem.leave", "센터에서 내보내기"], ["mem.del", "회원 삭제"]]] : [t, L])), P_USAGE,
+    ["상품 관리 › 레슨 상품", P_SELL], ["상품 관리 › 상품 생성", [["prod.view", "보기"], ["prod.add", "추가"], ["prod.edit", "수정"], ["prod.del", "삭제"]]],
+    ["직원 관리 › 직원 목록", [["staff.view", "보기"], ["staff.edit", "직원 정보 수정"], ["staff.out", "센터에서 해제"], ["staff.code", "강사 가입 코드"]]], ["직원 관리 › 급여 설정", [["wage.view", "보기"], ["wage.edit", "수정"]]],
+    ["권한 관리", [["perm.edit", "강사·회원 권한 바꾸기"]]]],
+  member: [["일정", [["req.send", "수업 일정 요청", "취소 요청은 늘 할 수 있어요"]]], ["강사", [["coach.view", "담당 강사 프로필 보기", "남은 세션과 센터 연결은 그대로 보여요"]]]],
+};
+// 이 탭을 보는 데 필요한 항목 (없으면 늘 보임)
+const TAB_PERM = { assign: "asg.view", workout: "work.view", nutrition: "meal.view", stats: "stats.view", usage: "usage.view", lesson: "lesson.view", products: "lesson.view", prodmake: "prod.view", staff: "staff.view", pay: "wage.view", admin: "perm.edit" };
+// 할 수 있는지. m(회원이나 { centers })을 주면 그 회원이 다니는 내 센터 중 한 곳이라도 켜져 있을 때, 없으면 지금 센터 기준
+function may(srv, k, m) {
+  if (!srv || srv.master || (m && m.mine)) return true;
+  const L = (m ? m.centers || [] : srv.offs[srv.act] ? [srv.act] : Object.keys(srv.offs)).filter((c) => srv.offs[c]);
+  return !L.length || L.some((c) => !srv.offs[c].includes(k));
+}
+const mayRec = (srv, r, m, k) => may(srv, k, r.centerId && srv && srv.offs[r.centerId] && !(m && m.mine) ? { centers: [r.centerId] } : m);
+const mayMem = (db, srv, mid, k) => may(srv, k, db.members.find((m) => m.id === mid));
+const mayReq = (srv, tid) => may(srv, "req.send", { centers: (PEOPLE[tid] || {}).centers }); // 회원이 이 강사에게 수업을 요청해도 되는지
+const offText = (what) => `센터에서 ${what} 권한을 꺼 두었어요.`;
+
 /* 세션 한 건 상세 (캘린더·일지·복기에서 같이 사용) */
 const setsText = (en) => entryCat(en) === "pilates" ? en.sets.map((x) => `${x.w !== "" && x.w != null ? x.w + " · " : ""}${x.r}회`).join(", ") : en.sets.map((x) => `${x.w}×${x.r}${x.rir != null && x.rir !== "" ? `@${x.rir}` : ""}`).join(", ");
 const sessWho = (staff, s) => ((s.trainerIds || []).length ? staffNames(staff, s.trainerIds) + " 강사와 수업" : "개인 운동");
@@ -1994,7 +2027,9 @@ const EDIT_DAYS = 3;
 const stampRec = (srv, m) => (srv ? { by: srv.user.id, createdAt: new Date().toISOString(), centerId: m && !m.mine && (m.centers || []).includes(srv.act) ? srv.act : null, isPublic: true } : {});
 const recAge = (r) => (r.createdAt ? (Date.now() - new Date(r.createdAt).getTime()) / 864e5 : 0);
 // 서버 can_edit_record와 같게: 마스터는 언제든, 회원은 자기가 쓴 기록, 관리자는 자기 센터 기록, 강사는 자기 센터 기록(개인 강사는 자기가 쓴 기록)을 3일 안에
-const canEditRec = (srv, r, m) => {
+// k를 주면 센터가 그 일을 켜 두었는지도 같이 봄
+const canEditRec = (srv, r, m, k) => inRecRule(srv, r, m) && (!k || mayRec(srv, r, m, k));
+const inRecRule = (srv, r, m) => {
   if (!srv || srv.master) return true;
   if (m && m.mine) return !r.by || r.by === srv.user.id;
   const c = r.centerId && srv.myCenters.find((x) => x.id === r.centerId);
@@ -2002,6 +2037,7 @@ const canEditRec = (srv, r, m) => {
   return (m?.trainerIds || []).includes(srv.user.id) && (c || (!r.centerId && r.by === srv.user.id)) && recAge(r) < EDIT_DAYS;
 };
 const whyNoEdit = (srv, r, m) => {
+  if (inRecRule(srv, r, m)) return offText("기록 수정·삭제");
   if (m && m.mine) return "강사가 쓴 기록은 강사만 고칠 수 있어요.";
   if (r.centerId ? !srv.myCenters.some((c) => c.id === r.centerId) : r.by !== srv.user.id)
     return r.centerId ? "다른 센터에서 쓴 기록이라 볼 수만 있어요." : PEOPLE[r.by]?.role === "member" ? "회원이 직접 남긴 기록은 회원만 고칠 수 있어요." : "다른 강사가 쓴 기록이라 볼 수만 있어요.";
@@ -2036,7 +2072,7 @@ function PublicToggle({ kind, r, m }) {
 const alertMsg = (t) => { try { window.dispatchEvent(new CustomEvent("tempt-msg", { detail: t })); } catch (e) {} };
 function SessionDetail({ s, d }) {
   const { update, staff, srv } = useStore();
-  const can = canEditRec(srv, s, d.m);
+  const canE = canEditRec(srv, s, d.m, "work.edit"), canD = canEditRec(srv, s, d.m, "work.del");
   const [edit, setEdit] = useState(false), [ask, setAsk] = useState(false);
   const setMedia = (eid, fn) => update((x) => { x.sessions = x.sessions.map((ss) => (ss.id !== s.id ? ss : { ...ss, entries: ss.entries.map((e) => (e.id === eid ? { ...e, media: fn(e.media || []) } : e)) })); });
   return (
@@ -2050,10 +2086,10 @@ function SessionDetail({ s, d }) {
           {edit && <MediaPicker memberId={s.memberId} onAdd={(it) => setMedia(en.id, (a) => [...a, it])} label="이 운동에 사진·영상 추가" />}
         </div>
       ))}
-      {!can ? <p className="small muted noedit">{whyNoEdit(srv, s, d.m)}</p> : <div className="row">
-        <button className="btn small" data-edit-session={s.id} onClick={() => window.dispatchEvent(new CustomEvent("tempt-edit-session", { detail: s.id }))}>기록 수정</button>
-        {srv && <button className="btn ghost small" onClick={() => setEdit(!edit)}>{edit ? "완료" : "사진·영상 편집"}</button>}
-        {!ask ? <button className="btn ghost small" onClick={() => setAsk(true)}>기록 삭제</button> : <>
+      {!canE && !canD ? <p className="small muted noedit">{whyNoEdit(srv, s, d.m)}</p> : <div className="row">
+        {canE && <button className="btn small" data-edit-session={s.id} onClick={() => window.dispatchEvent(new CustomEvent("tempt-edit-session", { detail: s.id }))}>기록 수정</button>}
+        {srv && canE && <button className="btn ghost small" onClick={() => setEdit(!edit)}>{edit ? "완료" : "사진·영상 편집"}</button>}
+        {!canD ? null : !ask ? <button className="btn ghost small" onClick={() => setAsk(true)}>기록 삭제</button> : <>
           <span className="small">이 기록과 첨부 파일이 지워집니다.</span>
           <button className="btn danger small" onClick={() => update((x) => { x.sessions = x.sessions.filter((r) => r.id !== s.id); })}>삭제</button>
           <button className="btn ghost small" onClick={() => setAsk(false)}>취소</button></>}
@@ -2064,6 +2100,7 @@ function SessionDetail({ s, d }) {
 
 /* ───────── 운동: 캘린더 · 기록 · 복기 · 강도 계산기 ───────── */
 function WorkoutTab({ d, sub, setSub }) {
+  const { srv } = useStore(), add = may(srv, "work.add", d.m);
   const [preset, setPreset] = useState(null);
   const [editId, setEditId] = useState(null);
   useEffect(() => {
@@ -2074,12 +2111,13 @@ function WorkoutTab({ d, sub, setSub }) {
     return () => window.removeEventListener("tempt-edit-session", on);
   }, []);
   useTabCmd("tempt-log-preset", (p) => { setEditId(null); setPreset(p); setSub("log"); const el = document.querySelector(".main"); if (el) el.scrollTop = 0; });
+  const at = sub === "log" && !add && !editId ? "cal" : sub; // 추가를 꺼도 기록 수정은 같은 화면에서
   return (
     <div className="stack">
-      <Seg value={sub} options={[["cal", "캘린더"], ["log", "기록하기"], ["review", "운동 복기"], ["calc", "1RM 계산"]]} onChange={setSub} />
-      {sub === "cal" ? <CalendarView d={d} onAdd={(date) => { setPreset(date); setSub("log"); }} />
-        : sub === "review" ? <ReviewView d={d} />
-        : sub === "calc" ? <CalcView d={d} />
+      <Seg value={at} options={[["cal", "캘린더"], ...(add || editId ? [["log", add ? "기록하기" : "기록 수정"]] : []), ["review", "운동 복기"], ["calc", "1RM 계산"]]} onChange={setSub} />
+      {at === "cal" ? <CalendarView d={d} onAdd={!add ? null : (date) => { setPreset(date); setSub("log"); }} />
+        : at === "review" ? <ReviewView d={d} />
+        : at === "calc" ? <CalcView d={d} />
         : <LogView d={d} preset={preset} clearPreset={() => setPreset(null)} editId={editId} clearEdit={() => setEditId(null)} />}
     </div>
   );
@@ -2133,7 +2171,7 @@ function CalendarView({ d, onAdd }) {
         <p className="small muted legend"><span className="cmark pt" /> 강사와 수업 <span className="cmark" /> 개인 운동 · 숫자는 그날 운동 횟수, 아래는 시작 시각</p>
       </Card>
       </div><div className="pcol">
-      <Card title={`${+sel.slice(5, 7)}월 ${+sel.slice(8)}일 ${WD[new Date(sel + "T00:00").getDay()]}요일`} right={<button className="btn small" onClick={() => onAdd(sel)}>이 날 기록하기</button>}>
+      <Card title={`${+sel.slice(5, 7)}월 ${+sel.slice(8)}일 ${WD[new Date(sel + "T00:00").getDay()]}요일`} right={onAdd && <button className="btn small" onClick={() => onAdd(sel)}>이 날 기록하기</button>}>
         {list.map((s) => <SessionDetail key={s.id} s={s} d={d} />)}
         {privList.map((x) => <div key={x.id} className="sdetail private-row"><p className="small muted">비공개 기록{x.centerName ? ` · ${x.centerName}` : ""} · 회원이 비공개로 설정했어요</p></div>)}
         {!list.length && !privList.length && <p className="small muted">이 날은 운동 기록이 없습니다.</p>}
@@ -2225,7 +2263,7 @@ function ExerciseLibrary({ d, cat = "gym" }) {
   };
   return (
     <>
-      {<Card title={`${catName} 운동 추가`}>
+      {may(srv, "ex.add") && <Card title={`${catName} 운동 추가`}>
         <div className="addbar flat"><input id="ex-new" placeholder={`운동 이름 (예: ${cat === "pilates" ? "티저" : "케틀벨 스윙"})`} value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} /><button className="btn" onClick={add} disabled={!name.trim()}>추가</button></div>
         <p className="small muted">추가한 뒤 부위·도구·설명·시범 영상은 아래에서 언제든 채울 수 있어요. 같은 이름이 이미 있으면 그 운동을 열어 줍니다. 추가한 운동은 나와 연결된 강사·회원이 함께 보고, 고치거나 지우는 건 추가한 사람만 할 수 있어요.</p>
       </Card>}
@@ -2341,6 +2379,7 @@ function LogView({ d, preset, clearPreset, editId, clearEdit }) {
   const [mode, setMode] = useState("strength");
   const pcat = mode === "pilates" ? "pilates" : "gym";
   const { favs = [] } = useStore();
+  const newOk = may(srv, "ex.add"); // 센터 운동 목록에 새 운동을 넣어도 되는지
   const [exMus, setExMus] = useState(""); // 고를 운동을 주 부위로 좁힘
   const inMus = (e) => !exMus || (e.p || []).includes(exMus);
   const favList = favs.map((id) => EX[id]).filter((e) => e && exCat(e) === pcat && inMus(e));
@@ -2408,11 +2447,11 @@ function LogView({ d, preset, clearPreset, editId, clearEdit }) {
             <select id="s-ex" value={exId} onChange={(e) => setExId(e.target.value)} className="grow">
               {favList.length > 0 && <optgroup label="★ 즐겨찾기">{favList.map((e) => <option key={"f" + e.id} value={e.id}>★ {e.name}</option>)}</optgroup>}
               {groups.map(([g, list]) => <optgroup key={g} label={g}>{list.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}</optgroup>)}
-              <option value="__new">+ 직접 입력 (운동 목록에 추가)…</option>
+              {newOk && <option value="__new">+ 직접 입력 (운동 목록에 추가)…</option>}
             </select>
-            <button className="btn" onClick={addEx} disabled={exId === "__new" && !custom.name.trim()}>종목 추가</button>
+            <button className="btn" onClick={addEx} disabled={exId === "__new" && (!newOk || !custom.name.trim())}>종목 추가</button>
           </div>
-          {exId === "__new" && <div className="form cols" style={{ marginTop: 8 }}>
+          {newOk && exId === "__new" && <div className="form cols" style={{ marginTop: 8 }}>
             <Field label="운동 이름"><input id="s-custom" placeholder={pcat === "pilates" ? "예: 티저" : "예: 케틀벨 스윙"} value={custom.name} onChange={(e) => setCustom({ ...custom, name: e.target.value })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }} /></Field>
             <Field label="주로 쓰는 부위" hint="고르면 회복·주간 볼륨에도 반영"><select id="s-muscle" value={custom.muscle} onChange={(e) => setCustom({ ...custom, muscle: e.target.value })}>
               <option value="">선택 안 함</option>{Object.entries(MUSCLES).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select></Field>
@@ -2573,9 +2612,9 @@ function CalcView({ d }) {
 
 /* ───────── 심박 존 ───────── */
 function HeartTab({ d, go }) {
-  const { update } = useStore();
+  const { update, srv } = useStore();
   const { m, zones, zoneMin } = d;
-  const up = (k, v) => update((x) => { x.members = x.members.map((mm) => (mm.id === m.id ? { ...mm, [k]: v } : mm)); });
+  const up = (k, v) => !may(srv, "mem.edit", m) ? alertMsg(offText("회원 정보 수정")) : update((x) => { x.members = x.members.map((mm) => (mm.id === m.id ? { ...mm, [k]: v } : mm)); });
   const [tplKey, setTplKey] = useState(GOALS[m.goal].hr);
   useEffect(() => setTplKey(GOALS[m.goal].hr), [m.id, m.goal]);
   const tpl = HR_TEMPLATES[tplKey];
@@ -2775,9 +2814,9 @@ function MealLog({ d, e }) {
   );
 }
 function NutritionTab({ d, go }) {
-  const { update } = useStore();
+  const { update, srv } = useStore();
   const { m, body, energy } = d;
-  const up = (k, v) => update((x) => { x.members = x.members.map((mm) => (mm.id === m.id ? { ...mm, [k]: v } : mm)); });
+  const up = (k, v) => !may(srv, "mem.edit", m) ? alertMsg(offText("회원 정보 수정")) : update((x) => { x.members = x.members.map((mm) => (mm.id === m.id ? { ...mm, [k]: v } : mm)); });
   if (!body || !energy) return <div className="stack"><MealLog d={d} e={null} /><Card title="영양 가이드"><p className="muted">키·체중을 입력하면 계산됩니다.</p><button className="btn" onClick={() => go("member")}>신체 정보 입력</button></Card></div>;
   const e = energy, kc = [e.protein * 4, e.carb * 4, e.fat * 9], tot = kc[0] + kc[1] + kc[2];
   const meals = m.meals || 4;
@@ -3334,6 +3373,8 @@ function ScheduleTab() {
     const d = inR ? today : isMem && range[0] < today ? today : range[0];
     setQuick({ date: d, time: d === today && h >= DAY_START && h < DAY_END ? `${pad2(h)}:00` : "09:00", free: true });
   };
+  const myTs = db.members.find((m) => m.mine)?.trainerIds || [];
+  const canAdd = isMem ? !myTs.length || myTs.some((t) => mayReq(srv, t)) : may(srv, "cal.add"), kinds = CAL_KINDS.filter(([k]) => k !== "task" || may(srv, "asg.view"));
   const goDay = (d) => { setDate(d); setView("day"); };
   return (
     <div className="stack">
@@ -3349,7 +3390,7 @@ function ScheduleTab() {
         <div className="calbar sched">
           <div className="calrow">
             <div className="caltabs" id="cal-tabs" role="tablist" aria-label="일정 종류">
-              {[["all", "전체"], ...CAL_KINDS].map(([v, l]) => <button key={v} type="button" role="tab" data-k={v} aria-selected={kind === v} className={kind === v ? "on" : ""} onClick={() => setKind(v)}>{l}{v !== "all" && <i>{c[v]}</i>}</button>)}
+              {[["all", "전체"], ...kinds].map(([v, l]) => <button key={v} type="button" role="tab" data-k={v} aria-selected={kind === v} className={kind === v ? "on" : ""} onClick={() => setKind(v)}>{l}{v !== "all" && <i>{c[v]}</i>}</button>)}
             </div>
             {trainers.length > 0 && <button type="button" className={"btn ghost small calby" + (byT || someOff ? " on" : "")} id="cal-by" aria-expanded={byT} onClick={() => setByT(!byT)}>강사별보기</button>}
           </div>
@@ -3365,11 +3406,11 @@ function ScheduleTab() {
         {byT && trainers.length > 0 && <CalTrainers off={off} change={change} trainers={trainers} />}
         {noT && <p className="small warn" id="cal-f-none">강사별보기에서 고른 강사가 없어 일정이 보이지 않아요.</p>}
         {view === "month" ? <MonthGrid ym={date.slice(0, 7)} sch={sch} asg={asg} onDay={goDay} />
-          : <TimeGrid key={view} days={view === "day" ? [date] : Array.from({ length: 7 }, (_, i) => addDays(range[0], i))} sch={sch} own={own.sch} asg={asg} all={all} tasks={kind === "task"} onTap={tap} onOpen={setOpen} onDay={view === "week" ? goDay : null} onDrop={setDrop} />}
-        <p className="small muted legend"><span className="lg k-lesson" />수업 <span className="lg k-bonus" />보강 <span className="lg k-task" />과제 기한 <span className="lg k-noshow" />노쇼</p>
-        <p className="small muted cal-hint" id="cal-hint">{kind === "task" && view !== "month" ? "과제를 누르면 과제 화면으로 가요" : isMem ? "빈 칸을 누르면 수업 일정을 요청해요" : view === "month" ? "날짜를 누르면 그날 일간으로 가요" : `빈 칸 위쪽은 정시, 아래쪽은 30분에 잡아요. 일정을 ${wide ? "" : "길게 눌러 "}끌면 시간을 바꾸거나 복사해요`}</p>
+          : <TimeGrid key={view} days={view === "day" ? [date] : Array.from({ length: 7 }, (_, i) => addDays(range[0], i))} sch={sch} own={own.sch} asg={asg} all={all} tasks={kind === "task"} onTap={canAdd ? tap : null} onOpen={setOpen} onDay={view === "week" ? goDay : null} onDrop={setDrop} />}
+        <p className="small muted legend"><span className="lg k-lesson" />수업 <span className="lg k-bonus" />보강 {kinds.length > 2 && <><span className="lg k-task" />과제 기한 </>}<span className="lg k-noshow" />노쇼</p>
+        <p className="small muted cal-hint" id="cal-hint">{kind === "task" && view !== "month" ? "과제를 누르면 과제 화면으로 가요" : !canAdd ? offText(isMem ? "수업 일정 요청" : "수업 추가") : isMem ? "빈 칸을 누르면 수업 일정을 요청해요" : view === "month" ? "날짜를 누르면 그날 일간으로 가요" : `빈 칸 위쪽은 정시, 아래쪽은 30분에 잡아요. 일정을 ${wide ? "" : "길게 눌러 "}끌면 시간을 바꾸거나 복사해요`}</p>
       </Card>
-      <button type="button" className="calfab" id="cal-add" aria-label={isMem ? "수업 일정 요청하기" : "일정 추가"} onClick={plus}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
+      {canAdd && <button type="button" className="calfab" id="cal-add" aria-label={isMem ? "수업 일정 요청하기" : "일정 추가"} onClick={plus}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>}
       {open && <ScheduleSheet id={open.id} draft={open.draft} onClose={() => setOpen(null)} />}
       {drop && <DropSheet {...drop} onClose={() => setDrop(null)} />}
       {quick && (isMem ? <RequestBook date={quick.date} time={quick.time} onClose={() => setQuick(null)} /> : <QuickAdd date={quick.date} time={quick.time} free={quick.free} onClose={() => setQuick(null)} onMore={(dft) => { setQuick(null); setOpen({ draft: dft }); }} onBulk={(memberId) => { setQuick(null); setBulk({ memberId }); }} />)}
@@ -3475,7 +3516,7 @@ function TimeGrid({ days, sch, own, asg, all, tasks, onTap, onOpen, onDay, onDro
           <div key={d} className={"tg-col" + (week ? wkEnd(d) : "") + (d === today && week ? " today" : "")} data-col={d}>
             {hours.map((h) => [0, 30].map((mm) => { const t = `${pad2(h)}:${mm ? "30" : "00"}`; return (
               <button type="button" key={t} className={"tg-slot" + (mm ? " half" : "")} style={{ top: (h - DAY_START) * HOUR_PX + (mm ? HOUR_PX / 2 : 0), height: HOUR_PX / 2 }}
-                data-slot={`${d} ${t}`} aria-label={`${mdText(d)} ${t} ${isMem ? "수업 요청" : "일정 잡기"}`} disabled={busy(d, t)} onClick={() => onTap(d, t)} />); }))}
+                data-slot={`${d} ${t}`} aria-label={`${mdText(d)} ${t} ${isMem ? "수업 요청" : "일정 잡기"}`} disabled={!onTap || busy(d, t)} onClick={() => onTap(d, t)} />); }))}
             {((list) => { const lanes = lanesOf(list); return list.map((s) => {
               const st = schState(s, now), h = Math.max(18, (s.minutes / 60) * HOUR_PX - 2);
               const nm = isMem ? PEOPLE[s.trainerId]?.name || "강사" : memberName(db, s.memberId);
@@ -3491,7 +3532,7 @@ function TimeGrid({ days, sch, own, asg, all, tasks, onTap, onOpen, onDay, onDro
               // 다른 강사 수업만 있는 시간은 오른쪽을 비워 내 일정을 잡을 수 있게
               const { i, n, ts } = lanes[s.id], w = !isMem && !ts.includes(srv.user.id) && (!week || wide) ? 84 : 100;
               const lane = n > 1 || w < 100 ? { left: `calc(${(i * w) / n}% + ${week ? 1 : 4}px)`, width: `calc(${w / n}% - ${week ? 2 : 6}px)`, right: "auto" } : null;
-              const can = !isMem && (!other || srv.master); // 끌어 옮기기: 내 일정만 (마스터는 모두)
+              const can = !isMem && (!other || srv.master) && (mayMem(db, srv, s.memberId, "cal.edit") || mayMem(db, srv, s.memberId, "cal.add")); // 끌어 옮기기: 내 일정만 (마스터는 모두)
               return (
                 <button type="button" key={s.id} onPointerDown={can ? (e) => drag.start(e, s) : undefined} onContextMenu={can ? (e) => e.preventDefault() : undefined} className={`tg-ev k-${s.kind} s-${st}${lane ? " lane" : ""}${tight ? " tight" : ""}${can ? " can" : ""}${drag.to && drag.to.s.id === s.id ? " held" : ""}`} style={{ top: top(s.at) + 1, height: h, ...lane }} data-sch={s.id} data-name={nm} data-trainer={s.trainerId}
                   onClick={() => { if (!drag.wasDrag()) onOpen({ id: s.id }); }} aria-label={`${hm(s.at)} ${nm} ${SCH_KIND[s.kind]} ${STATE_NAME[st]}${other ? " 담당 " + other : ""}`}>
@@ -3544,7 +3585,7 @@ function MonthGrid({ ym, sch, asg, onDay, pick, picked }) {
 /* 빈 칸 터치·+ 버튼(free: 날짜와 시각도 고름): 회원 고르고 바로 잡기 (정시·30분), 자세히는 상세 화면에서 10분 단위, 여러 날은 월간 일괄 잡기로 */
 function QuickAdd({ date: date0, time, free, onClose, onMore, onBulk }) {
   const { db, srv } = useStore();
-  const members = sortMembers(db.members.filter((m) => isMyMember(srv, m)));
+  const members = sortMembers(db.members.filter((m) => isMyMember(srv, m) && may(srv, "cal.add", m)));
   const [mid, setMid] = useState(members.length === 1 ? members[0].id : ""), [kind, setKind] = useState("lesson"), [date, setDate] = useState(date0), [t, setT] = useState(time), [busy, setBusy] = useState(false);
   const find = useListSearch(members, "qa-q"), shown = find.shown;
   const st = mid ? pairStats(db, srv.user.id, mid) : null;
@@ -3610,8 +3651,8 @@ function DropSheet({ s, date, time, onClose }) {
       {other.length > 0 ? <p className="small warn" id="drop-clash">같은 시간에 {names(other)} 회원 일정이 있어요.</p> : clash.length > 0 && !same && <p className="small warn" id="drop-clash">복사하면 원래 일정과 시간이 겹쳐요.</p>}
       {s.kind === "lesson" && <PkgLine st={pairStats(db, s.trainerId, s.memberId)} />}
       <div className="row wrap">
-        <button className="btn" id="drop-move" disabled={busy || same} onClick={() => run(false)}>시간 변경</button>
-        <button className="btn ghost" id="drop-copy" disabled={busy || same} onClick={() => run(true)}>{kind} 복사</button>
+        {mayMem(db, srv, s.memberId, "cal.edit") && <button className="btn" id="drop-move" disabled={busy || same} onClick={() => run(false)}>시간 변경</button>}
+        {mayMem(db, srv, s.memberId, "cal.add") && <button className="btn ghost" id="drop-copy" disabled={busy || same} onClick={() => run(true)}>{kind} 복사</button>}
       </div>
       <p className="small muted">시간 변경은 이 일정을 옮기고, 복사는 원래 일정을 두고 같은 내용(길이·메모·미리 할 운동)으로 하나 더 잡아요.{s.kind === "lesson" ? " 복사한 수업도 세션을 1회 써요." : ""} 연결된 회원에게 알림이 가요.</p>
     </Modal>
@@ -3645,7 +3686,7 @@ function ScheduleSheet({ id, draft, onClose }) {
   const st = s0 ? schState(s0, now) : "planned";
   const past = s0 && s0.at <= now;
   const mine = !isMem && (!s0 || s0.trainerId === srv.user.id || srv.master);
-  const ro = isMem || !mine;
+  const see = (k) => mayMem(db, srv, f.memberId, k), ro = isMem || !mine || !!s0 && !see("cal.edit"); // 보기만
   const at = atOf(f.date, f.time);
   const clash = (db.schedules || []).filter((x) => x.id !== id && x.trainerId === (s0 ? s0.trainerId : srv.user.id) && x.status === "planned" && x.at < new Date(at.getTime() + f.minutes * 6e4) && schEnd(x) > at);
   const pst = !isMem && f.memberId ? pairStats(db, s0 ? s0.trainerId : srv.user.id, f.memberId) : null;
@@ -3669,7 +3710,8 @@ function ScheduleSheet({ id, draft, onClose }) {
       {s0 && <p className="small" id="sch-state"><span className={`pill s-${st}`}>{STATE_NAME[st]}</span> {mdText(dayOf(s0.at))} {wdOf(dayOf(s0.at))} {hm(s0.at)}–{hm(schEnd(s0))} · {s0.minutes}분
         {s0.kind === "lesson" ? (st === "canceled" ? " · 세션 소진 안 됨" : st === "planned" ? " · 끝나면 세션 1회 소진" : " · 세션 1회 소진") : " · 보강은 세션을 쓰지 않아요"}</p>}
       {s0 && s0.cancelReason && <p className="small muted">취소 사유: {s0.cancelReason}</p>}
-      {s0 && !isMem && s0.trainerId !== srv.user.id && <p className="small muted" id="sch-owner">담당 {PEOPLE[s0.trainerId]?.name || "강사"} 강사{ro ? " · 보기만 할 수 있어요" : ""}</p>}
+      {s0 && !isMem && s0.trainerId !== srv.user.id && <p className="small muted" id="sch-owner">담당 {PEOPLE[s0.trainerId]?.name || "강사"} 강사{!mine ? " · 보기만 할 수 있어요" : ""}</p>}
+      {s0 && mine && ro && <p className="small muted" id="sch-off">{offText("수업 수정")}</p>}
       {ro ? <>
         {s0.note && <p className="note">{s0.note}</p>}
         {(s0.plan || []).length > 0 && <div className="field"><span>미리 정한 운동</span>{s0.plan.map((en) => <EntryLine key={en.id} en={en} d={{ best: {} }} />)}</div>}
@@ -3688,11 +3730,11 @@ function ScheduleSheet({ id, draft, onClose }) {
         <button className="btn" id="sch-save" disabled={busy || !f.memberId} onClick={save}>{busy ? "저장 중…" : s0 ? "저장" : "일정 잡기"}</button>
       </div>}
       {s0 && !isMem && mine && <div className="sch-acts">
-        {s0.kind === "lesson" && past && st !== "canceled" && <button className={"btn small" + (st === "noshow" ? " ghost" : " danger")} id="sch-noshow" disabled={busy} onClick={() => setStatus(st === "noshow" ? "planned" : "noshow")}>{st === "noshow" ? "노쇼 해제" : "노쇼 체크"}</button>}
-        {past && st !== "canceled" && (logged ? <span className="small muted">운동 기록을 남겼어요.</span> : <button className="btn ghost small" id="sch-log" onClick={toLog}>운동 기록 쓰기</button>)}
-        {!past && st === "planned" && (ask !== "cancel" ? <button className="btn ghost small" id="sch-cancel" onClick={() => setAsk("cancel")}>일정 취소</button>
+        {s0.kind === "lesson" && past && st !== "canceled" && !ro && <button className={"btn small" + (st === "noshow" ? " ghost" : " danger")} id="sch-noshow" disabled={busy} onClick={() => setStatus(st === "noshow" ? "planned" : "noshow")}>{st === "noshow" ? "노쇼 해제" : "노쇼 체크"}</button>}
+        {past && st !== "canceled" && (logged ? <span className="small muted">운동 기록을 남겼어요.</span> : see("work.add") && <button className="btn ghost small" id="sch-log" onClick={toLog}>운동 기록 쓰기</button>)}
+        {!past && !ro && st === "planned" && (ask !== "cancel" ? <button className="btn ghost small" id="sch-cancel" onClick={() => setAsk("cancel")}>일정 취소</button>
           : <span className="row wrap"><span className="small">취소하면 세션이 소진되지 않아요.</span><button className="btn danger small" id="sch-cancel-ok" disabled={busy} onClick={() => setStatus("canceled")}>취소하기</button><button className="btn ghost small" onClick={() => setAsk(null)}>돌아가기</button></span>)}
-        {ask !== "del" ? <button className="btn ghost small" id="sch-del" onClick={() => setAsk("del")}>삭제</button>
+        {!see("cal.del") ? null : ask !== "del" ? <button className="btn ghost small" id="sch-del" onClick={() => setAsk("del")}>삭제</button>
           : <span className="row wrap"><span className="small">{s0.kind === "lesson" && past && st !== "canceled" ? "지난 수업을 지우면 소진된 세션 1회가 복구돼요." : "이 일정을 지워요."}</span><button className="btn danger small" id="sch-del-ok" disabled={busy} onClick={del}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>돌아가기</button></span>}
         {st === "noshow" && <p className="small muted">노쇼로 표시된 시간에는 다른 수업을 새로 잡을 수 있어요. 노쇼도 세션 1회가 소진돼요.</p>}
       </div>}
@@ -3766,7 +3808,7 @@ function RequestList({ list }) {
         <li key={r.id} data-req={r.kind}>
           <span><b>{r.kind === "book" ? "수업 일정 요청" : "취소 요청"}</b> <span className="small">{isMem ? (PEOPLE[r.trainerId]?.name || "강사") + " 강사" : memberName(db, r.memberId) + " 회원"} · {when ? `${mdText(dayOf(when))} ${wdOf(dayOf(when))} ${hm(when)}` : ""}</span>
             {r.reason && <span className="small muted"> · “{r.reason}”</span>}</span>
-          {isMem ? <button className="btn ghost small" disabled={busy} onClick={() => withdraw(r)}>거두기</button> : <span className="row wrap">
+          {isMem ? <button className="btn ghost small" disabled={busy} onClick={() => withdraw(r)}>거두기</button> : !mayMem(db, srv, r.memberId, "cal.req") ? <span className="small muted" data-off="cal.req">{offText("요청 승인")}</span> : <span className="row wrap">
             {r.kind === "book" && (a ? <span className="row nowrap"><input type="date" value={a.date} onChange={(e) => setAlt({ ...alt, [r.id]: { ...a, date: e.target.value } })} /><select value={a.time} onChange={(e) => setAlt({ ...alt, [r.id]: { ...a, time: e.target.value } })}>{SLOTS10.map((x) => <option key={x}>{x}</option>)}</select></span>
               : <button className="btn ghost small" onClick={() => setAlt({ ...alt, [r.id]: { date: dayOf(r.at), time: hm(r.at) } })}>시각 바꾸기</button>)}
             <button className="btn small" data-act="approve" disabled={busy} onClick={() => decide(r, true)}>승인</button>
@@ -3780,7 +3822,7 @@ function RequestList({ list }) {
 function RequestBook({ date, time, trainerId, onClose }) {
   const { db, srv } = useStore();
   const me = db.members.find((m) => m.mine);
-  const ts = (me?.trainerIds || []).map((id) => ({ id, name: PEOPLE[id]?.name || "강사" }));
+  const ts = (me?.trainerIds || []).filter((id) => mayReq(srv, id)).map((id) => ({ id, name: PEOPLE[id]?.name || "강사" }));
   const [tid, setTid] = useState(trainerId || (ts.length === 1 ? ts[0].id : "")), [d, setD] = useState(date || todayISO()), [t, setT] = useState(time || "19:00"), [memo, setMemo] = useState(""), [busy, setBusy] = useState(false);
   const send = async () => {
     setBusy(true);
@@ -3914,7 +3956,7 @@ function SellSheet({ product, member, onClose }) {
   const fill = (p, start) => ({ productId: p ? p.id : "", total: p ? p.total : 10, days: p ? p.days : 10 * DAYS_PER, price: p && p.price != null ? p.price : "", startsOn: start, expiresOn: addDays(start, p ? p.days : 10 * DAYS_PER) });
   const [f, setF] = useState(() => ({ ...fill(product, todayISO()), note: "" })), [tid, setTid] = useState("");
   const m = db.members.find((x) => x.id === mid);
-  const can = db.members.filter((x) => isMyMember(srv, x) && (!product || (x.centers || []).includes(product.centerId)));
+  const can = db.members.filter((x) => isMyMember(srv, x) && may(srv, "lesson.sell", x) && (!product || (x.centers || []).includes(product.centerId)));
   const hits = q.trim() ? sortMembers(can.filter((x) => matchMember(x, q))) : [];
   const prods = !member ? [] : (db.products || []).filter((p) => p.active && (member.centers || []).includes(p.centerId)).sort(byKo);
   // 관리자가 팔 때는 어느 강사의 수업인지 정함 (그 강사가 잡는 수업에서 세션이 빠짐). 강사는 항상 본인
@@ -3967,6 +4009,7 @@ const perDaysOf = (f) => Math.max(1, Math.min(365, Math.round(dayDiff(f.startsOn
 function LessonTab() {
   const { db, srv } = useStore();
   const [cat, setCat] = useState("all"), [sell, setSell] = useState(null);
+  const sellOk = may(srv, "lesson.sell");
   const cids = srv.myCenters.map((c) => c.id);
   const list = (db.products || []).filter((p) => p.active && cids.includes(p.centerId));
   const groups = prodGroups(db, list, cids).filter((g) => g.items.length);
@@ -3974,11 +4017,11 @@ function LessonTab() {
   return (
     <Card title={`레슨 상품 · ${list.length}개`}>
       {!list.length ? <p className="small muted" id="lesson-empty">{!cids.length ? (srv.master ? "오른쪽 위에서 센터를 먼저 골라 주세요." : "센터에 들어가면 센터의 레슨 상품이 여기에 보여요.") : srv.admin ? "아직 상품이 없어요. ‘상품 생성’에서 종목과 상품을 만들면 여기에 보여요." : "아직 상품이 없어요. 센터 관리자가 상품을 만들면 여기에 보여요."}</p> : <>
-        <p className="small muted">상품을 누르면 판매 창이 열려요. 회원을 고르면 그 회원 정보에 상품이 들어가요.</p>
+        <p className="small muted" id="lesson-hint">{!sellOk ? offText("상품 판매") : "상품을 누르면 판매 창이 열려요. 회원을 고르면 그 회원 정보에 상품이 들어가요."}</p>
         {groups.length > 1 && <div className="chips" id="lesson-cats">{[{ id: "all", name: "전체" }, ...groups].map((g) => <button key={g.id} type="button" className={"chip tog" + ((shown.length > 1 || cat === "all" ? "all" : cat) === g.id ? " on" : "")} aria-pressed={cat === g.id} onClick={() => setCat(g.id)}>{g.name}</button>)}</div>}
         {shown.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}>
           <h4>{g.name}{cids.length > 1 && g.id ? <span className="small muted"> · {srv.centerNames[g.centerId]}</span> : ""}</h4>
-          <div className="lesson-grid">{g.items.map((p) => <button key={p.id} type="button" className="lesson" data-lesson={p.name} onClick={() => setSell(p)}>
+          <div className="lesson-grid">{g.items.map((p) => <button key={p.id} type="button" className="lesson" data-lesson={p.name} disabled={!sellOk} onClick={() => setSell(p)}>
             <b>{p.name}</b><span className="small muted">수업 {p.total}회 · 기한 {p.days}일</span>{p.share && <span className="small muted">{shareText(p)}</span>}<span className="lesson-price">{p.price == null ? "가격 미정" : shareSum(p) != null ? "총 " + won(shareSum(p)) : won(p.price)}</span>{shareSum(p) != null && <span className="small muted">1인 {won(p.price)}</span>}{p.note && <span className="small muted">{p.note}</span>}
           </button>)}</div>
         </div>)}
@@ -3997,13 +4040,14 @@ function PackageCard({ m }) {
   const list = sts.flatMap((x) => x.list).sort((a, b) => (b.startsOn + b.createdAt).localeCompare(a.startsOn + a.createdAt));
   const late = sts.filter((x) => x.expired && x.remain > 0).reduce((a, x) => a + x.remain, 0), loose = sts.reduce((a, x) => a + x.loose, 0), canBook = sum("canBook");
   const [sell, setSell] = useState(false), [busy, setBusy] = useState(false), [edit, setEdit] = useState(null), [ask, setAsk] = useState(null);
+  const see = (k) => may(srv, k, m);
   const set = (k) => (e) => setEdit({ ...edit, [k]: e.target.value });
   const good = edit && isInt(edit.total, 1, 500) && edit.startsOn && edit.expiresOn && edit.expiresOn >= edit.startsOn && priceOk(edit.price);
   // 종료일만 늘릴 때는 처음 계획한 소진 속도를 그대로 둠
   const save = async (p) => { setBusy(true); const plan = edit.startsOn !== p.startsOn || +edit.total !== p.total ? { per_days: perDaysOf(edit) } : {}; const ok = await runSrv(srv, () => srv.sb.from("packages").update({ starts_on: edit.startsOn, expires_on: edit.expiresOn, total: +edit.total, price: toPrice(edit.price), ...plan }).eq("id", p.id)); setBusy(false); if (ok) setEdit(null); };
   const del = async (p) => { setBusy(true); await runSrv(srv, () => srv.sb.from("packages").delete().eq("id", p.id)); setBusy(false); setAsk(null); };
   return (
-    <Card title="보유 상품" right={<button className="btn small" id="pkg-new" onClick={() => setSell(true)}>+ 상품 추가</button>}>
+    <Card title="보유 상품" right={see("lesson.sell") && <button className="btn small" id="pkg-new" onClick={() => setSell(true)}>+ 상품 추가</button>}>
       {list.length ? <div className="kv3" id="pkg-sum">
         <div><b>{sum("remain")}</b><span>남은 세션</span></div>
         <div><b>{sum("future")}</b><span>예정 수업</span></div>
@@ -4025,14 +4069,14 @@ function PackageCard({ m }) {
             <span className="small pkg-dates">{p.startsOn.replace(/-/g, ".")} ~ {p.expiresOn.replace(/-/g, ".")}</span>
             <span className="small muted">소진 {p.used} · 남은 {p.remain}{p.price != null ? " · " + won(p.price) : ""}{p.trainerId !== me ? ` · ${staffNames(srv.centerStaff, [p.trainerId])} 강사` : ""}{p.note ? " · " + p.note : ""}</span></span>
           {ask === p.id ? <span className="row wrap"><span className="small">이 상품을 회원 정보에서 지워요. 붙어 있던 일정은 남아요.</span><button className="btn danger small" disabled={busy} onClick={() => del(p)}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
-            : <span className="row nowrap"><button className="btn ghost small" data-act="pkg-edit" onClick={() => { setAsk(null); setEdit({ id: p.id, total: p.total, startsOn: p.startsOn, expiresOn: p.expiresOn, price: p.price == null ? "" : p.price }); }}>{p.expired ? "기한 연장" : "수정"}</button><button className="x" aria-label="삭제" onClick={() => setAsk(p.id)}>×</button></span>}
+            : <span className="row nowrap">{see("lesson.edit") && <button className="btn ghost small" data-act="pkg-edit" onClick={() => { setAsk(null); setEdit({ id: p.id, total: p.total, startsOn: p.startsOn, expiresOn: p.expiresOn, price: p.price == null ? "" : p.price }); }}>{p.expired ? "기한 연장" : "수정"}</button>}{see("lesson.del") && <button className="x" aria-label="삭제" onClick={() => setAsk(p.id)}>×</button>}</span>}
         </>}
       </li>)}</ul>}
       {late > 0 && <p className="small warn" id="pkg-expired">종료일이 지났는데 세션이 {late}회 남아 있어요. 기한을 연장할지 정해 주세요.</p>}
       {loose > 0 && <p className="small muted">판매한 상품 밖에서 잡은 수업이 {loose}회 있어요.</p>}
       <div className="row wrap">
-        <button className="btn ghost small" id="m-bulk" onClick={() => window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "schedule", cal: { bulk: { memberId: m.id } } } }))}>일정 잡기 (여러 날)</button>
-        <button className="btn ghost small" id="m-assign" onClick={() => window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "assign", assign: { memberId: m.id } } }))}>과제 주기</button>
+        {see("cal.add") && <button className="btn ghost small" id="m-bulk" onClick={() => window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "schedule", cal: { bulk: { memberId: m.id } } } }))}>일정 잡기 (여러 날)</button>}
+        {see("asg.add") && <button className="btn ghost small" id="m-assign" onClick={() => window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "assign", assign: { memberId: m.id } } }))}>과제 주기</button>}
       </div>
       {sell && <SellSheet member={m} onClose={() => setSell(false)} />}
     </Card>
@@ -4051,7 +4095,7 @@ function AssignTab() {
   const selfOf = useMemo(() => (isMem ? [] : (db.assignments || []).filter((a) => a.self && db.members.some((m) => m.id === a.memberId && isMyMember(srv, m)))), [db.assignments, db.members, isMem]);
   const all = isMem ? asg : asg.concat(selfOf);
   useTabCmd("tempt-assign", (x) => {
-    if (x.memberId) setForm({ memberId: x.memberId });
+    if (x.memberId && mayMem(db, srv, x.memberId, "asg.add")) setForm({ memberId: x.memberId });
     if (x.open) { setOpen(x.open); const t = (db.assignments || []).find((a) => a.id === x.open); if (t && !isMem) setSrc(t.self ? "self" : "sent"); }
   });
   const myId = isMem ? db.members.find((m) => m.mine)?.id : null;
@@ -4065,7 +4109,7 @@ function AssignTab() {
     : src === "self" ? "회원이 만든 자율학습이 없어요. 회원이 마치면 알림이 와요." : "아직 보낸 과제가 없어요.";
   return (
     <div className="stack">
-      {isMem ? (myId && <button className="btn" id="as-self-new" onClick={() => setForm({})}>+ 자율학습 만들기</button>) : <button className="btn" id="as-new" onClick={() => setForm({})}>+ 과제 주기</button>}
+      {isMem ? (myId && <button className="btn" id="as-self-new" onClick={() => setForm({})}>+ 자율학습 만들기</button>) : may(srv, "asg.add") && <button className="btn" id="as-new" onClick={() => setForm({})}>+ 과제 주기</button>}
       <div id="as-src"><Seg value={src} options={isMem ? [["all", "전체"], ["trainer", "강사 과제"], ["self", "자율학습"]] : [["sent", "보낸 과제"], ["self", "회원 자율학습"]]} onChange={setSrc} /></div>
       <Card title={isMem ? (src === "self" ? "내 자율학습" : src === "trainer" ? "강사 과제" : "내 과제") : src === "self" ? "회원 자율학습" : "보낸 과제"} right={<Seg value={filter} options={[["all", "전체"], ["todo", isMem ? "할 것" : "미제출"], ["done", "제출"]]} onChange={setFilter} small />}>
         {find.box}
@@ -4087,7 +4131,7 @@ function AssignForm({ init, self, memberId, onClose }) {
   useBack(onClose);
   const { db, srv } = useStore();
   const e0 = init.edit;
-  const members = self ? [] : sortMembers(db.members.filter((m) => isMyMember(srv, m)));
+  const members = self ? [] : sortMembers(db.members.filter((m) => isMyMember(srv, m) && may(srv, "asg.add", m)));
   const find = useListSearch(members, "as-mq");
   const [f, setF] = useState(() => e0 ? { memberId: e0.memberId, title: e0.title, items: e0.items, dueOn: e0.dueOn, note: e0.note } : { memberId: self ? memberId : init.memberId || (members.length === 1 ? members[0].id : ""), title: "", items: [], dueOn: addDays(todayISO(), self ? 0 : 3), note: "" });
   const [busy, setBusy] = useState(false);
@@ -4151,8 +4195,8 @@ function AssignSheet({ a, onClose, onEdit }) {
         {todayISO() > a.dueOn && <p className="small warn">기한이 지났어요. 지금 제출하면 ‘지연 제출’ 도장이 찍혀요.</p>}
       </div> : <p className="small muted">{a.self ? "회원이 스스로 만든 자율학습이에요. 마치면 알림이 와요." : "회원이 제출하면 알림이 와요."}</p>}
       {(a.self ? isMem : !isMem && a.trainerId === srv.user.id) && <div className="row wrap sch-acts">
-        {!a.doneAt && <button className="btn ghost small" id="as-edit" onClick={onEdit}>고치기</button>}
-        {!ask ? <button className="btn ghost small" id="as-del" onClick={() => setAsk(true)}>삭제</button> : <><span className="small">{a.self ? "자율학습을 지워요." : "과제를 지워요."}</span><button className="btn danger small" disabled={busy} onClick={del}>삭제</button><button className="btn ghost small" onClick={() => setAsk(false)}>취소</button></>}
+        {!a.doneAt && mayMem(db, srv, a.memberId, "asg.edit") && <button className="btn ghost small" id="as-edit" onClick={onEdit}>고치기</button>}
+        {!mayMem(db, srv, a.memberId, "asg.del") ? null : !ask ? <button className="btn ghost small" id="as-del" onClick={() => setAsk(true)}>삭제</button> : <><span className="small">{a.self ? "자율학습을 지워요." : "과제를 지워요."}</span><button className="btn danger small" disabled={busy} onClick={del}>삭제</button><button className="btn ghost small" onClick={() => setAsk(false)}>취소</button></>}
       </div>}
     </Modal>
   );
@@ -4205,10 +4249,10 @@ function TrainerProfile({ t, me, onBack }) {
   return (
     <div className="stack" id="tr-profile" data-trainer={t.name}>
       {onBack && <><BackHook fn={onBack} /><button className="btn ghost small back" onClick={onBack}>‹ 강사 목록</button></>}
-      <Card title="담당 강사" tone="feature">
+      {may(srv, "coach.view", { centers: t.p.centers }) && <Card title="담당 강사" tone="feature">
         <ProfileBody name={t.name} realName={t.p.realName} tp={tp} />
-      </Card>
-      <Card title="이 강사와의 수업" right={<button className="btn small" id="tp-req" onClick={() => setReq(true)}>수업 일정 요청</button>}>
+      </Card>}
+      <Card title="이 강사와의 수업" right={mayReq(srv, t.id) && <button className="btn small" id="tp-req" onClick={() => setReq(true)}>수업 일정 요청</button>}>
         {st.list.length ? <div className="kv3"><div><b>{st.remain}</b><span>남은 세션</span></div><div><b>{st.future}</b><span>예정 수업</span></div><div><b>{st.expiresOn ? mdText(st.expiresOn) : "—"}</b><span>소진 기한</span></div></div>
           : <p className="small muted">아직 구매한 상품이 없어요.</p>}
         {upcoming.length > 0 && <ul className="clist">{upcoming.map((s) => <li key={s.id}><span><b>{mdText(dayOf(s.at))} {wdOf(dayOf(s.at))} {hm(s.at)}</b> <span className="small">{SCH_KIND[s.kind]} · {s.minutes}분</span></span></li>)}</ul>}
@@ -4221,8 +4265,8 @@ function TrainerProfile({ t, me, onBack }) {
 }
 
 /* 강사 프로필 쓰기: 강사 본인(강사 탭)과 센터 관리자(직원 관리 탭 › 회원에게 보이는 프로필)가 같은 프로필을 고침. */
-function TrainerProfileForm({ tid, locked, preview }) {
-  const { srv } = useStore();
+function TrainerProfileForm({ tid, locked: locked0, preview }) {
+  const { srv } = useStore(), offMe = tid === srv.user.id && !may(srv, "prof.edit"), locked = locked0 || offMe;
   const P = PEOPLE[tid] || {}, tp = P.tprofile || {};
   const base = { photo: tp.photo || "", nickname: tp.nickname || P.realName || "", philosophy: tp.philosophy || "", career: tp.career || "", certs: tp.certs || "", };
   const [f, setF] = useState(base), k0 = JSON.stringify(base);
@@ -4268,7 +4312,7 @@ function TrainerProfileForm({ tid, locked, preview }) {
     </div></fieldset>);
   if (!preview) return form;
   return <div className="stack" id="my-profile"><div className="duo top-al">
-    <Card title="내 프로필" right={<span className="muted small">담당 회원에게 보여요</span>}>{srv.covered && <p className="small muted">센터 관리자도 이 프로필을 고칠 수 있어요.</p>}{form}</Card>
+    <Card title="내 프로필" right={<span className="muted small">담당 회원에게 보여요</span>}>{srv.covered && <p className="small muted">센터 관리자도 이 프로필을 고칠 수 있어요.</p>}{offMe && <p className="small muted" id="tp-off">{offText("프로필 수정")}</p>}{form}</Card>
     <Card title="회원에게 보이는 모습" tone="feature"><div id="tp-preview"><ProfileBody name={f.nickname.trim() || P.realName || "강사"} realName={P.realName} tp={f} /></div></Card>
   </div></div>;
 }
@@ -4404,7 +4448,7 @@ function JoinCenterCard() {
   );
 }
 const centerWho = (c) => (c.id === NO_CENTER ? "센터에 속하지 않은 회원" : c.admins.length ? "관리자 " + c.admins.join(", ") : "관리자 없음");
-/* 마스터: 모든 센터와 관리자 초대 코드 */
+/* 마스터: 모든 센터, 그 센터의 탭별 권한, 관리자 초대 코드 */
 function MasterAdmins() {
   const { srv } = useStore();
   const [list, setList] = useState(null), [note, setNote] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
@@ -4426,6 +4470,7 @@ function MasterAdmins() {
           {c.id === srv.act ? <span className="pill ok">보는 중</span> : <button className="btn ghost small" disabled={busy} onClick={() => srv.switchAct(c.id)}>보기</button>}
         </li>)}</ul>
       </Card>
+      <PermAdmin key={srv.act} />
       <Card title="관리자 초대 코드" right={<span className="muted small">한 번만 쓸 수 있어요</span>}>
         <p className="small muted">새 센터 관리자에게 이 코드를 보내세요. 관리자로 가입한 뒤 코드와 센터 이름을 넣으면 센터가 열려요.</p>
         <div className="addbar flat"><input id="inv-note" placeholder="메모 (예: 강남점 김원장)" value={note} onChange={(e) => setNote(e.target.value)} maxLength={40} /><button className="btn" id="inv-issue" disabled={busy} onClick={issue}>코드 발급</button></div>
@@ -4436,6 +4481,70 @@ function MasterAdmins() {
         {err && <p className="small errtxt">{err}</p>}
       </Card>
     </>
+  );
+}
+
+/* 권한 관리 › 탭별 권한: 역할 기본값과 한 사람만 다르게 둔 값(center_perms). 마스터는 관리자·강사·회원, 센터 관리자는 자기 센터의 강사·회원.
+   급여 보이기는 급여 설정과 같은 값(staff_info.show_pay)을 보고 고침 */
+function PermAdmin() {
+  const { srv, db } = useStore();
+  const adm = useAdminCalls();
+  const [role, setRole] = useState("trainer"), [one, setOne] = useState(false), [who, setWho] = useState(null);
+  const [data, setData] = useState(null), [busy, setBusy] = useState(false), [err, setErr] = useState(""), [ask, setAsk] = useState(false);
+  const c = srv.act, center = c && c !== NO_CENTER, payOk = may(srv, "wage.view") || may(srv, "staff.view");
+  const load = async () => {
+    if (!center) return;
+    const [p, i] = await Promise.all([srv.sb.from("center_perms").select("*").eq("center_id", c), srv.sb.from("staff_info").select("*").eq("center_id", c)]);
+    if (p.error || i.error) { setErr(errMsg(p.error || i.error)); return; }
+    setData({ rows: p.data, notes: Object.fromEntries(i.data.map((x) => [x.trainer_id, { show: !!x.show_pay }])) });
+  };
+  useEffect(() => { load(); }, []);
+  const people = role === "member" ? sortMembers(db.members.filter((m) => m.userId && (m.centers || []).includes(c))).map((m) => ({ id: m.userId, name: m.name || "회원", phone: m.phone }))
+    : srv.centerStaff.filter((s) => s.role === role && !(PEOPLE[s.id] || {}).master);
+  const find = useListSearch(people, "perm-q", { ph: ROLE_NAME[role] + " 이름 검색", min: 6 });
+  if (!center) return <PickCenter what="권한을 정할" />;
+  if (!data) return <Card title="탭별 권한"><p className={"small " + (err ? "errtxt" : "muted")}>{err || "불러오는 중…"}</p></Card>;
+  const rowOf = (uid) => (data.rows.find((x) => x.role === role && (x.user_id || null) === uid) || {}).perms || {};
+  const base = rowOf(null), t = one ? people.find((p) => p.id === who) : null, mine = t ? rowOf(t.id) : {};
+  const val = (k) => (k in mine ? mine[k] : k in base ? base[k] : true); // 이 사람 값 → 역할 기본값 → 켜짐
+  const viewOf = (L) => L.map(([k]) => k).find((k) => k.endsWith(".view"));
+  const isOn = (L, k) => { const v = viewOf(L); return val(k) && (k === v || !v || k.split(".")[0] !== v.split(".")[0] || val(v)); };
+  const save = async (patch) => {
+    setBusy(true); setErr("");
+    const { error } = await srv.sb.rpc("save_perms", { c, r: role, uid: t ? t.id : null, patch });
+    if (error) setErr(errMsg(error)); else await load();
+    setBusy(false); setAsk(false);
+  };
+  const groups = PERM_TABS[role], ready = !one || !!t, changed = Object.keys(t ? mine : base).length;
+  const pick = (r) => { setRole(r); setOne(false); setWho(null); setAsk(false); };
+  return (
+    <Card title="탭별 권한" right={<span className="muted small">{srv.centerNames[c]}</span>}>
+      <p className="small muted">끄면 그 사람의 메뉴와 버튼이 사라져요. 바꾸면 바로 저장되고, 상대 화면은 앱을 다시 열 때 바뀌어요.</p>
+      <div id="perm-role"><Seg value={role} options={[...(srv.master ? [["admin", "관리자"]] : []), ["trainer", "강사"], ["member", "회원"]]} onChange={pick} /></div>
+      <div id="perm-who"><Seg value={one ? "one" : "all"} options={[["all", `모든 ${ROLE_NAME[role]}`], ["one", "한 사람만 다르게"]]} onChange={(v) => { setOne(v === "one"); setAsk(false); }} small /></div>
+      {one && <div className="field permpick">
+        {find.box}{find.none}
+        <div className="chips" id="perm-people">{find.shown.slice(0, 40).map((p) => { const n = Object.keys(rowOf(p.id)).length; return <button key={p.id} type="button" data-who={p.name} className={"chip tog" + (who === p.id ? " on" : "")} aria-pressed={who === p.id} onClick={() => { setWho(p.id); setAsk(false); }}>{p.name}{n > 0 ? ` · ${n}개 다름` : ""}</button>; })}</div>
+        {find.shown.length > 40 && <em>외 {find.shown.length - 40}명은 이름으로 검색하세요.</em>}
+        {!people.length && <em id="perm-nobody">{role === "member" ? "앱에 가입해 이 센터와 연결된 회원이 없어요." : `이 센터에 ${ROLE_NAME[role]}가 없어요.`}</em>}
+        {people.length > 0 && !t && <em>권한을 다르게 둘 사람을 고르세요.</em>}
+      </div>}
+      {ready && <div className="permgrid" id="perm-list">{groups.map(([name, L]) => (
+        <section key={name} className="permsec" data-perm-tab={name}>
+          <h4>{name}</h4>
+          {L.map(([k, label, hint]) => { const v = viewOf(L), dep = v && k !== v && k.split(".")[0] === v.split(".")[0] && !val(v); return (
+            <label key={k} className={"swrow" + (dep ? " dep" : "")} data-perm={k}><span>{label}{t && k in mine && <i className="tag pt">따로</i>}{hint && <small className="muted">{hint}</small>}</span>
+              <input type="checkbox" role="switch" className="switch" checked={isOn(L, k)} disabled={busy || dep} onChange={(e) => save({ [k]: e.target.checked })} /></label>); })}
+          {name === "강사" && role === "trainer" && t && payOk && <label className="swrow" data-perm="pay"><span>내 급여 보기<small className="muted">‘급여 설정’의 강사에게 급여 보이기와 같은 설정이에요</small></span>
+            <input type="checkbox" role="switch" className="switch" checked={!!data.notes[t.id]?.show} disabled={adm.busy} onChange={async (e) => { if (await adm.call("save_pay_visible", { c, tid: t.id, vis: e.target.checked })) await load(); }} /></label>}
+        </section>))}</div>}
+      {ready && role === "member" && <p className="small muted">회원 본인이 쓴 운동·식단·인바디 기록은 끌 수 없어요.</p>}
+      {ready && role === "trainer" && <p className="small muted">강사는 켜 두어도 담당 회원만 보고, 쓴 지 {EDIT_DAYS}일이 지난 기록은 고칠 수 없어요.</p>}
+      {ready && changed > 0 && <div className="row wrap" id="perm-reset">{!ask ? <button type="button" className="btn ghost small" disabled={busy} onClick={() => setAsk(true)}>{t ? "기본값으로 되돌리기" : "모두 켜기"}</button>
+        : <><span className="small">{t ? `${t.name}의 다르게 둔 ${changed}개를 지우고 모든 ${ROLE_NAME[role]} 설정을 따르게 해요.` : `꺼 둔 ${changed}개를 모두 켜요. 한 사람만 다르게 둔 설정은 남아요.`}</span><button type="button" className="btn small" id="perm-reset-ok" disabled={busy} onClick={() => save(null)}>{t ? "되돌리기" : "모두 켜기"}</button><button type="button" className="btn ghost small" onClick={() => setAsk(false)}>취소</button></>}</div>}
+      {(err || adm.err) && <p className="small errtxt" id="perm-err">{err || adm.err}</p>}
+      {ready && !t && role === "trainer" && payOk && <PayVisible flat notes={data.notes} call={adm.call} busy={adm.busy} load={load} />}
+    </Card>
   );
 }
 
@@ -4510,8 +4619,10 @@ function SignupCode() {
   const { srv } = useStore();
   const { call, busy, err, setErr } = useAdminCalls();
   const [codes, setCodes] = useState(null);
-  useEffect(() => { setCodes(null); srv.sb.rpc("my_center_codes").then(({ data, error }) => { if (error) setErr(errMsg(error)); else setCodes((data || []).find((c) => c.id === srv.act) || null); }); }, [srv.act]);
+  const on = may(srv, "staff.code");
+  useEffect(() => { setCodes(null); if (on) srv.sb.rpc("my_center_codes").then(({ data, error }) => { if (error) setErr(errMsg(error)); else setCodes((data || []).find((c) => c.id === srv.act) || null); }); }, [srv.act, on]);
   const regen = async () => { const c = await call("regen_signup_code", { kind: "trainer", c: srv.act }); if (c) setCodes({ ...codes, trainer_code: c }); };
+  if (!on) return null;
   return (
     <Card title="강사 초대" right={<span className="muted small">가입 코드</span>}>
       {codes ? <div className="codes">
@@ -4528,24 +4639,26 @@ const PickCenter = ({ what }) => <Card title="센터를 골라 주세요"><p cla
 /* 상품 관리 › 상품 생성 (관리자): 종목 카테고리와 상품을 만들고 고치고 지움. 판매는 레슨 상품 */
 function ProductCats({ cats, count, run, busy }) {
   const { srv } = useStore();
+  const ed = may(srv, "prod.edit"), rm = may(srv, "prod.del");
   const [nm, setNm] = useState(""), [on, setOn] = useState(null);
   const t = () => srv.sb.from("product_categories"), sel = on && cats.find((c) => c.id === on.id);
   const add = async () => { if (nm.trim() && await run(() => t().insert({ id: "k" + uid(), center_id: srv.act, name: nm.trim() }))) setNm(""); };
   const rename = async () => { if (on.name.trim() && await run(() => t().update({ name: on.name.trim() }).eq("id", on.id))) setOn(null); };
   return (
     <Card title="종목 카테고리" right={<span className="muted small">{cats.length}개</span>}>
-      {cats.length > 0 && <div className="chips" id="cat-list">{cats.map((c) => <button key={c.id} type="button" data-cat={c.name} className={"chip tog" + (sel && on.id === c.id ? " on" : "")} aria-pressed={!!sel && on.id === c.id} onClick={() => setOn(sel && on.id === c.id ? null : { id: c.id, name: c.name })}>{c.name} · {count(c.id)}개</button>)}</div>}
+      {cats.length > 0 && <div className="chips" id="cat-list">{cats.map((c) => <button key={c.id} type="button" data-cat={c.name} className={"chip tog" + (sel && on.id === c.id ? " on" : "")} disabled={!ed && !rm} aria-pressed={!!sel && on.id === c.id} onClick={() => setOn(sel && on.id === c.id ? null : { id: c.id, name: c.name })}>{c.name} · {count(c.id)}개</button>)}</div>}
       {sel && <div className="pkgform" id="cat-edit">
-        <Field label="종목 이름"><input id="cat-name" value={on.name} maxLength={20} onChange={(e) => setOn({ ...on, name: e.target.value })} /></Field>
+        <Field label="종목 이름"><input id="cat-name" value={on.name} maxLength={20} disabled={!ed} onChange={(e) => setOn({ ...on, name: e.target.value })} /></Field>
         {on.ask ? <div className="row wrap"><span className="small">‘{sel.name}’ 종목을 지워요.{count(sel.id) ? ` 상품 ${count(sel.id)}개는 ‘종목 없음’으로 남아요.` : ""}</span><button className="btn danger small" id="cat-del-ok" disabled={busy} onClick={async () => { if (await run(() => t().delete().eq("id", on.id))) setOn(null); }}>삭제</button><button className="btn ghost small" onClick={() => setOn({ ...on, ask: false })}>취소</button></div>
-          : <div className="row"><button className="btn small" id="cat-save" disabled={busy || !on.name.trim() || on.name.trim() === sel.name} onClick={rename}>이름 저장</button><button className="btn ghost small" id="cat-del" onClick={() => setOn({ ...on, ask: true })}>종목 삭제</button></div>}
+          : <div className="row">{ed && <button className="btn small" id="cat-save" disabled={busy || !on.name.trim() || on.name.trim() === sel.name} onClick={rename}>이름 저장</button>}{rm && <button className="btn ghost small" id="cat-del" onClick={() => setOn({ ...on, ask: true })}>종목 삭제</button>}</div>}
       </div>}
-      <div className="addbar flat"><input id="cat-new" placeholder="새 종목 (예: 1:1 PT, 필라테스)" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="cat-add" disabled={busy || !nm.trim()} onClick={add}>추가</button></div>
+      {may(srv, "prod.add") && <div className="addbar flat"><input id="cat-new" placeholder="새 종목 (예: 1:1 PT, 필라테스)" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="cat-add" disabled={busy || !nm.trim()} onClick={add}>추가</button></div>}
     </Card>
   );
 }
 function ProductAdmin() {
   const { db, srv } = useStore();
+  const ed = may(srv, "prod.edit");
   const [f, setF] = useState(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(null);
   const list = (db.products || []).filter((p) => p.centerId === srv.act), cats = (db.prodCats || []).filter((c) => c.centerId === srv.act);
   const groups = prodGroups(db, list, [srv.act]).filter((g) => g.items.length);
@@ -4577,13 +4690,13 @@ function ProductAdmin() {
       <span><b>{p.name}{!p.active && <span className="pill ml1">판매 중지</span>}</b>
         <span className="small muted ml1">{prodLine(p)}{used(p.id) ? ` · 판매 ${used(p.id)}건` : ""}{p.note ? " · " + p.note : ""}</span></span>
       {ask === p.id ? <span className="row wrap"><span className="small">상품을 지워요. 이미 판매한 회원의 상품은 남아요.</span><button className="btn danger small" disabled={busy} onClick={async () => { await run(() => srv.sb.from("products").delete().eq("id", p.id)); setAsk(null); }}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
-        : <span className="row nowrap"><button className="btn ghost small" disabled={busy} onClick={() => setF({ ...p, price: p.price == null ? "" : p.price })}>수정</button><button className="btn ghost small" disabled={busy} onClick={() => run(() => srv.sb.from("products").update({ active: !p.active }).eq("id", p.id))}>{p.active ? "판매 중지" : "다시 판매"}</button><button className="x" aria-label="상품 삭제" onClick={() => setAsk(p.id)}>×</button></span>}
+        : <span className="row nowrap">{ed && <><button className="btn ghost small" disabled={busy} onClick={() => setF({ ...p, price: p.price == null ? "" : p.price })}>수정</button><button className="btn ghost small" disabled={busy} onClick={() => run(() => srv.sb.from("products").update({ active: !p.active }).eq("id", p.id))}>{p.active ? "판매 중지" : "다시 판매"}</button></>}{may(srv, "prod.del") && <button className="x" aria-label="상품 삭제" onClick={() => setAsk(p.id)}>×</button>}</span>}
     </>}
   </li>;
   return (
     <>
       <ProductCats cats={cats} count={(id) => list.filter((p) => p.cat === id).length} run={run} busy={busy} />
-      <Card title={`상품 · ${list.length}개`} right={<button className="btn small" id="prod-new" onClick={() => { setAsk(null); setF({ name: "", cat: (cats[0] || {}).id || "", total: 10, days: 10 * DAYS_PER, price: "", note: "", share: "", shareN: "" }); }}>+ 상품 추가</button>}>
+      <Card title={`상품 · ${list.length}개`} right={may(srv, "prod.add") && <button className="btn small" id="prod-new" onClick={() => { setAsk(null); setF({ name: "", cat: (cats[0] || {}).id || "", total: 10, days: 10 * DAYS_PER, price: "", note: "", share: "", shareN: "" }); }}>+ 상품 추가</button>}>
         <p className="small muted">여기서 만든 상품은 ‘레슨 상품’에서 판매해요. 상품을 고쳐도 이미 판매한 회원의 상품은 바뀌지 않아요.</p>
         {f && !f.id && form}
         {groups.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}><h4>{g.name}</h4><ul className="clist">{g.items.map(row)}</ul></div>)}
@@ -4662,7 +4775,7 @@ const PaySec = ({ no, title, desc, on, onToggle, id, children }) => (
 );
 const PayWon = ({ unit = "원", ...rest }) => <span className="paywon"><PriceInput {...rest} />{unit && <i>{unit}</i>}</span>;
 /* 급여 설정 칸: 근무 형태와 '이 직원만 따로 설정'이 같이 씀 */
-function PayForm({ value: v, onChange }) {
+function PayForm({ value: v, onChange, ro }) {
   const [part, setPart] = useState("base"), n = payNorm(v);
   const [own, setOwn] = useState(!PAY_TAX.includes(n.tax.rate));
   const set = (k, x) => onChange({ ...v, [k]: x }), inc = { ...n.inc, ...(v.inc || {}) }, tax = { ...n.tax, ...(v.tax || {}) };
@@ -4674,6 +4787,7 @@ function PayForm({ value: v, onChange }) {
   return (
     <div className="payform">
       <Seg value={part} options={[["base", "기본 설정"], ["fee", "수업료 설정"]]} onChange={setPart} small />
+      <fieldset className="plain" disabled={ro}>
       {part === "base" ? <>
         <PaySec no="01" title="기본급"><PayWon id="pay-base" aria-label="기본급" value={v.base ?? 0} onChange={(x) => set("base", x)} /></PaySec>
         <PaySec no="02" title="인센티브" desc="그 달에 판매한 상품 금액이 기준을 넘으면 더해요.">
@@ -4706,6 +4820,7 @@ function PayForm({ value: v, onChange }) {
         <PaySec no="02" title="프라이빗 수업료" desc="수업 수 × 회당 금액으로 계산해요.">{sizes("priv", "pay-priv")}</PaySec>
         <PaySec no="03" title="체험 수업료" desc="상품이나 종목 이름에 ‘체험’이 들어간 수업이에요.">{sizes("trial", "pay-trial")}</PaySec>
       </>}
+      </fieldset>
       {bad && <p className="small warn" id="pay-bad">{bad}</p>}
     </div>
   );
@@ -4736,6 +4851,7 @@ function PaySettings() {
   const { srv } = useStore();
   const { call, busy, err } = useAdminCalls();
   const { data, bad, load } = useStaffData();
+  const ed = may(srv, "wage.edit");
   const [sel, setSel] = useState(null), [nm, setNm] = useState(""), [ord, setOrd] = useState(false);
   if (!data || bad) return <Card title="급여 설정"><StaffLoading bad={bad} load={load} /></Card>;
   const types = data.types, cur = types.find((t) => t.id === sel) || types[0];
@@ -4746,8 +4862,8 @@ function PaySettings() {
       <div className="mdlist stack"><Card title="근무 형태" right={<span className="muted small">{srv.centerNames[srv.act]}</span>}>
         {ord ? <OrderList id="pay-order" list={types} note="직원 정보의 근무 형태 고르는 칸도 같은 순서로 보여요." busy={busy} onSave={async (ids) => { if (await call("save_pay_type_order", { c: srv.act, ids })) { await load(); setOrd(false); alertMsg("근무 형태 순서를 저장했어요."); } }} onClose={() => setOrd(false)} /> : <>
         <div className="paytypes" id="pay-types">{types.map((t) => <button key={t.id} type="button" data-type={t.name} className={t === cur ? "on" : ""} aria-pressed={t === cur} onClick={() => setSel(t.id)}><span>{t.name}</span><small className="muted">{staffOf(t).length}명</small></button>)}</div>
-        <div className="addbar flat"><input id="pay-new" aria-label="새 근무 형태" placeholder="새 근무 형태" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="pay-add" disabled={busy || !nm.trim()} onClick={add}>추가</button></div>
-        {types.length > 1 && <button type="button" className="btn ghost small" id="pay-ord" onClick={() => setOrd(true)}>순서 바꾸기</button>}</>}
+        {ed && <div className="addbar flat"><input id="pay-new" aria-label="새 근무 형태" placeholder="새 근무 형태" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="pay-add" disabled={busy || !nm.trim()} onClick={add}>추가</button></div>}
+        {ed && types.length > 1 && <button type="button" className="btn ghost small" id="pay-ord" onClick={() => setOrd(true)}>순서 바꾸기</button>}</>}
         {err && <p className="small errtxt" id="pay-err">{err}</p>}
       </Card>
       <PayVisible notes={data.notes} call={call} busy={busy} load={load} /></div>
@@ -4756,18 +4872,17 @@ function PaySettings() {
   );
 }
 /* 강사별로 급여를 본인에게 보일지. 끄면 이번 달 수업 횟수만, 켜면 세전·세후까지 */
-function PayVisible({ notes, call, busy, load }) {
+function PayVisible({ notes, call, busy, load, flat }) {
   const { srv } = useStore();
-  const L = srv.centerStaff.filter((s) => s.role === "trainer"), on = L.filter((s) => notes[s.id]?.show).length;
+  const ed = may(srv, "wage.edit") || may(srv, "perm.edit"), L = srv.centerStaff.filter((s) => s.role === "trainer"), on = L.filter((s) => notes[s.id]?.show).length;
   const set = async (tid, vis) => { if (await call("save_pay_visible", { c: srv.act, tid, vis })) await load(); };
   if (!L.length) return null;
-  return (
-    <Card title="강사에게 급여 보이기" right={<span className="muted small">{on}/{L.length}명 켬</span>}>
+  const body = <>
       <p className="small muted">켜면 강사 본인이 이번 달 세전·세후 급여와 수업 횟수를 봐요. 끄면 수업 횟수만 보여요.</p>
-      <div className="payshow" id="pay-show">{L.map((s) => <label key={s.id} className="swrow" data-show={s.name}><span>{s.name}</span><input type="checkbox" role="switch" className="switch" checked={!!notes[s.id]?.show} disabled={busy} onChange={(e) => set(s.id, e.target.checked)} /></label>)}</div>
-      {L.length > 1 && <div className="row"><button type="button" className="btn ghost small" id="pay-show-all" disabled={busy || on === L.length} onClick={() => set(null, true)}>모두 켜기</button><button type="button" className="btn ghost small" id="pay-show-none" disabled={busy || !on} onClick={() => set(null, false)}>모두 끄기</button></div>}
-    </Card>
-  );
+      <div className="payshow" id="pay-show">{L.map((s) => <label key={s.id} className="swrow" data-show={s.name}><span>{s.name}</span><input type="checkbox" role="switch" className="switch" checked={!!notes[s.id]?.show} disabled={busy || !ed} onChange={(e) => set(s.id, e.target.checked)} /></label>)}</div>
+      {ed && L.length > 1 && <div className="row"><button type="button" className="btn ghost small" id="pay-show-all" disabled={busy || on === L.length} onClick={() => set(null, true)}>모두 켜기</button><button type="button" className="btn ghost small" id="pay-show-none" disabled={busy || !on} onClick={() => set(null, false)}>모두 끄기</button></div>}
+  </>, cnt = <span className="muted small">{on}/{L.length}명 켬</span>;
+  return flat ? <section className="permsec permpay"><h4>강사에게 급여 보이기 {cnt}</h4>{body}</section> : <Card title="강사에게 급여 보이기" right={cnt}>{body}</Card>;
 }
 /* 강사 본인: 이번 달 수업 횟수, 관리자가 켜면 세전·세후까지. 무엇을 보낼지는 서버(my_pay)가 정함 */
 function MyPayCard() {
@@ -4789,6 +4904,7 @@ function MyPayCard() {
 }
 function PayTypeCard({ t, staff, notes, only, call, busy, load }) {
   const { srv } = useStore();
+  const ed = may(srv, "wage.edit");
   const [f, setF] = useState(t.cfg), [name, setName] = useState(t.name), [all, setAll] = useState(false), [msg, setMsg] = useState(""), [ask, setAsk] = useState(false);
   const own = staff.filter((s) => notes[s.id]?.pay && (s.role !== "admin" || s.id === srv.user.id || srv.master)); // 일괄 적용할 수 있는, 따로 설정한 직원
   const dirty = !paySame(f, t.cfg) || name.trim() !== t.name || (all && own.length > 0);
@@ -4799,25 +4915,25 @@ function PayTypeCard({ t, staff, notes, only, call, busy, load }) {
   };
   return (
     <Card title={t.name} right={<span className="muted small">직원 {staff.length}명</span>}>
-      <p className="small muted">관리자만 보고 고칠 수 있어요. 이 근무 형태인 직원의 급여 계산에 바로 쓰여요.</p>
+      <p className="small muted">{ed ? "관리자만 보고 고칠 수 있어요." : offText("급여 설정 수정")} 이 근무 형태인 직원의 급여 계산에 바로 쓰여요.</p>
       <PayNotice />
-      <Field label="근무 형태 이름"><input id="pay-name" value={name} maxLength={20} onChange={(e) => setName(e.target.value)} /></Field>
-      <PayForm value={f} onChange={(x) => { setF(x); setMsg(""); }} />
+      <Field label="근무 형태 이름"><input id="pay-name" value={name} maxLength={20} disabled={!ed} onChange={(e) => setName(e.target.value)} /></Field>
+      <PayForm value={f} ro={!ed} onChange={(x) => { setF(x); setMsg(""); }} />
       {staff.length > 0 && <div className="field"><span>이 근무 형태인 직원</span><div className="chips" id="pay-staff">{staff.map((s) => <span key={s.id} className="chip t"><button type="button" className="linkbtn" onClick={() => openStaff(s.id, "pay")}>{s.name}</button>{notes[s.id]?.pay ? " · 따로 설정" : ""}</span>)}</div></div>}
-      {own.length > 0 && <label className="check small" htmlFor="pay-all"><input id="pay-all" type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /><span>이미 따로 설정한 직원 {own.length}명에게도 일괄 적용</span></label>}
-      <div className="row wrap">
+      {ed && own.length > 0 && <label className="check small" htmlFor="pay-all"><input id="pay-all" type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /><span>이미 따로 설정한 직원 {own.length}명에게도 일괄 적용</span></label>}
+      {ed && <div className="row wrap">
         <button className="btn small" id="pay-save" disabled={busy || !dirty || !name.trim() || !!payBad(f)} onClick={save}>저장</button>
         {ask ? <><span className="small">‘{t.name}’ 근무 형태와 급여 설정을 지워요.</span><button className="btn danger small" id="pay-del-ok" disabled={busy} onClick={async () => { if (await call("delete_pay_type", { pid: t.id })) await load(); else setAsk(false); }}>삭제</button><button className="btn ghost small" onClick={() => setAsk(false)}>취소</button></>
           : !only && <button className="btn ghost small" id="pay-del" disabled={staff.length > 0} onClick={() => setAsk(true)}>근무 형태 삭제</button>}
         {msg && !dirty && <span className="small muted" id="pay-msg">{msg}</span>}
-      </div>
-      {staff.length > 0 && !only && <p className="small muted">이 근무 형태인 직원이 있어서 지울 수 없어요.</p>}
+      </div>}
+      {ed && staff.length > 0 && !only && <p className="small muted">이 근무 형태인 직원이 있어서 지울 수 없어요.</p>}
     </Card>
   );
 }
 /* 직원 한 명의 급여: 한 달 예상 급여 + 이 직원만 따로 설정 */
-function StaffPay({ t, note, types, locked, call, busy, onSaved }) {
-  const { db, srv } = useStore();
+function StaffPay({ t, note, types, locked: locked0, call, busy, onSaved }) {
+  const { db, srv } = useStore(), locked = locked0 || !may(srv, "wage.edit");
   const type = types.find((x) => x.name === note.info?.work), saved = note.pay || null, eff = saved || (type && type.cfg);
   const [own, setOwn] = useState(!!saved), [f, setF] = useState(eff || {}), [last, setLast] = useState(false), [msg, setMsg] = useState("");
   const k0 = JSON.stringify([saved, type && type.cfg]);
@@ -4921,8 +5037,8 @@ function StaffTab() {
     <Card title="직원" right={<span className="muted small">{srv.centerNames[srv.act]} · {trainers.length}명</span>}>
       {ord ? <OrderList id="st-order" list={trainers.map((t) => ({ ...t, sub: ROLE_NAME[t.role] }))} note="일정의 강사별보기와 강사 고르는 칸도 같은 순서로 보여요." busy={busy} onSave={async (ids) => { if (await call("save_staff_order", { c: srv.act, ids })) { setOrd(false); alertMsg("직원 순서를 저장했어요."); } }} onClose={() => setOrd(false)} /> : <>
       <input id="st-q" className="search" type="search" placeholder="직원 이름·연락처 검색" value={q} onChange={(e) => setQ(e.target.value)} />
-      {trainers.length > 1 && <button type="button" className="btn ghost small" id="st-ord" onClick={() => { setQ(""); setOrd(true); }}>순서 바꾸기</button>}
-      {!hasTrainer && <p className="small muted" id="st-none">아직 이 센터에 들어온 강사가 없어요. 아래 강사 가입 코드를 보내 주세요.</p>}
+      {trainers.length > 1 && may(srv, "staff.edit") && <button type="button" className="btn ghost small" id="st-ord" onClick={() => { setQ(""); setOrd(true); }}>순서 바꾸기</button>}
+      {!hasTrainer && <p className="small muted" id="st-none">아직 이 센터에 들어온 강사가 없어요. {may(srv, "staff.code") ? "아래 강사 가입 코드를 보내 주세요." : "강사 가입 코드는 마스터에게 물어보세요."}</p>}
       {list.length === 0 && <p className="small muted center">조건에 맞는 직원이 없습니다.</p>}
       <ul className="mlist">{list.map((t) => { const st = stat(t), i = N[t.id]?.info || {}, isOpen = wide ? sel === t : open === t.id; return (
         <li key={t.id} className={"exrow" + (isOpen ? " open" : "")} data-staff={t.name}>
@@ -4987,6 +5103,7 @@ function WorkHours({ value, onChange }) {
 function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy, onSaved }) {
   const { srv, db, openMember } = useStore();
   const self = t.id === srv.user.id;
+  const edOk = may(srv, "staff.edit"), outOk = may(srv, "staff.out"), wageOk = may(srv, "wage.view");
   const locked = t.role === "admin" && !self && !srv.master; // 다른 관리자의 정보는 마스터만 고침 (서버도 같음)
   const base = { name: t.name, role: t.role, phone: note.phone || "", memo: note.memo || "" }, info0 = { ...INFO_BLANK, ...(note.info || {}) };
   const [f, setF] = useState(base), [info, setInfo] = useState(info0);
@@ -5003,7 +5120,7 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
     await onSaved(); setMsg("저장했어요.");
   };
   const adminIds = srv.myCenters.filter((c) => c.role === "admin").map((c) => c.id);
-  const rest = sortMembers(db.members.filter((m) => (m.centers || []).some((c) => adminIds.includes(c)) && !(m.trainerIds || []).includes(t.id)));
+  const rest = sortMembers(db.members.filter((m) => (m.centers || []).some((c) => adminIds.includes(c)) && !(m.trainerIds || []).includes(t.id) && may(srv, "mem.assign", m)));
   const mname = (id) => db.members.find((m) => m.id === id)?.name || "회원";
   const [picking, setPicking] = useState(false);
   const find = useListSearch(sortMembers(st.members), "st-mq");
@@ -5011,18 +5128,19 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
   return (
     <div className="exedit staffedit" onClick={(ev) => ev.stopPropagation()}>
       {locked && <p className="small muted" id="st-locked">다른 관리자의 정보는 마스터만 고칠 수 있어요.</p>}
-      <div id="st-part" style={{ marginTop: 12 }}><Seg value={part} options={[["info", "근무 정보"], ["pay", "급여"], ["profile", "회원용 프로필"]]} onChange={setPart} small /></div>
-      <div hidden={part !== "profile"}><p className="small muted" style={{ margin: "12px 0" }}>강사가 직접 쓰는 프로필과 같은 내용이에요. 담당 회원에게 보여요.</p><TrainerProfileForm tid={t.id} locked={locked} /></div>
-      {part === "pay" && <StaffPay t={t} note={note} types={types} locked={locked} call={call} busy={busy} onSaved={onSaved} />}
-      <div hidden={part !== "info"}>
+      {!locked && !edOk && <p className="small muted" id="st-off">{offText("직원 정보 수정")}</p>}
+      <div id="st-part" style={{ marginTop: 12 }}><Seg value={part === "pay" && !wageOk ? "info" : part} options={[["info", "근무 정보"], ...(wageOk ? [["pay", "급여"]] : []), ["profile", "회원용 프로필"]]} onChange={setPart} small /></div>
+      <div hidden={part !== "profile"}><p className="small muted" style={{ margin: "12px 0" }}>강사가 직접 쓰는 프로필과 같은 내용이에요. 담당 회원에게 보여요.</p><TrainerProfileForm tid={t.id} locked={locked || !edOk} /></div>
+      {part === "pay" && wageOk && <StaffPay t={t} note={note} types={types} locked={locked} call={call} busy={busy} onSaved={onSaved} />}
+      <div hidden={part !== "info" && !(part === "pay" && !wageOk)}>
       <p className="small muted" style={{ marginTop: 12 }}>이 칸은 관리자만 봐요. 강사와 회원에게는 보이지 않아요.</p>
-      <fieldset className="plain" disabled={locked}>
+      <fieldset className="plain" disabled={locked || !edOk}>
       <div className="form cols">
         <Field label="이름"><input id="st-name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="연락처"><input id="st-phone" type="tel" inputMode="tel" maxLength={30} placeholder="010-0000-0000" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
         <Field label="역할" hint={self ? "내 역할은 마스터가 바꿀 수 있어요" : ""}><select id="st-role" value={f.role} disabled={self || (t.role === "admin" && !srv.master)} onChange={(e) => setF({ ...f, role: e.target.value })}>
-          <option value="trainer">강사</option>{(srv.master || t.role === "admin") && <option value="admin">관리자</option>}<option value="member">센터에서 강사 해제</option></select></Field>
-        <Field label="근무 형태" hint="‘급여 설정’에서 만든 근무 형태예요"><select id="st-work" value={info.work} onChange={(e) => setI("work", e.target.value)}><option value="">선택 안 함</option>{[...types.map((x) => x.name), ...(info.work && !types.some((x) => x.name === info.work) ? [info.work] : [])].map((w) => <option key={w}>{w}</option>)}</select></Field>
+          <option value="trainer">강사</option>{(srv.master || t.role === "admin") && <option value="admin">관리자</option>}{(outOk || out) && <option value="member">센터에서 강사 해제</option>}</select></Field>
+        <Field label="근무 형태" hint={wageOk ? "‘급여 설정’에서 만든 근무 형태예요" : offText("급여 설정 보기")}><select id="st-work" disabled={!wageOk} value={info.work} onChange={(e) => setI("work", e.target.value)}><option value="">선택 안 함</option>{[...types.map((x) => x.name), ...(info.work && !types.some((x) => x.name === info.work) ? [info.work] : [])].map((w) => <option key={w}>{w}</option>)}</select></Field>
         <Field label="입사일"><input id="st-joined" type="date" value={info.joined} onChange={(e) => setI("joined", e.target.value)} /></Field>
       </div>
       <div className="field"><span>담당 종목</span><div className="chips" id="st-cats">{CATS.map(([k, l]) => <button key={k} type="button" className={"chip tog" + (info.cats.includes(k) ? " on" : "")} aria-pressed={info.cats.includes(k)}
@@ -5032,7 +5150,8 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
       <Field label="관리자 메모"><textarea id="st-memo" rows="2" maxLength={2000} placeholder="예: 신규 상담 가능, 12월 휴가 예정" value={f.memo} onChange={(e) => setF({ ...f, memo: e.target.value })} /></Field>
       </fieldset>
       {out && <p className="warn small">해제하면 이 센터에서 빠지고 여기 적은 근무 정보가 지워지며, 담당 회원 {st.members.length}명의 배정과 앞으로의 수업 일정이 모두 풀려요. 회원과 지난 기록은 센터에 남고, 그 강사는 센터 없는 개인 강사가 돼요.</p>}
-      {!locked && <div className="row">
+      {!locked && !edOk && outOk && t.role === "trainer" && <button type="button" className="btn ghost small" id="st-out" onClick={() => setF({ ...f, role: out ? t.role : "member" })}>{out ? "해제 안 하기" : "센터에서 강사 해제"}</button>}
+      {!locked && (edOk || out) && <div className="row">
         <button className={"btn small" + (out ? " danger" : "")} id="st-save" disabled={busy || !dirty || !f.name.trim() || (!out && !hoursOk(info.hours))} onClick={save}>{out ? "강사 해제" : "저장"}</button>
         {msg && !dirty && <span className="small muted" id="st-msg">{msg}</span>}
       </div>}
@@ -5040,7 +5159,7 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
 
       <div className="field"><span>담당 회원 {st.members.length}명</span>{find.box}{find.none}
         <div className="chips" id="st-members">
-          {find.shown.map((m) => <span key={m.id} className="chip t"><button type="button" className="linkbtn" onClick={() => openMember(m.id)}>{m.name}</button><button className="x" aria-label={m.name + " 배정 해제"} disabled={busy} onClick={() => call("unassign_trainer", { mid: m.id, tid: t.id })}>×</button></span>)}
+          {find.shown.map((m) => <span key={m.id} className="chip t"><button type="button" className="linkbtn" onClick={() => openMember(m.id)}>{m.name}</button>{may(srv, "mem.assign", m) && <button className="x" aria-label={m.name + " 배정 해제"} disabled={busy} onClick={() => call("unassign_trainer", { mid: m.id, tid: t.id })}>×</button>}</span>)}
           {!st.members.length && <span className="muted small">담당 회원 없음</span>}
         </div><em>회원 이름을 누르면 그 회원 화면으로 갑니다</em>
         {rest.length > 0 && (picking
@@ -5048,13 +5167,13 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
           : <button type="button" className="btn ghost small" id="st-assign" disabled={busy} onClick={() => setPicking(true)}>+ 회원 배정 (여러 명 선택)</button>)}
       </div>
 
-      <div className="field"><span>수업한 운동 기록 · 총 {st.cls.length}회</span>
+      {may(srv, "work.view") && <div className="field"><span>수업한 운동 기록 · 총 {st.cls.length}회</span>
         {st.cls.length ? <div className="st-cls">{st.cls.slice(0, 8).map((s) => (
           <div key={s.id} className="sline"><span className="date">{s.date.slice(5).replace("-", ".")} {s.time}</span>
             <span className="names"><button type="button" className="linkbtn" onClick={() => openMember(s.memberId)}>{mname(s.memberId)}</button> · {s.entries.map(entryLabel).join(" · ")}</span></div>))}
           {st.cls.length > 8 && <p className="small muted">최근 8회만 보여요. 전체는 각 회원의 캘린더에서 볼 수 있어요.</p>}
         </div> : <p className="small muted">아직 이 강사와의 수업 기록이 없어요.</p>}
-      </div>
+      </div>}
     </div>
   );
 }
@@ -5358,7 +5477,7 @@ const TABS_LOCAL = [["home", "홈"], ["member", "회원 관리"]];
 const TABS_TRAINER = [["home", "홈"], ["schedule", "일정"], ["member", "회원 관리"], ["staff", "강사"]];
 const TABS_MEMBER = [["home", "홈"], ["schedule", "일정"], ["trainers", "강사"], ["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"], ["member", "내 정보"]];
 const TABS_ADMIN = [...TABS_TRAINER.slice(0, 3), ["products", "상품 관리"], ["staff", "직원 관리"]]; // 센터 관리자
-const TABS_MASTER = [...TABS_ADMIN, ["admin", "권한 관리"]];
+const TABS_MASTER = [...TABS_ADMIN, ["admin", "권한 관리"]]; // 센터 관리자도 마스터가 꺼 두지 않았으면 권한 관리를 봄
 // 한 탭 안에서 위쪽 버튼으로 나눠 보는 화면 (아래 탭 수 줄이기). 회원 관리: 운동·영양·분석은 고른 회원의 기록, 소진률은 회원 전체.
 // 레슨 상품(판매)은 상품 관리 안에 있고, 상품 관리가 없는 강사만 회원 관리 안에서 봄
 const RECORD_TABS = [["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
@@ -5393,9 +5512,10 @@ const TOUR_STEPS = {
 const TOUR_ADMIN = [
   ["products", "상품 관리", "‘레슨 상품’에서 회원에게 판매하고, ‘상품 생성’에서 종목과 상품(수업 수·수업 기한·가격)을 만들고 고쳐요."],
   ["staff", "직원 관리", "센터 직원의 정보와 담당 회원을 관리하고, 강사 가입 코드를 확인해요. ‘급여 설정’에서 근무 형태별 급여를 정해요."],
+  ["admin", "권한 관리", "강사와 회원이 탭마다 무엇을 보고 고칠 수 있는지 켜고 꺼요. 한 사람만 다르게 둘 수도 있어요."],
 ];
-function Tour({ role, admin, go, onDone }) {
-  const steps = role === "member" ? TOUR_STEPS.member : admin ? [...TOUR_STEPS.trainer.filter(([k]) => k !== "staff"), ...TOUR_ADMIN] : TOUR_STEPS.trainer;
+function Tour({ role, admin, go, tabOk, onDone }) {
+  const steps = (role === "member" ? TOUR_STEPS.member : admin ? [...TOUR_STEPS.trainer.filter(([k]) => k !== "staff"), ...TOUR_ADMIN] : TOUR_STEPS.trainer).filter(([k]) => tabOk(k));
   const [i, setI] = useState(-1); // -1 물어보기, 0..n-1 탭 설명, n 안내서 위치
   const n = steps.length;
   useEffect(() => { if (i >= 0 && i < n) go(steps[i][0], "list"); if (i === n) go("home"); }, [i]);
@@ -5446,7 +5566,7 @@ function App() {
   const [session, setSession] = useState(undefined); // undefined = 확인 중
   const [profile, setProfile] = useState(null);
   const [staff, setStaff] = useState([]);
-  const [smeta, setSmeta] = useState({ people: {}, master: false, admin: false, covered: false, act: null, myCenters: [], centerNames: {}, centersAll: [], centerStaff: [], allMembers: [], extraEx: [] });
+  const [smeta, setSmeta] = useState({ offs: {}, people: {}, master: false, admin: false, covered: false, act: null, myCenters: [], centerNames: {}, centersAll: [], centerStaff: [], allMembers: [], extraEx: [] });
   const [notes, setNotes] = useState([]);
   const [bell, setBell] = useState(false);
   const wide = useWide();
@@ -5672,7 +5792,8 @@ function App() {
   const goLogin = () => { lsSet(LOCAL_ONLY_KEY, null); setLocalOnly(false); setAcct(false); };
   const logout = async () => { await flush(); setAcct(false); await pushOff(sb); try { await sb.auth.signOut(); } catch (e) {} setSession(null); };
   const deleted = async () => { setAcct(false); try { await sb.auth.signOut({ scope: "local" }); } catch (e) {} setSession(null); alertMsg("계정을 삭제했어요. 그동안 TEMPT PT를 써 주셔서 고마워요."); };
-  const localRaw = mode === "server" && role === "trainer" && lsGet(UPLOADED_KEY) !== "1" ? localDBRaw() : null;
+  const srvMeta = mode === "server" ? smeta : null;
+  const localRaw = mode === "server" && role === "trainer" && may(srvMeta, "mem.add") && lsGet(UPLOADED_KEY) !== "1" ? localDBRaw() : null;
   const localData = localRaw && !localRaw.sample && localRaw.members?.length ? localRaw : null;
   const importLocal = () => {
     const L = localData; if (!L) return;
@@ -5711,15 +5832,20 @@ function App() {
     setFavs([...favs.filter((x) => EX[x]), e.id]); return true;
   };
   const ctx = { mq, setMq, db, setDB, update, srv, toast, sync, favs, toggleFav, openMember: (id) => { update((x) => { x.activeId = id; }); go("member"); }, openAdd: () => setAdding(true), staff: srv ? staff : [], openRefs: (ids) => setRefs({ ids }) };
-  const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : srv.master ? TABS_MASTER : srv.admin ? TABS_ADMIN : TABS_TRAINER;
+  // 볼 권한이 꺼진 탭은 메뉴에서 뺌. 묶음 탭(상품 관리 등)은 볼 수 있는 화면이 하나라도 있으면 남고, 누르면 그 화면이 열림
+  const tabOk = (k) => !srv || !TAB_PERM[k] || role === "member" || (k === "staff" && !srv.admin) || may(srv, TAB_PERM[k], ["workout", "nutrition", "stats"].includes(k) && d ? d.m : null);
+  const segOf = (parent) => SUBTABS[parent !== "member" ? parent : !srv ? "memberL" : srv.admin ? "memberA" : "memberT"] || [[parent]];
+  const subsOf = (k) => (k === "staff" && srv && !srv.admin ? [[k]] : segOf(k)).filter(([x]) => tabOk(x));
+  const tabs = mode !== "server" ? TABS_LOCAL : role === "member" ? TABS_MEMBER : (srv.admin ? TABS_MASTER : TABS_TRAINER).filter(([k]) => subsOf(k).length > 0);
   const onNav = (k) => tabs.some(([t]) => t === k);
   // 메뉴에 따로 있는 탭(회원의 운동·영양·분석)은 다른 탭 안에 넣지 않음
   const subOk = (k) => PARENT[k] && !onNav(k) && onNav(PARENT[k]) && ((k !== "usage" && k !== "lesson") || (mode === "server" && role === "trainer" && (k !== "lesson" || !srv.admin)));
-  const cur = onNav(tab) || subOk(tab) ? tab : "home";
+  const at = onNav(tab) && !tabOk(tab) ? subsOf(tab)[0][0] : tab;
+  const cur = onNav(at) || subOk(at) && tabOk(at) ? at : "home";
   const navOn = subOk(cur) ? PARENT[cur] : cur;
   navNow.current = { tab: cur, mview, ana };
   useEffect(() => { setMq(""); setFind(false); }, [navOn]);
-  const subSeg = (parent) => parent === "member" && role === "member" ? null : <Seg value={cur} options={SUBTABS[parent !== "member" ? parent : !srv ? "memberL" : srv.admin ? "memberA" : "memberT"]} onChange={(k) => go(k, "list")} />;
+  const subSeg = (parent) => parent === "member" && role === "member" || segOf(parent).filter(([k]) => tabOk(k)).length < 2 ? null : <Seg value={cur} options={segOf(parent).filter(([k]) => tabOk(k))} onChange={(k) => go(k, "list")} />;
   const bellNotes = notes.filter((n) => n.kind !== "chat" && n.kind !== "consult"); // 문의·채팅은 없앴으므로 예전 알림도 숨김
   const unread = bellNotes.filter((n) => !n.read).length;
   useBillingReturn(srv, alertMsg);
@@ -5729,6 +5855,7 @@ function App() {
   const openNote = (n) => {
     setBell(false); if (!n.read) markRead([n.id]);
     if (n.kind === "schedule" || n.kind === "decided" || n.kind === "request") { const s = n.ref && (db.schedules || []).find((x) => x.id === n.ref); tabCmd("tempt-cal", s ? { date: dayOf(s.at), view: "day", open: { id: s.id } } : n.kind === "request" ? {} : { date: noteDay(n) || todayISO(), view: "day" }); go("schedule"); }
+    else if ((n.kind === "assignment" || n.kind === "submitted") && !tabOk("assign")) alertMsg(offText("과제 보기"));
     else if (n.kind === "assignment" || n.kind === "submitted") { tabCmd("tempt-assign", n.ref && (db.assignments || []).some((a) => a.id === n.ref) ? { open: n.ref } : {}); go("assign"); }
     else if (n.kind === "billing") setAcct(true);
     else if (n.kind === "link") { if (role === "member") go("trainers"); else if (n.ref && db.members.some((m) => m.id === n.ref)) ctx.openMember(n.ref); else go("member", "list"); }
@@ -5753,6 +5880,7 @@ function App() {
     {doc && <DocViewer path={doc} onClose={() => setDoc(null)} />}
   </>;
 
+  const addOk = may(srv, "mem.add");
   const body = () => {
     if (locked) return <TrainerLock />;
     // 회원 기록이 없어도 열리는 탭
@@ -5764,13 +5892,13 @@ function App() {
       if (cur === "pay" && srv.admin) return <div className="stack" id="staff-tab">{subSeg("staff")}{srv.act === NO_CENTER ? <PickCenter what="급여를 설정할" /> : <PaySettings key={srv.act} />}</div>;
       if (cur === "staff" || cur === "pay") return srv.admin ? <div className="stack" id="staff-tab">{subSeg("staff")}<StaffTab /></div> : <div className="stack" id="my-staff"><MyPayCard /><TrainerProfileForm tid={srv.user.id} preview /></div>;
       if (cur === "products" || cur === "prodmake") return <div className="stack" id="products-tab">{subSeg("products")}{srv.act === NO_CENTER ? <PickCenter what="상품을 관리할" /> : cur === "products" ? <LessonTab key={srv.act} /> : <ProductAdmin key={srv.act} />}</div>;
-      if (cur === "admin") return <div className="stack"><MasterAdmins /></div>;
+      if (cur === "admin") return <div className="stack" id="perm-tab">{srv.master ? <MasterAdmins /> : <PermAdmin key={srv.act} />}</div>;
       if (srv.wantAdmin) return <AdminActivate />;
     }
     if (!d) {
       if (role === "member") return <div className="stack" id={cur === "member" ? "sub-member" : undefined}>{cur === "home" && <TodayCard go={go} />}{cur === "member" && subSeg("member")}<MemberStart /></div>;
-      if (navOn === "member") return <div className="stack" id="sub-member">{subSeg("member")}<Card title="회원이 없습니다" right={<button className="btn small" aria-label="회원 추가" onClick={() => setAdding(true)}>+ 회원 추가</button>}><p className="muted">+ 회원 추가 버튼으로 회원을 등록하세요.{srv ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
-      return <div className="stack">{srv && cur === "home" && <TodayCard go={go} />}<Card title="회원이 없습니다" right={<button className="btn small" aria-label="회원 추가" onClick={() => setAdding(true)}>+ 회원 추가</button>}><p className="muted">+ 회원 추가 버튼으로 회원을 등록하세요.{role === "trainer" ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
+      if (navOn === "member") return <div className="stack" id="sub-member">{subSeg("member")}<Card title="회원이 없습니다" right={addOk && <button className="btn small" aria-label="회원 추가" onClick={() => setAdding(true)}>+ 회원 추가</button>}><p className="muted">{addOk ? "+ 회원 추가 버튼으로 회원을 등록하세요." : offText("회원 추가")}{srv && addOk ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
+      return <div className="stack">{srv && cur === "home" && <TodayCard go={go} />}<Card title="회원이 없습니다" right={addOk && <button className="btn small" aria-label="회원 추가" onClick={() => setAdding(true)}>+ 회원 추가</button>}><p className="muted">{addOk ? "+ 회원 추가 버튼으로 회원을 등록하세요." : offText("회원 추가")}{role === "trainer" && addOk ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
     }
     const multi = role !== "member" || db.members.length > 1;
     const curBar = multi ? <div className="curbar" id="cur-member"><span><b>{d.m.name || "(이름 없음)"}</b> 회원 기록</span><button className="linkbtn small" onClick={() => go("member", "list")}>회원 바꾸기</button></div> : null;
@@ -5791,7 +5919,7 @@ function App() {
       case "nutrition": return record(<NutritionTab d={d} go={go} />);
       case "stats": return record(<div className="stack"><Seg value={ana} options={ANA} onChange={setAna} />
         {ana === "recovery" ? <RecoveryTab d={d} /> : <HeartTab key={d.m.id} d={d} go={go} />}</div>);
-      default: return <div className="stack">{srv && <div className="duo"><TodayCard go={go} />{role === "trainer" && <RenewHomeCard go={go} />}</div>}<Home d={d} go={go} /></div>;
+      default: return <div className="stack">{srv && <div className="duo"><TodayCard go={go} />{role === "trainer" && tabOk("usage") && <RenewHomeCard go={go} />}</div>}<Home d={d} go={go} /></div>;
     }
   };
   const hasNav = !locked && !(srv && srv.wantAdmin);
@@ -5799,7 +5927,7 @@ function App() {
   const listOn = canFind && !!d && (wide ? navOn === "member" && !["usage", "lesson"].includes(cur) : cur === "member" && mview === "list"); // 화면에 회원 목록이 있으면 그 목록을 거름
   const findPick = (id) => { setMq(""); setFind(false); ctx.openMember(id); };
   const openFind = () => { const el = listOn && document.getElementById("ml-q"); if (el) { el.scrollIntoView({ block: "center" }); el.focus(); } else setFind(!find); };
-  const addBtn = <button className="icon line" id="top-add" aria-label="회원 추가" title="회원 추가" onClick={() => { setFind(false); setAdding(true); }}><Ic k="addmember" /></button>;
+  const addBtn = addOk && <button className="icon line" id="top-add" aria-label="회원 추가" title="회원 추가" onClick={() => { setFind(false); setAdding(true); }}><Ic k="addmember" /></button>;
   const dot = mode === "local" ? "" : sync.state === "error" ? " bad" : sync.state === "saving" || sync.state === "loading" ? " busy" : " ok";
   return (
     <Store.Provider value={ctx}>
@@ -5817,7 +5945,7 @@ function App() {
           {menu === "my" && <MyMenu srv={srv} onClose={() => setMenu("")} onMy={() => setAcct(true)} onLogout={logout} onLogin={cfg ? goLogin : null} />}
         </header>
         {find && !wide && canFind && !listOn && <div className="addbar findbar"><MemberFind q={mq} setQ={setMq} onPick={findPick} onClose={() => setFind(false)} autoFocus />{addBtn}<button className="btn ghost small" onClick={() => { setMq(""); setFind(false); }}>닫기</button></div>}
-        {adding && role !== "member" && !locked && <div className="addbar"><input id="new-name" placeholder="새 회원 이름" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addMember()} /><button className="btn" onClick={addMember}>추가</button><button className="btn ghost small" onClick={() => { setAdding(false); setNewName(""); }}>취소</button></div>}
+        {adding && role !== "member" && !locked && addOk && <div className="addbar"><input id="new-name" placeholder="새 회원 이름" autoFocus value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addMember()} /><button className="btn" onClick={addMember}>추가</button><button className="btn ghost small" onClick={() => { setAdding(false); setNewName(""); }}>취소</button></div>}
         {mode === "local" && <div className="notice">지금은 이 기기에만 저장됩니다. 일정·과제·강사 연결은 <button className="linkbtn" onClick={() => (cfg ? goLogin() : setAcct(true))}>{cfg ? "로그인" : "서버 연결"}</button>하면 쓸 수 있어요.{db.sample && <> 아래는 예시 회원 2명의 샘플입니다. <button className="linkbtn" onClick={() => setDB({ sample: false, activeId: null, members: [], measurements: [], sessions: [], exercises: db.exercises || DEFAULT_EXERCISES })}>모두 비우기</button></>}</div>}
         {mode === "server" && sync.state === "error" && <div className="notice bad">{sync.msg} <button className="linkbtn" onClick={flush}>다시 저장</button></div>}
         {toast && <div className="toast" role="status">{toast}</div>}
@@ -5832,7 +5960,7 @@ function App() {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[k]} /></svg><span>{l}</span></button>)}
         </nav>}
         {refs && <Sheet ids={refs.ids} onClose={() => setRefs(null)} />}
-        {tourOn && <Tour role={role} admin={!!(srv && srv.admin)} go={go} onDone={closeTour} />}
+        {tourOn && <Tour role={role} admin={!!(srv && srv.admin)} go={go} tabOk={tabOk} onDone={closeTour} />}
         {doc && <DocViewer path={doc} onClose={() => setDoc(null)} />}
         {bell && srv && <NotifySheet notes={bellNotes} onClose={() => setBell(false)} onGo={openNote} />}
         {acct && <AccountSheet onClose={() => { setAcct(false); setLoginNote(null); }} loginNote={loginNote} cfg={cfg} saveCfg={saveCfg} srv={srv} sync={sync} flush={flush} local={mode === "local"} goLogin={goLogin} deleted={deleted} localData={localData} importLocal={importLocal} />}

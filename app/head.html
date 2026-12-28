@@ -694,6 +694,9 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .switch{appearance:none;-webkit-appearance:none;flex:none;position:relative;width:44px;height:26px;margin:0;padding:0;border:1px solid var(--line);border-radius:13px;background:var(--sunk);cursor:pointer;transition:background .15s}
 .switch::after{content:"";position:absolute;left:3px;top:3px;width:18px;height:18px;border-radius:50%;background:var(--muted);transition:transform .15s}
 .switch:checked{background:var(--accent)}.switch:checked::after{transform:translateX(18px);background:var(--on-accent)}.switch:disabled{opacity:.6}
+.permgrid{display:grid;gap:14px;margin:14px 0}@media (min-width:1024px){.permgrid{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}}
+.permsec{border:1px solid var(--line);border-radius:8px;padding:12px 12px 4px;min-width:0}.permsec h4{margin:0 0 8px}.permsec .swrow small{display:block;font-weight:400;line-height:1.45}.permsec .swrow .tag{margin-left:6px;font-style:normal}.permsec .swrow.dep{color:var(--muted);cursor:default}
+.permpay{margin-top:14px;padding-bottom:12px}#perm-role,#perm-who,.permpick{margin-top:10px}
 .mypay{display:flex;flex-wrap:wrap;gap:10px 26px}.mypay>div{display:grid;gap:2px;min-width:0}.mypay b{font-size:20px;color:var(--gold-hi);white-space:nowrap}
 #st-ord{margin:8px 0}@media (min-width:1024px){#staff-tab .mdlist>.card+.card{margin-top:16px}}
 .ordlist{list-style:none;margin:10px 0;padding:0}.ordlist li{display:flex;align-items:center;gap:6px;padding:6px 2px;border-top:1px solid var(--line)}

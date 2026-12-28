@@ -115,7 +115,7 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   const browser = await chromium.launch();
   // ── 센터 관리자
   const A = await login(browser, "adminA");
-  ok(await navs(A) === "홈,일정,회원 관리,상품 관리,직원 관리", "관리자 메뉴: 회원 관리·상품 관리·직원 관리, 겹치던 관리 탭 없음");
+  ok(await navs(A) === "홈,일정,회원 관리,상품 관리,직원 관리,권한 관리", "관리자 메뉴: 회원 관리·상품 관리·직원 관리·권한 관리, 겹치던 관리 탭 없음");
   await tab(A, "member"); ok(await names(A) === "A2담당,배정없음,회원", "관리자: 센터 회원 전부"); await both(A, "관리자 회원");
   await tab(A, "staff"); await A.waitForSelector("#staff-tab"); ok((await A.$$eval("[data-staff]", (L) => L.map((x) => x.dataset.staff).sort().join())) === "adminA,trA,trA2", "강사 탭: 우리 센터 강사만"); await both(A, "강사 탭");
   await A.click('[data-staff="trA"] .mrow'); await A.waitForSelector("#st-phone"); ok(!(await A.$('#st-role option[value="admin"]')), "관리자는 강사를 관리자로 못 올림");
@@ -238,7 +238,7 @@ const calTo = async (p, date) => { await tab(p, "workout"); await p.waitForSelec
   // ── 새 관리자
   const N = await signup(browser, "newadmin", "관리자", "김원장"); await N.waitForSelector("#act-code"); ok(!(await N.$("nav.nav")), "관리자 가입: 코드 넣기 전에는 활성화 화면만"); await both(N, "관리자 활성화");
   await N.fill("#act-code", "NOPE"); await N.fill("#act-center", "새센터"); await N.click("#act-go"); await N.waitForSelector("#act-err"); await N.fill("#act-code", code); await N.click("#act-go"); await N.waitForSelector("nav.nav");
-  ok(await navs(N) === "홈,일정,회원 관리,상품 관리,직원 관리", "코드로 센터 열림"); await tab(N, "staff"); ok((await N.textContent("#staff-tab")).includes("새센터"), "새 센터 직원 관리");
+  ok(await navs(N) === "홈,일정,회원 관리,상품 관리,직원 관리,권한 관리", "코드로 센터 열림"); await tab(N, "staff"); ok((await N.textContent("#staff-tab")).includes("새센터"), "새 센터 직원 관리");
   // ── 새 강사: 틀린 코드 / 센터 코드 / 개인 강사 → 나중에 센터로
   const W = await signup(browser, "wrong", "강사", "틀림", "XXXX"); await W.waitForSelector("#a-msg"); ok((await W.textContent("#a-msg")).includes("코드가 맞지") && !(await q1("select 1 from profiles where display_name='틀림'")).length, "틀린 강사 코드는 가입 안 됨"); await both(W, "강사 가입");
   const C = await signup(browser, "newtr", "강사", "새강사", "codebbbbbb"); await C.waitForSelector("nav.nav"); ok(!(await C.$("#trainer-lock")), "센터 코드로 가입한 강사: 바로 열림");
