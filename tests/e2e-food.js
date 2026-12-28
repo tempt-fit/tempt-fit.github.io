@@ -92,6 +92,7 @@ const own = async (p, name, v) => { await search(p, name); await p.click("#food-
     const am = (await pool.query("select * from meals where name = '두부 덮밥 (한솥)'")).rows; ok(am.length === 1 && +am[0].kcal === 205, "내 식단에는 먹은 양(반)만큼 205kcal, 출처까지 적힘");
     const s = sent.find((x) => x.action === "add");
     ok(s && Object.keys(s).sort().join() === "action,carb,fat,kcal,kind,name,protein,satfat,sodium,source,sugar,unit,who" && s.kcal === 410 && /^[0-9a-f]{64}$/.test(s.who), "공유: 음식 값과 익명 번호만 보냄");
+    ok(sent.filter((x) => x.action === "search").every((x) => Object.keys(x).sort().join() === "action,q"), "검색은 검색어만 보냄 (익명 번호도 없음)");
     const uid = (await pool.query("select id from profiles where display_name = '김템프'")).rows[0].id;
     ok(!JSON.stringify(sent).includes(uid) && !JSON.stringify(sent).includes("김템프") && !JSON.stringify(sent).includes("a@test.kr"), "이름·이메일·회원 번호는 보내지 않음");
 

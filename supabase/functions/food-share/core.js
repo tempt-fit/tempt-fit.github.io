@@ -1,5 +1,5 @@
 // 공유 음식 요청을 Crack GYM 서버의 food-link로 전달. 로그인한 회원인지 여기서 확인하고, 회원 번호는 되돌릴 수 없는 익명 번호로 바꿔 보냄.
-// 보내는 것은 아래 FIELDS의 음식 값과 익명 번호뿐. 이름·이메일·식단 기록은 보내지 않음.
+// 보내는 것은 아래 FIELDS의 음식 값과 익명 번호뿐(검색은 검색어만). 이름·이메일·식단 기록은 보내지 않음.
 const FIELDS = { search: ["q"], add: ["name", "kind", "source", "unit", "kcal", "carb", "protein", "fat", "sugar", "satfat", "sodium"], remove: ["id"], use: ["id"], report: ["id"], forget: [] };
 export async function anonId(uid, secret) {
   const enc = new TextEncoder();
@@ -12,7 +12,8 @@ export async function handleFoodShare({ body, uid, role, secret, url, fetchFn = 
   if (!secret) return [503, { error: "not_ready" }];
   const b = body && typeof body === "object" ? body : {};
   if (!Object.hasOwn(FIELDS, b.action)) return [400, { error: "bad_request" }];
-  const out = { action: b.action, who: await anonId(uid, secret) };
+  const out = { action: b.action };
+  if (b.action !== "search") out.who = await anonId(uid, secret); // 검색은 검색어만 보냄
   for (const k of FIELDS[b.action]) out[k] = b[k];
   try {
     const res = await fetchFn(url, { method: "POST", headers: { "Content-Type": "application/json", "x-food-key": secret }, body: JSON.stringify(out), signal: AbortSignal.timeout(timeout) });
