@@ -5365,7 +5365,8 @@ const RECORD_TABS = [["workout", "운동"], ["nutrition", "영양"], ["stats", "
 const SUBTABS = { schedule: [["schedule", "캘린더"], ["assign", "과제"]], memberT: [["member", "회원"], ...RECORD_TABS, ["lesson", "레슨 상품"], ["usage", "소진률"]], memberA: [["member", "회원"], ...RECORD_TABS, ["usage", "소진률"]], products: [["products", "레슨 상품"], ["prodmake", "상품 생성"]], staff: [["staff", "직원 목록"], ["pay", "급여 설정"]], memberL: [["member", "회원"], ...RECORD_TABS] };
 const PARENT = { assign: "schedule", workout: "member", nutrition: "member", stats: "member", usage: "member", lesson: "member", prodmake: "products", pay: "staff" };
 const ANA = [["heart", "심박"], ["recovery", "회복"]];
-/* 처음 쓰는 사람용 사용법 (첫 로그인 때 한 번 물어봄). 탭을 하나씩 열어 보여 주고, 하든 안 하든 마지막에 안내서 위치를 알려 줌 */
+/* 처음 쓰는 사람용 사용법 (첫 로그인 때 한 번 물어봄). 탭을 하나씩 열어 보여 주고, 하든 안 하든 마지막에 안내서 위치를 알려 줌.
+   어느 단계에서든 X로 닫음. 닫은 것은 이 기기와 계정(user_metadata.tour)에 저장해 다른 기기에서도 다시 안 뜸 */
 const TOUR_KEY = KEY + ".tour";
 const tourDone = (id) => { const v = lsGet(TOUR_KEY) || ""; return v === "*" || v.split(",").includes(id); };
 const tourMark = (id) => { const v = lsGet(TOUR_KEY) || ""; if (v !== "*" && !v.split(",").includes(id)) lsSet(TOUR_KEY, (v ? v + "," : "") + id); };
@@ -5402,12 +5403,13 @@ function Tour({ role, admin, go, onDone }) {
   const guide = role === "member" ? "회원용 안내서" : "강사용 안내서";
   return (
     <div className={"tour" + (i < 0 ? " ask" : "")} id="tour" role="dialog" aria-label="앱 사용법">
+      <button type="button" className="tour-x" id="tour-x" aria-label="안내 닫기" onClick={onDone}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
       {i < 0 ? <>
         <b>TEMPT PT에 오신 걸 환영해요</b>
         <p className="small">처음이라면 화면을 하나씩 짧게 둘러볼까요? 1분이면 끝나요.</p>
         <div className="row"><button className="btn" id="tour-yes" onClick={() => setI(0)}>둘러보기</button><button className="btn ghost" id="tour-no" onClick={() => setI(n)}>괜찮아요</button></div>
       </> : i < n ? <>
-        <div className="row between"><b>{steps[i][1]}</b><span className="small muted">{i + 1} / {n}</span></div>
+        <div className="row between tour-h"><b>{steps[i][1]}</b><span className="small muted">{i + 1} / {n}</span></div>
         <p className="small">{tx(steps[i][2])}</p>
         <div className="row nowrap"><button className="btn ghost small" id="tour-skip" onClick={() => setI(n)}>그만 보기</button><span className="grow" />{i > 0 && <button className="btn ghost small" onClick={() => setI(i - 1)}>이전</button>}<button className="btn small" id="tour-next" onClick={() => setI(i + 1)}>다음</button></div>
       </> : <>
@@ -5480,6 +5482,7 @@ function App() {
   const mode = !cfg || !sb || localOnly ? "local" : session === undefined ? "checking" : !session ? "auth" : !profile ? "loading" : "server";
   meRef.current = mode === "server" ? { sb, id: userId, role: profile.role } : null;
 
+  const acctTour = !!(session?.user?.user_metadata || {}).tour; // 다른 기기에서 이미 닫은 둘러보기
   const acctTheme = (session?.user?.user_metadata || {}).theme; // 계정에 저장한 화면 모드
   useEffect(() => { if (userId && !localOnly && !themeSaving && acctTheme && acctTheme !== curTheme()) applyTheme(acctTheme); }, [userId, acctTheme, localOnly]);
   // 간편 로그인 결과: 로그인 실패는 로그인 화면에, 연결 결과는 계정 · 저장 창에 보여 줌
@@ -5629,7 +5632,12 @@ function App() {
     }); } catch (e) { return; }
     return () => { Promise.resolve(hd).then((h) => h && h.remove && h.remove()).catch(() => {}); };
   }, []);
-  const [tour, setTour] = useState(false);
+  const [tour, setTour] = useState(false), [tourSeen, setTourSeen] = useState(null); // tourSeen: 방금 닫은 계정 (저장소만 바꾸면 화면이 다시 그려지지 않음)
+  const closeTour = () => {
+    setTour(false); if (!userId) return;
+    tourMark(userId); setTourSeen(userId);
+    if (!acctTour && sb) sb.auth.updateUser({ data: { tour: true } }).catch(() => {}); // 실패해도 이 기기에는 저장됨
+  };
   useEffect(() => { const f = () => setTour(true); window.addEventListener("tempt-tour", f); return () => window.removeEventListener("tempt-tour", f); }, []);
   // 안내서·용어집 창
   const [doc, setDoc] = useState(null);
@@ -5716,7 +5724,7 @@ function App() {
   const unread = bellNotes.filter((n) => !n.read).length;
   useBillingReturn(srv, alertMsg);
   const locked = !!srv && role === "trainer" && !srv.covered && !subState(profile.sub_until).on;
-  const tourOn = !locked && !(srv && srv.wantAdmin) && (tour || (!!srv && !tourDone(userId)));
+  const tourOn = !locked && !(srv && srv.wantAdmin) && (tour || (!!srv && !acctTour && tourSeen !== userId && !tourDone(userId)));
   const quota = srv && role === "trainer" && !srv.covered ? quotaOf(db, userId, profile.plan, false) : null;
   const openNote = (n) => {
     setBell(false); if (!n.read) markRead([n.id]);
@@ -5824,7 +5832,7 @@ function App() {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[k]} /></svg><span>{l}</span></button>)}
         </nav>}
         {refs && <Sheet ids={refs.ids} onClose={() => setRefs(null)} />}
-        {tourOn && <Tour role={role} admin={!!(srv && srv.admin)} go={go} onDone={() => { if (userId) tourMark(userId); setTour(false); }} />}
+        {tourOn && <Tour role={role} admin={!!(srv && srv.admin)} go={go} onDone={closeTour} />}
         {doc && <DocViewer path={doc} onClose={() => setDoc(null)} />}
         {bell && srv && <NotifySheet notes={bellNotes} onClose={() => setBell(false)} onGo={openNote} />}
         {acct && <AccountSheet onClose={() => { setAcct(false); setLoginNote(null); }} loginNote={loginNote} cfg={cfg} saveCfg={saveCfg} srv={srv} sync={sync} flush={flush} local={mode === "local"} goLogin={goLogin} deleted={deleted} localData={localData} importLocal={importLocal} />}
