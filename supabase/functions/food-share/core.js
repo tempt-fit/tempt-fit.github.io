@@ -1,6 +1,6 @@
 // 공유 음식 요청을 Crack GYM 서버의 food-link로 전달. 로그인한 회원인지 여기서 확인하고, 회원 번호는 되돌릴 수 없는 익명 번호로 바꿔 보냄.
 // 보내는 것은 아래 FIELDS의 음식 값과 익명 번호뿐. 이름·이메일·식단 기록은 보내지 않음.
-const FIELDS = { search: ["q"], share: ["name", "unit", "kcal", "carb", "protein", "fat"], use: ["id"], report: ["id"], forget: [] };
+const FIELDS = { search: ["q"], add: ["name", "kind", "source", "unit", "kcal", "carb", "protein", "fat", "sugar", "satfat", "sodium"], remove: ["id"], use: ["id"], report: ["id"], forget: [] };
 export async function anonId(uid, secret) {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
