@@ -41,6 +41,8 @@ PGPASSWORD=pg python3 tests/server.py                # 옛 서버 → 올리기 
 TZ=Asia/Seoul node tests/e2e-center.js               # 위 DB로 센터·관리자·마스터 화면
 TZ=Asia/Seoul node tests/e2e-{fit,billing,store,social,back}.js
 ```
+직원 급여·순서(`e2e-pay.js`)는 예시 수업을 넣으므로 `server.py` 직후 `createdb -T tempt_test tempt_pay`로 복사한 DB를 씁니다.
+
 `e2e-fit`·`billing`·`store`는 `sb` DB(`tests/test-supabase-shim.sql` + `supabase/schema.sql`)를 씁니다.
 
 회원 실제 정보와 비밀 키(`service_role`, `sb_secret_`)는 이 저장소에 넣지 않습니다.
