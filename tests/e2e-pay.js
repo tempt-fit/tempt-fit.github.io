@@ -1,4 +1,4 @@
-// 직원 관리 e2e: 급여 설정(근무 형태) · 직원별 급여와 예상 금액 · 직원 목록 순서 · 강사에게는 안 보임
+// 직원 관리 e2e: 급여 설정(근무 형태) · 직원별 급여와 예상 금액 · 직원 목록 순서 · 강사에게 급여 보이기
 // 실행: PGPASSWORD=pg python3 tests/server.py 뒤에 createdb -T tempt_test tempt_pay, 그다음
 //      E2E_DB=tempt_pay TZ=Asia/Seoul node tests/e2e-pay.js [스크린샷 폴더]   (예시 수업·판매를 넣으므로 복사한 DB를 씀)
 const { chromium } = require("playwright");
@@ -47,7 +47,7 @@ async function overflow(p, tag) {
   const bad = await p.evaluate(() => {
     const out = [];
     if (document.documentElement.scrollWidth > window.innerWidth + 1) out.push("page-x " + document.documentElement.scrollWidth);
-    document.querySelectorAll("#staff-tab button, #staff-tab .chip, #staff-tab h3, #staff-tab h4, #staff-tab b, #staff-tab .payrow, #staff-tab .paygrp, #staff-tab .payppl, #staff-tab .paygrp-p, #staff-tab .paywon").forEach((el) => {
+    document.querySelectorAll(".mypay b, .swrow, #staff-tab button, #staff-tab .chip, #staff-tab h3, #staff-tab h4, #staff-tab b, #staff-tab .payrow, #staff-tab .paygrp, #staff-tab .payppl, #staff-tab .paygrp-p, #staff-tab .paywon").forEach((el) => {
       const r = el.getBoundingClientRect(); if (!r.width) return;
       if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth) out.push((el.id || el.className || el.tagName) + ": " + el.textContent.trim().slice(0, 24));
       if (r.right > window.innerWidth) out.push("밖으로 " + (el.id || el.className) + " " + el.textContent.trim().slice(0, 24));
@@ -98,18 +98,18 @@ const both = async (p, tag) => {
   // ── 직원에게 근무 형태 → 예상 급여
   await tab(A, "staff"); await A.click('[data-staff="trA"] .mrow'); await A.click("#st-part >> text=급여"); await A.waitForSelector("#pay-none"); ok(true, "근무 형태를 고르기 전에는 안내");
   await A.click("#st-part >> text=근무 정보"); await A.selectOption("#st-work", "파트타임"); await A.click("#st-save"); await A.waitForSelector("#st-msg");
-  await A.click("#st-part >> text=급여"); await A.waitForSelector("#pay-sum"); await A.click("#pay-sum >> text=지난달");
+  await A.click("#st-part >> text=급여"); await A.waitForSelector("#pay-sum"); await A.click("#pay-sum >> text=지난달"); await wait(500);
   const net = () => A.textContent("#pay-net"), sum = await A.textContent("#pay-sum");
   ok(await net() === "1,199,080원", "예상 급여: 기본급 + 수업료 + 인센티브 − 세금 " + sum);
   ok(["30,000원 × 2회", "수업 1:2", "체험 1:1", "그룹 1~8명", "판매 1,600,000원", "판매 1건은 빠졌"].every((x) => sum.includes(x)), "노쇼 포함, 취소·보강 제외, 같은 시각은 듀엣, 체험·그룹 구분"); await both(A, "직원 급여");
   await A.click("#pay-own"); await A.waitForSelector("#st-pay .payform"); ok(await A.inputValue("#pay-base") === "1,000,000", "따로 설정은 근무 형태 설정에서 시작");
-  await A.uncheck("#pay-absent input"); await both(A, "직원 급여 따로 설정"); await A.click("#st-pay-save"); await A.waitForSelector("#st-pay-msg"); ok(await net() === "1,170,070원", "이 직원만 결석 빼기 " + await net());
+  await A.uncheck("#pay-absent input"); await both(A, "직원 급여 따로 설정"); await A.click("#st-pay-save"); await A.waitForSelector("#st-pay-msg"); await wait(500); ok(await net() === "1,170,070원", "이 직원만 결석 빼기 " + await net());
   // ── 일괄 적용
   const owns = async () => +(await q1("select count(*) from staff_pay"))[0].count;
   await tab(A, "pay"); await A.click('#pay-types [data-type="파트타임"]'); ok((await A.textContent("#pay-staff")).includes("따로 설정") && await A.isDisabled("#pay-del"), "따로 설정한 직원 표시, 쓰는 근무 형태는 못 지움");
   await A.fill("#pay-base", "2000000"); await save(); ok(await owns() === 1, "체크하지 않으면 따로 설정한 직원은 그대로");
   await A.check("#pay-all"); await save(); ok(await owns() === 0 && !(await A.$("#pay-all")), "일괄 적용");
-  await A.click("#pay-staff .linkbtn"); await A.waitForSelector("#pay-sum"); await A.click("#pay-sum >> text=지난달"); ok(await net() === "2,166,080원", "직원 이름 → 그 직원 급여, 바뀐 기본급으로 계산 " + await net());
+  await A.click("#pay-staff .linkbtn"); await A.waitForSelector("#pay-sum"); await A.click("#pay-sum >> text=지난달"); await wait(500); ok(await net() === "2,166,080원", "직원 이름 → 그 직원 급여, 바뀐 기본급으로 계산 " + await net());
   await A.click("#pay-from .linkbtn"); await A.waitForSelector("#pay-types"); ok(true, "직원 급여 → 급여 설정");
   // ── 직원 순서
   const order = (p) => p.$$eval("[data-staff]", (L) => L.map((x) => x.dataset.staff).join());
@@ -119,9 +119,18 @@ const both = async (p, tag) => {
   await A.click("#ord-save"); await A.waitForSelector("#st-ord"); ok(await order(A) === "trA2,adminA,trA", "화살표와 끌기로 바꾼 순서 저장 " + await order(A));
   await tab(A, "member"); await A.click('[data-member="배정없음"] [data-act="edit"]'); await A.waitForSelector("#m-assign-t"); ok((await A.$$eval("#m-assign-t option", (L) => L.map((x) => x.textContent).filter((x) => /^trA/.test(x)).join())) === "trA2,trA", "회원의 강사 배정 칸도 같은 순서");
   // ── 데스크탑 · 파스텔, 마스터, 강사
-  const D = await login(browser, "adminA", DESK, "pastel"); await tab(D, "staff"); ok(await order(D) === "trA2,adminA,trA", "다시 로그인해도 같은 순서"); await D.click('[data-staff="trA"] .mrow'); await D.click("#st-part >> text=급여"); await D.waitForSelector("#pay-sum"); await D.click("#pay-sum >> text=지난달"); await overflow(D, "PC 직원 급여"); await D.screenshot({ path: SHOTS + "/pc-staff.png" });
+  const D = await login(browser, "adminA", DESK, "pastel"); await tab(D, "staff"); ok(await order(D) === "trA2,adminA,trA", "다시 로그인해도 같은 순서"); await D.click('[data-staff="trA"] .mrow'); await D.click("#st-part >> text=급여"); await D.waitForSelector("#pay-sum"); await D.click("#pay-sum >> text=지난달"); await wait(500); await overflow(D, "PC 직원 급여"); await D.screenshot({ path: SHOTS + "/pc-staff.png" });
   await tab(D, "pay"); await D.click('#pay-types [data-type="파트타임"]'); await overflow(D, "PC 급여 설정"); await D.screenshot({ path: SHOTS + "/pc-pay.png" }); await D.click(".payform >> text=수업료 설정"); await overflow(D, "PC 수업료 설정"); await D.screenshot({ path: SHOTS + "/pc-fee.png" });
-  const T = await login(browser, "trA"); await tab(T, "staff"); ok(!(await T.$("#staff-tab, #pay-types, #st-pay")) && !(await T.textContent(".main")).includes("급여"), "강사에게는 급여가 안 보임");
+  // ── 강사 계정: 끄면 수업 횟수만, 켜면 세전·세후까지. 이번 달 첫날 0시 수업 하나(늘 지난 수업)
+  const now = new Date(), m1 = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01T00:00:00+09:00`;
+  await q1("insert into schedules(id,trainer_id,member_id,starts_at,minutes) values ('py_now',$1,'m1',$2,10)", [ID.trA, m1]);
+  const T = await login(browser, "trA"); await tab(T, "staff"); await T.waitForSelector(".mypay");
+  const my = (k) => T.$eval(".mypay", (e, x) => { const b = e.querySelector(`[data-k=${x}]`); return b && b.textContent; }, k);
+  ok(await my("count") === "1회" && !(await my("gross")) && !(await my("net")) && !(await T.textContent(".main")).includes("급여") && !(await T.$("#staff-tab, #pay-types")), "꺼짐: 강사는 수업 횟수만"); await both(T, "강사 수업 횟수");
+  await tab(A, "home"); await tab(A, "pay"); await A.click('[data-show="trA"] .switch'); await A.waitForSelector('[data-show="trA"] .switch:checked:not(:disabled)'); await both(A, "강사에게 급여 보이기"); await A.locator("#pay-show").scrollIntoViewIfNeeded(); await A.screenshot({ path: SHOTS + "/보이기.png" });
+  await T.reload(); await T.waitForSelector("nav.nav"); await tab(T, "staff"); await T.waitForSelector(".mypay [data-k=net]"); ok(await my("count") === "1회" && await my("gross") === "2,030,000원" && await my("net") === "1,963,010원", "켜짐: 수업 횟수, 세전, 세후 " + await my("gross") + " " + await my("net")); await both(T, "강사 급여");
+  await A.click("#pay-show-all"); await A.waitForSelector("#pay-show-all:disabled"); await wait(400); await A.click("#pay-show-none"); await A.waitForSelector("#pay-show-none:disabled"); await wait(400); ok((await A.$$("#pay-show .switch:checked")).length === 0, "모두 켜기 · 모두 끄기");
+  await T.reload(); await T.waitForSelector("nav.nav"); await tab(T, "staff"); await T.waitForSelector(".mypay"); ok(!(await my("gross")), "끄면 다시 수업 횟수만");
   ok(!errors.length, "화면 오류 없음 " + errors.join(" | "));
   await browser.close(); await pool.end(); console.log(`모두 통과 (${passed})`);
 })().catch((e) => { console.error(e.message, errors); process.exit(1); });
