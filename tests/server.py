@@ -375,7 +375,7 @@ lone(); setp("admin", {"staff.view": False, "wage.view": False}); check("직원�
 lone(); setp("trainer", {"work.view": False}); check("보기를 끄면 추가·수정·삭제도 꺼짐", off("trA"), "work.view work.add work.edit work.del"); check("보기를 끄면 추가도 막힘", blocked(as_("trA", up_s("p_s3"))), True)
 check("다른 센터 강사는 그대로", off("trB"), ""); check("회원 본인 기록은 그대로", as_("mem", "select id from sessions where id='p_s'")[0], "p_s")
 setp("trainer", {"work.view": True}, "trA"); check("한 사람만 따로 켬", off("trA") + "/" + off("trA2")[:9], "/work.view"); check("따로 켠 사람은 보임", ids("trA", "sessions", "id='p_s'"), "p_s")
-setp("trainer", {"work.view": False}, "trA"); check("기본값과 같게 되돌리면 줄이 안 남음", sql("select count(*) from center_perms where user_id is not null"), "0")
+setp("trainer", {"work.view": False}, "trA"); check("켠 값도 따로 남음", sql("select perms from center_perms where user_id is not null"), '{"work.view": false}'); setp("trainer", {"work.view": None}, "trA"); check("항목 하나만 되돌리면 줄이 안 남음", sql("select count(*) from center_perms where user_id is not null"), "0")
 setp("trainer", {"cal.add": False}, "trA"); setp("trainer", None, "trA"); check("사람 설정 처음으로", off("trA"), "work.view work.add work.edit work.del"); setp("trainer", None); check("역할 설정 처음으로", off("trA") + sql("select count(*) from center_perms"), "0")
 setp("member", {"req.send": False}); no("회원: 요청을 끄면 막힘", "mem", f"insert into requests(kind, member_id, trainer_id, want_at) values ('book','m1','{U['trA']}',{t2})")
 ok("회원: 취소 요청은 됨", "mem", f"insert into requests(kind, schedule_id, member_id, trainer_id) values ('cancel','p_c','m1','{U['trA']}')")
@@ -389,6 +389,24 @@ setp("trainer", {"cal.add": False}, "trA2"); ok("강사 해제", "adminA", f"sel
 lone(); setp("trainer", {"work.view": False, "cal.add": False, "mem.edit": False}); check("센터 없는 강사는 그대로", off("indie"), "")
 lone()
 for t in ("sessions", "measurements", "schedules", "assignments", "packages", "products", "meals"): sql(f"delete from {t} where id like 'p\\_%'")
+# 직책: 사람 → 직책 → 모든 강사
+who = lambda w, q: as_(w, q, keep=True)
+tl = who("adminA", f"select save_title('{A}',null,' 팀장 ')")[0]; tl2 = who("adminA", f"select save_title('{A}',null,'수석')")[0]
+check("직책 여러 개", sql(f"select string_agg(name, ',' order by sort) from center_titles where center_id='{A}'"), "팀장,수석")
+who("adminA", f"select save_title_order('{A}', array['{tl2}','{tl}']::uuid[])"); check("직책 순서", sql("select string_agg(name, ',' order by sort) from center_titles"), "수석,팀장")
+no("같은 이름의 직책", "adminA", f"select save_title('{A}',null,'팀장')", "title_taken"); no("강사는 직책을 못 만듦", "trA", f"select save_title('{A}',null,'x')", "not_allowed"); no("강사는 자기 직책을 못 바꿈", "trA", f"select set_staff_title('{A}','{U['trA']}','{tl}')", "not_allowed")
+no("다른 센터 관리자", "adminB", f"select save_title('{A}','{tl}','x')", "not_allowed"); no("관리자에게는 직책 없음", "master", f"select set_staff_title('{A}','{U['adminA']}','{tl}')", "not_allowed"); no("다른 센터 직책", "adminB", f"select set_staff_title('{B}','{U['trB']}','{tl}')", "not_allowed")
+who("adminA", f"select set_staff_title('{A}','{U['trA']}','{tl}')"); pt = lambda p: who("adminA", f"select save_perms('{A}','trainer',null,{'null' if p is None else chr(39)+json.dumps(p)+chr(39)},'{tl}')")[1]
+check("직책 권한 저장", pt({"cal.add": False}), ""); check("그 직책인 강사만 꺼짐", off("trA") + "/" + off("trA2"), "cal.add/"); no("서버에서도 막힘", "trA", T_["cal.add"])
+setp("trainer", {"cal.add": False, "cal.del": False}); pt({"cal.add": True}); check("직책이 모든 강사보다 먼저", off("trA") + "/" + off("trA2"), "cal.del/cal.add cal.del")
+setp("trainer", {"cal.add": False, "cal.del": True}, "trA"); check("사람이 직책보다 먼저", off("trA"), "cal.add")
+setp("trainer", None); pt({"cal.del": False}); check("직책을 바꿔도 따로 켠 사람은 그대로", off("trA"), "cal.add"); setp("trainer", None, "trA"); check("사람 설정을 지우면 직책을 따름", off("trA"), "cal.del")
+check("직책 권한은 강사만", "not_allowed" in who("master", f"select save_perms('{A}','member',null,'{{}}','{tl}')")[1], True)
+setp("admin", {"perm.edit": False}); no("권한 바꾸기를 끈 관리자는 직책을 못 줌", "adminA", f"select set_staff_title('{A}','{U['trA']}',null)", "not_allowed"); setp("admin", None)
+check("강사는 센터 직책을 볼 수 있고 다른 센터는 못 봄", as_("trA", "select count(*) from center_titles")[0] + as_("trB", "select count(*) from center_titles")[0], "20")
+ok("관리자가 되면 직책이 빠짐", "master", f"select save_staff('{U['trA']}','','admin','','')", f"select 1/(case when title_id is null then 1 else 0 end) from center_staff where user_id='{U['trA']}'")
+who("adminA", f"select delete_title('{A}','{tl}')"); check("직책을 지우면 모든 강사 설정", off("trA") + sql("select count(*) from center_perms") + sql("select count(title_id) from center_staff"), "00")
+sql("delete from center_titles")
 sql("delete from requests where id='00000000-0000-0000-0000-000000009001'")
 
 print("\n모두 통과" if not bad else f"\n실패 {bad}개"); sys.exit(bool(bad))

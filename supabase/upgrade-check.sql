@@ -324,15 +324,26 @@ $$;
 
 -- ───────── 2-1. 탭별 세부 권한 ─────────
 -- 위 규칙(누가 어느 회원을 보는지)으로 할 수 있는 일을 센터마다 역할별·사람별로 더 끌 수 있음. 켜도 원래 못 하는 일이 생기지는 않음.
--- 줄이 없으면 모두 켜짐. user_id가 null이면 그 역할의 기본값, 있으면 그 사람만 기본값과 다르게 둔 항목. 급여 보이기는 여기에 없고 staff_info.show_pay 한 곳에만 있음
+-- 강사는 직책(center_titles, 센터마다 여러 개)을 하나 가질 수 있고, 권한은 사람 → 직책 → 역할 기본값 순서로 먼저 정해진 것을 따름
+create table if not exists public.center_titles (
+  id uuid primary key default gen_random_uuid(),
+  center_id uuid not null references public.centers(id) on delete cascade,
+  name text not null check (length(trim(name)) between 1 and 20),
+  sort int not null default 0,
+  created_at timestamptz not null default now(),
+  unique (center_id, name)
+);
+alter table public.center_staff add column if not exists title_id uuid references public.center_titles(id) on delete set null;
+-- 줄이 없으면 모두 켜짐. user_id와 title_id가 모두 null이면 그 역할의 기본값, 있으면 그 사람·그 직책만 따로 정한 항목. 급여 보이기는 여기에 없고 staff_info.show_pay 한 곳에만 있음
 create table if not exists public.center_perms (
   center_id uuid not null references public.centers(id) on delete cascade,
   role text not null check (role in ('admin', 'trainer', 'member')),
   user_id uuid references public.profiles(id) on delete cascade,
+  title_id uuid references public.center_titles(id) on delete cascade,
   perms jsonb not null default '{}'::jsonb,
   updated_at timestamptz not null default now()
 );
-create unique index if not exists center_perms_key on public.center_perms(center_id, role, coalesce(user_id, '00000000-0000-0000-0000-000000000000'));
+create unique index if not exists center_perms_key on public.center_perms(center_id, role, coalesce(user_id, title_id, '00000000-0000-0000-0000-000000000000'));
 -- 끌 수 있는 항목 (앱의 PERM_TABS와 같아야 함). 앞부분이 같은 '.view'를 끄면 나머지도 꺼짐
 create or replace function public.perm_keys(r text) returns text[]
 language sql immutable set search_path = public as $$
@@ -352,7 +363,8 @@ $$;
 create or replace function public.perm_raw(c uuid, r text, uid uuid, k text) returns boolean
 language sql stable security definer set search_path = public as $$
   select coalesce((select (x.perms->>k)::boolean from public.center_perms x where x.center_id = c and x.role = r and x.user_id = uid),
-    (select (x.perms->>k)::boolean from public.center_perms x where x.center_id = c and x.role = r and x.user_id is null), true);
+    (select (x.perms->>k)::boolean from public.center_perms x join public.center_staff s on s.center_id = c and s.user_id = uid and s.title_id = x.title_id where x.center_id = c and x.role = r),
+    (select (x.perms->>k)::boolean from public.center_perms x where x.center_id = c and x.role = r and x.user_id is null and x.title_id is null), true);
 $$;
 -- 센터 c에서 이 사람의 항목 k가 켜져 있는지. 마스터와 그 역할에 없는 항목은 늘 켜짐(원래 규칙만 따름)
 create or replace function public.perm_for(c uuid, uid uuid, k text) returns boolean
@@ -420,42 +432,82 @@ language sql stable security definer set search_path = public as $$
     select s.center_id c from public.center_staff s where s.user_id = auth.uid()
     union select cm.center_id from public.center_members cm join public.members m on m.id = cm.member_id where m.user_id = auth.uid()) cs) x where x.r is not null;
 $$;
--- 저장: 마스터는 모두, 센터 관리자는 자기 센터의 강사·회원만(마스터가 '권한 바꾸기'를 꺼 두지 않았을 때). uid가 null이면 역할 기본값.
--- patch는 바꿀 항목만 {"cal.add": false}. null이면 처음으로(역할은 모두 켜짐, 사람은 기본값)
-create or replace function public.save_perms(c uuid, r text, uid uuid, patch jsonb) returns void
+-- 저장: 마스터는 모두, 센터 관리자는 자기 센터의 강사·회원만(마스터가 '권한 바꾸기'를 꺼 두지 않았을 때). uid는 한 사람, tl은 한 직책(강사만), 둘 다 null이면 역할 기본값.
+-- patch는 바꿀 항목만 {"cal.add": false}. 사람과 직책은 켠 값도 남겨 위 설정이 바뀌어도 그대로 두고, 항목이 null이면 그 항목만, patch가 null이면 전부 따로 정한 것을 지움
+create or replace function public.save_perms(c uuid, r text, uid uuid, patch jsonb, tl uuid default null) returns void
 language plpgsql security definer set search_path = public as $$
-declare cur jsonb; k text; b boolean;
+declare cur jsonb; k text;
 begin
   if not public.is_center_admin(c) or r not in ('admin', 'trainer', 'member') then raise exception 'not_allowed'; end if;
   if not public.is_master() and (r = 'admin' or not public.my_perm(c, 'perm.edit')) then raise exception 'not_allowed'; end if;
   if uid is not null and public.perm_role(c, uid) is distinct from r then raise exception 'not_allowed'; end if;
+  if tl is not null and (uid is not null or r <> 'trainer' or not exists (select 1 from public.center_titles t where t.id = tl and t.center_id = c)) then raise exception 'not_allowed'; end if;
   perform pg_advisory_xact_lock(hashtext('center_perms' || c::text));
-  if patch is null or jsonb_typeof(patch) <> 'object' then delete from public.center_perms x where x.center_id = c and x.role = r and x.user_id is not distinct from uid; return; end if;
-  cur := coalesce((select x.perms from public.center_perms x where x.center_id = c and x.role = r and x.user_id is not distinct from uid), '{}'::jsonb);
+  if patch is null or jsonb_typeof(patch) <> 'object' then delete from public.center_perms x where x.center_id = c and x.role = r and x.user_id is not distinct from uid and x.title_id is not distinct from tl; return; end if;
+  cur := coalesce((select x.perms from public.center_perms x where x.center_id = c and x.role = r and x.user_id is not distinct from uid and x.title_id is not distinct from tl), '{}'::jsonb);
   for k in select jsonb_object_keys(patch) loop
-    if not k = any(public.perm_keys(r)) or jsonb_typeof(patch->k) <> 'boolean' then raise exception 'bad_perm'; end if;
-    b := (patch->>k)::boolean;
-    -- 기본값과 같으면 따로 남기지 않음
-    if b = (case when uid is null then true else public.perm_raw(c, r, null, k) end) then cur := cur - k; else cur := cur || jsonb_build_object(k, b); end if;
+    if not k = any(public.perm_keys(r)) or jsonb_typeof(patch->k) not in ('boolean', 'null') then raise exception 'bad_perm'; end if;
+    if patch->k = 'null'::jsonb or (uid is null and tl is null and patch->k = 'true'::jsonb) then cur := cur - k; else cur := cur || jsonb_build_object(k, patch->k); end if;
   end loop;
-  delete from public.center_perms x where x.center_id = c and x.role = r and x.user_id is not distinct from uid;
-  if cur <> '{}'::jsonb then insert into public.center_perms (center_id, role, user_id, perms) values (c, r, uid, cur); end if;
+  delete from public.center_perms x where x.center_id = c and x.role = r and x.user_id is not distinct from uid and x.title_id is not distinct from tl;
+  if cur <> '{}'::jsonb then insert into public.center_perms (center_id, role, user_id, title_id, perms) values (c, r, uid, tl, cur); end if;
 end $$;
--- 센터에서 빠지거나 역할이 바뀌면 그 사람만의 설정도 지움
+-- 직책은 권한을 정하므로 권한을 바꿀 수 있는 사람만 만들고, 고치고, 강사에게 줌
+create or replace function public.title_admin(c uuid) returns void
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_center_admin(c) or not public.my_perm(c, 'perm.edit') then raise exception 'not_allowed'; end if;
+end $$;
+create or replace function public.save_title(c uuid, tl uuid, nm text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare r uuid;
+begin
+  perform public.title_admin(c);
+  nm := trim(coalesce(nm, ''));
+  if length(nm) not between 1 and 20 then raise exception 'name_required'; end if;
+  if exists (select 1 from public.center_titles where center_id = c and name = nm and id is distinct from tl) then raise exception 'title_taken'; end if;
+  if tl is null then insert into public.center_titles (center_id, name, sort) select c, nm, coalesce(max(sort), 0) + 1 from public.center_titles where center_id = c returning id into r;
+  else update public.center_titles set name = nm where id = tl and center_id = c returning id into r; end if;
+  if r is null then raise exception 'not_allowed'; end if;
+  return r;
+end $$;
+create or replace function public.save_title_order(c uuid, ids uuid[]) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.title_admin(c);
+  update public.center_titles t set sort = coalesce(array_position(ids, t.id), 1000) where t.center_id = c;
+end $$;
+-- 지우면 그 직책인 강사는 직책 없음(모든 강사 설정)이 됨
+create or replace function public.delete_title(c uuid, tl uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.title_admin(c);
+  delete from public.center_titles where id = tl and center_id = c;
+end $$;
+create or replace function public.set_staff_title(c uuid, uid uuid, tl uuid) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.title_admin(c);
+  if tl is not null and not exists (select 1 from public.center_titles where id = tl and center_id = c) then raise exception 'not_allowed'; end if;
+  update public.center_staff set title_id = tl where center_id = c and user_id = uid and role = 'trainer';
+  if not found then raise exception 'not_allowed'; end if;
+end $$;
+-- 센터에서 빠지거나 역할이 바뀌면 그 사람만의 설정과 직책도 지움
 create or replace function public.perms_cleanup() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'DELETE' or new.role <> old.role then delete from public.center_perms x where x.center_id = old.center_id and x.user_id = old.user_id; end if;
+  if tg_op = 'UPDATE' and new.role <> old.role and new.title_id is not null then update public.center_staff set title_id = null where center_id = new.center_id and user_id = new.user_id; end if;
   return null;
 end $$;
 drop trigger if exists center_staff_perms on public.center_staff;
 create trigger center_staff_perms after update or delete on public.center_staff for each row execute function public.perms_cleanup();
 do $$ declare f text; begin
-  foreach f in array array['save_perms(uuid, text, uuid, jsonb)', 'my_perms()'] loop
+  foreach f in array array['save_perms(uuid, text, uuid, jsonb, uuid)', 'my_perms()', 'save_title(uuid, uuid, text)', 'save_title_order(uuid, uuid[])', 'delete_title(uuid, uuid)', 'set_staff_title(uuid, uuid, uuid)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
-  foreach f in array array['perms_cleanup()', 'perm_raw(uuid, text, uuid, text)', 'perm_role(uuid, uuid)', 'perm_for(uuid, uuid, text)'] loop
+  foreach f in array array['title_admin(uuid)', 'perms_cleanup()', 'perm_raw(uuid, text, uuid, text)', 'perm_role(uuid, uuid)', 'perm_for(uuid, uuid, text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
 end $$;
@@ -2830,6 +2882,11 @@ revoke all on public.center_perms from authenticated, anon;
 grant select on public.center_perms to authenticated;
 drop policy if exists center_perms_select on public.center_perms;
 create policy center_perms_select on public.center_perms for select to authenticated using (public.is_center_admin(center_id));
+alter table public.center_titles enable row level security;
+revoke all on public.center_titles from authenticated, anon;
+grant select on public.center_titles to authenticated;
+drop policy if exists center_titles_select on public.center_titles;
+create policy center_titles_select on public.center_titles for select to authenticated using (public.is_center_staff(center_id));
 do $$ declare x text[]; begin
   foreach x slice 1 in array array[
     ['sessions', 'select', 'public.rec_perm(member_id, center_id, ''work.view'')'],

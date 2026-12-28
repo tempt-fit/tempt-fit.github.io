@@ -67,7 +67,7 @@ const both = async (p, tag) => {
 const A = "aaaaaaaa-0000-0000-0000-000000000001";
 const role = async (p, l) => { await p.click(`#perm-role button:has-text("${l}")`); await wait(150); };
 const flip = async (p, k) => { const sel = `[data-perm="${k}"] input`; await p.waitForSelector(sel + ":not(:disabled)"); const was = await p.isChecked(sel); await p.click(sel); await p.waitForFunction(([s, w]) => { const e = document.querySelector(s); return e && e.checked === !w && !e.disabled; }, [sel, was]); };
-const set = (r, patch, who = null) => pool.query("delete from center_perms where center_id=$1 and role=$2 and user_id is not distinct from $3", [A, r, who]).then(() => patch && pool.query("insert into center_perms(center_id, role, user_id, perms) values ($1,$2,$3,$4)", [A, r, who, JSON.stringify(patch)]));
+const set = (r, patch, who = null) => pool.query("delete from center_perms where center_id=$1 and role=$2 and user_id is not distinct from $3 and title_id is null", [A, r, who]).then(() => patch && pool.query("insert into center_perms(center_id, role, user_id, perms) values ($1,$2,$3,$4)", [A, r, who, JSON.stringify(patch)]));
 const off = (...ks) => Object.fromEntries(ks.map((k) => [k, false]));
 
 (async () => {
@@ -88,15 +88,15 @@ const off = (...ks) => Object.fromEntries(ks.map((k) => [k, false]));
   await flip(p, "work.view");
   ok(await p.$$eval('[data-perm-tab="회원 관리 › 운동"] input', (L) => L.map((e) => +e.checked + "" + +e.disabled).join()) === "00,01,01,01,10", "보기를 끄면 추가·수정·삭제가 같이 꺼지고 잠김");
   ok(JSON.stringify((await q1("select perms p from center_perms where role='trainer' and user_id is null"))[0].p) === '{"work.view":false}', "끈 항목만 저장됨");
-  await p.click('#perm-who button:has-text("한 사람만")'); await p.click('#perm-people [data-who="trA"]'); ok(!(await p.isChecked('[data-perm="work.view"] input')), "한 사람: 기본값을 따름");
-  await flip(p, "work.view"); ok(await has(p, '[data-perm="work.view"] .tag') && (await p.textContent('#perm-people [data-who="trA"]')).includes("1개 다름"), "다르게 둔 항목 표시"); await both(p, "권한 한 사람");
+  await p.click('#perm-who button:has-text("사람별")'); await p.click('#perm-people [data-who="trA"]'); ok(!(await p.isChecked('[data-perm="work.view"] input')), "한 사람: 기본값을 따름");
+  ok(!(await has(p, "#perm-people .tag")), "따로 설정 전에는 표시 없음"); await flip(p, "work.view"); ok(await has(p, '[data-perm="work.view"] .tag') && (await p.textContent('#perm-people [data-who="trA"]')).includes("따로 설정"), "따로 설정 표시"); await both(p, "권한 한 사람");
   const pay0 = await p.isChecked('[data-perm="pay"] input'); await flip(p, "pay"); ok((await q1("select show_pay s from staff_info where trainer_id=$1 and center_id=$2", [ID.trA, A]))[0].s === !pay0, "급여 보이기를 권한 관리에서 바꿈");
   await tab(p, "staff"); await p.click('#staff-tab > .seg button:has-text("급여 설정")'); await p.waitForSelector("#pay-show"); ok(await p.isChecked('[data-show="trA"] input') === !pay0, "급여 설정에도 같은 값");
   await p.click('[data-show="trA"] input'); await wait(900); await tab(p, "admin"); await p.waitForSelector("#pay-show"); ok(await p.isChecked('[data-show="trA"] input') === pay0, "급여 설정에서 바꾸면 권한 관리에도 같은 값");
   let t = await login(b, "trA"), t2 = await login(b, "trA2");
   await tab(t, "member"); await tab(t2, "member"); ok((await segs(t, "#sub-member")).includes("운동") && !(await segs(t2, "#sub-member")).includes("운동"), "한 사람만 켠 강사는 운동이 보이고 다른 강사는 안 보임");
   await t.context().close(); await t2.context().close();
-  await p.click('#perm-who button:has-text("한 사람만")'); await p.click('#perm-people [data-who="trA"]'); await p.click("#perm-reset button"); await p.click("#perm-reset-ok"); await p.waitForSelector("#perm-reset", { state: "detached" }); ok(!(await q1("select 1 from center_perms where user_id is not null")).length, "기본값으로 되돌리기");
+  await p.click('#perm-who button:has-text("사람별")'); await p.click('#perm-people [data-who="trA"]'); await p.click("#perm-reset button"); await p.click("#perm-reset-ok"); await p.waitForSelector("#perm-reset", { state: "detached" }); ok(!(await q1("select 1 from center_perms where user_id is not null")).length, "따로 설정 모두 지우기");
   await p.context().close();
 
   // 2. 강사: 끈 메뉴와 버튼이 사라짐
@@ -121,6 +121,21 @@ const off = (...ks) => Object.fromEntries(ks.map((k) => [k, false]));
   await tab(p, "staff"); await p.click('[data-staff="trA"] .mrow'); await p.waitForSelector("#st-off"); ok(!(await has(p, "#staff-tab > .seg")) && !(await has(p, "#trainer-code")) && !(await has(p, "#st-save")) && !(await has(p, "#st-assign")) && !(await p.textContent("#st-part")).includes("급여") && await p.isDisabled("#st-name"), "관리자 직원 관리: 보기만"); await p.screenshot({ path: SHOTS + "/관리자-직원.png" });
   await set("admin", off("staff.edit")); await p.reload(); await p.waitForSelector("nav.nav"); await wait(400); await tab(p, "staff"); await p.click('[data-staff="trA"] .mrow'); await p.click("#st-out"); ok(await has(p, "#st-save") && (await p.textContent("#st-save")) === "강사 해제", "정보 수정을 꺼도 센터에서 해제는 됨");
   await set("admin", off("wage.edit")); await p.reload(); await p.waitForSelector("nav.nav"); await wait(400); await tab(p, "staff"); await p.click('#staff-tab > .seg button:has-text("급여 설정")'); await p.waitForSelector("#pay-types"); ok(!(await has(p, "#pay-save")) && !(await has(p, "#pay-new")) && await p.isDisabled("#pay-base"), "관리자 급여 설정: 보기만"); await p.context().close(); await set("admin", null);
+
+  // 3-1. 직책: 여러 개 만들고, 직책 권한을 정하고, 사람별 설정이 먼저
+  p = await login(b, "adminA"); await tab(p, "admin"); await p.waitForSelector("#perm-list"); await p.click('#perm-who button:has-text("직책별")'); await p.waitForSelector("#title-none");
+  for (const n of ["팀장", "수석 강사"]) { await p.fill("#title-new", n); await p.click("#title-add"); await p.waitForSelector(`#perm-titles [data-title="${n}"].on`); }
+  await p.fill("#title-new", "팀장"); await p.click("#title-add"); await p.waitForSelector("#perm-err"); ok((await p.textContent("#perm-err")).includes("이미 있어요"), "같은 이름의 직책은 막음");
+  await p.fill("#title-new", ""); await p.click("#title-ord"); await p.click('[aria-label="수석 강사 위로"]'); await p.click("#ord-save"); await p.waitForSelector("#perm-titles"); ok((await p.$$eval("#perm-titles button", (L) => L.map((e) => e.dataset.title).join())) === "수석 강사,팀장", "직책 순서 바꾸기");
+  await p.click('#perm-titles [data-title="팀장"]'); await p.click('#title-staff [data-staff="trA"]'); await p.waitForSelector('#title-staff [data-staff="trA"].on:not(:disabled)'); await flip(p, "stats.view"); ok(await has(p, '[data-perm="stats.view"] .own'), "직책이 따로 정한 항목 표시"); await both(p, "직책별");
+  await tab(p, "staff"); ok((await p.textContent('[data-staff="trA"] .mlast')).includes("팀장") && !(await has(p, "[data-staff] .own")), "직원 목록에 직책"); await p.click('[data-staff="trA"] .mrow'); await p.waitForSelector("#st-title"); ok(await p.$eval("#st-title", (e) => e.selectedOptions[0].textContent) === "팀장", "직원 정보에 같은 직책");
+  await p.selectOption("#st-title", { label: "수석 강사" }); await p.click("#st-save"); await p.waitForSelector("#st-msg"); await p.selectOption("#st-title", { label: "팀장" }); await p.click("#st-save"); await p.waitForFunction(() => document.querySelector('[data-staff="trA"] .mlast').textContent.includes("팀장") && document.querySelector("#st-msg")); ok(true, "직원 정보에서 직책 바꾸기");
+  t = await login(b, "trA"); t2 = await login(b, "trA2"); await tab(t, "member"); await tab(t2, "member"); ok(!(await segs(t, "#sub-member")).includes("분석") && (await segs(t2, "#sub-member")).includes("분석"), "팀장만 분석이 안 보임"); await t.context().close(); await t2.context().close();
+  await tab(p, "admin"); await p.waitForSelector("#perm-list"); await p.click('#perm-who button:has-text("사람별")'); await p.click('#perm-people [data-who="trA"]'); ok(!(await p.isChecked('[data-perm="stats.view"] input')) && (await p.textContent("#perm-now")).includes("팀장"), "사람별: 직책 설정을 따름"); await flip(p, "stats.view"); await both(p, "사람별 직책");
+  t = await login(b, "trA"); await tab(t, "member"); ok((await segs(t, "#sub-member")).includes("분석"), "따로 설정한 사람은 직책보다 자기 설정"); await t.context().close();
+  await tab(p, "staff"); await p.waitForSelector('[data-staff="trA"] .own'); ok((await p.textContent('[data-staff="trA"] .own')) === "권한 따로 설정" && !(await has(p, '[data-staff="trA2"] .own')), "직원 목록에 따로 설정 표시"); await both(p, "직원 표시"); if (!(await has(p, "#st-perm-own button"))) await p.click('[data-staff="trA"] .mrow'); await p.click("#st-perm-own button"); await p.waitForSelector('#perm-people [data-who="trA"].on'); ok(true, "직원 정보에서 권한으로 이동");
+  await p.click('[data-perm="stats.view"] button.own'); await p.waitForSelector('[data-perm="stats.view"] .own', { state: "detached" }); ok(!(await p.isChecked('[data-perm="stats.view"] input')), "항목 하나만 되돌리면 다시 직책을 따름");
+  await p.click('#perm-who button:has-text("직책별")'); if (!(await has(p, "#title-del"))) await p.click('#perm-titles [data-title="팀장"]'); await p.click("#title-ren"); await p.fill("#title-name", "총괄"); await p.click("#title-save"); await p.waitForSelector('#perm-titles [data-title="총괄"]'); await p.click("#title-del"); await p.click("#title-del-ok"); await p.waitForSelector('#perm-titles [data-title="총괄"]', { state: "detached" }); ok(!(await q1("select 1 from center_perms where title_id is not null")).length, "직책 이름 바꾸기와 삭제"); await p.context().close();
 
   // 4. 넓은 화면, 두 화면 모드
   for (const th of ["dark", "pastel"]) { p = await login(b, "adminA", DESK, th); await tab(p, "admin"); await p.waitForSelector("#perm-list"); await overflow(p, "1440px " + th); await p.screenshot({ path: `${SHOTS}/넓은-${th}.png` }); await p.context().close(); }
