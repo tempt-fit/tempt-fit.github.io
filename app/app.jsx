@@ -3221,6 +3221,7 @@ function ScheduleTab() {
   const { db, srv } = useStore();
   const role = srv.profile.role;
   const { own, all, sch, asg, kind, setKind, off, change, trainers } = useCalFilter();
+  const wide = useWide();
   const mine = own.mine;
   const [view, setView] = useState(() => calFirst(srv.user));
   const [pref, setPref] = useState(() => calPref(srv.user));
@@ -3233,6 +3234,7 @@ function ScheduleTab() {
   const [date, setDate] = useState(todayISO());
   const [open, setOpen] = useState(null);   // 일정 상세 (id 또는 {new})
   const [quick, setQuick] = useState(null); // 빈 칸 터치 {date, time}, + 버튼은 {date, time, free}
+  const [drop, setDrop] = useState(null);   // 끌어 놓은 일정 { s, date, time }
   const [byT, setByT] = useState(false);    // 강사별보기 펼침
   const [bulk, setBulk] = useState(null);   // 일괄 잡기 {memberId}
   useEffect(() => { lsSet(KEY + ".calview", view); }, [view]);
@@ -3282,12 +3284,13 @@ function ScheduleTab() {
         {byT && trainers.length > 0 && <CalTrainers off={off} change={change} trainers={trainers} />}
         {noT && <p className="small warn" id="cal-f-none">강사별보기에서 고른 강사가 없어 일정이 보이지 않아요.</p>}
         {view === "month" ? <MonthGrid ym={date.slice(0, 7)} sch={sch} asg={asg} onDay={goDay} />
-          : <TimeGrid key={view} days={view === "day" ? [date] : Array.from({ length: 7 }, (_, i) => addDays(range[0], i))} sch={sch} own={own.sch} asg={asg} all={all} tasks={kind === "task"} onTap={tap} onOpen={setOpen} onDay={view === "week" ? goDay : null} />}
+          : <TimeGrid key={view} days={view === "day" ? [date] : Array.from({ length: 7 }, (_, i) => addDays(range[0], i))} sch={sch} own={own.sch} asg={asg} all={all} tasks={kind === "task"} onTap={tap} onOpen={setOpen} onDay={view === "week" ? goDay : null} onDrop={setDrop} />}
         <p className="small muted legend"><span className="lg k-lesson" />수업 <span className="lg k-bonus" />보강 <span className="lg k-task" />과제 기한 <span className="lg k-noshow" />노쇼</p>
-        <p className="small muted cal-hint" id="cal-hint">{kind === "task" && view !== "month" ? "과제를 누르면 과제 화면으로 가요" : isMem ? "빈 칸을 누르면 수업 일정을 요청해요" : "빈 칸 위쪽은 정시, 아래쪽은 30분에 잡아요"}</p>
+        <p className="small muted cal-hint" id="cal-hint">{kind === "task" && view !== "month" ? "과제를 누르면 과제 화면으로 가요" : isMem ? "빈 칸을 누르면 수업 일정을 요청해요" : view === "month" ? "날짜를 누르면 그날 일간으로 가요" : `빈 칸 위쪽은 정시, 아래쪽은 30분에 잡아요. 일정을 ${wide ? "" : "길게 눌러 "}끌면 시간을 바꾸거나 복사해요`}</p>
       </Card>
       <button type="button" className="calfab" id="cal-add" aria-label={isMem ? "수업 일정 요청하기" : "일정 추가"} onClick={plus}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>
       {open && <ScheduleSheet id={open.id} draft={open.draft} onClose={() => setOpen(null)} />}
+      {drop && <DropSheet {...drop} onClose={() => setDrop(null)} />}
       {quick && (isMem ? <RequestBook date={quick.date} time={quick.time} onClose={() => setQuick(null)} /> : <QuickAdd date={quick.date} time={quick.time} free={quick.free} onClose={() => setQuick(null)} onMore={(dft) => { setQuick(null); setOpen({ draft: dft }); }} onBulk={(memberId) => { setQuick(null); setBulk({ memberId }); }} />)}
     </div>
   );
@@ -3302,7 +3305,58 @@ function lanesOf(list) {
   close();
   return out;
 }
-function TimeGrid({ days, sch, own, asg, all, tasks, onTap, onOpen, onDay }) {
+/* 일정 끌어 옮기기: 마우스는 바로, 터치는 길게 눌러(0.35초) 잡음. 놓을 자리는 30분 단위, 놓으면 onDrop({ s, date, time }) */
+function useEventDrag(box, px, onDrop) {
+  const [to, setTo] = useState(null); // 끄는 중 { s, date, time }
+  const cur = useRef(null), moved = useRef(false), end = useRef(null);
+  useEffect(() => { // 잡은 뒤에는 화면이 같이 스크롤되지 않게 (passive가 아니어야 막을 수 있음)
+    const el = box.current, f = (e) => { if (cur.current && cur.current.on) e.preventDefault(); };
+    el.addEventListener("touchmove", f, { passive: false });
+    return () => { el.removeEventListener("touchmove", f); if (end.current) end.current(); };
+  }, []);
+  const start = (e, s) => {
+    if (e.button > 0 || !e.isPrimary || cur.current) return;
+    const touch = e.pointerType !== "mouse", r = e.currentTarget.getBoundingClientRect();
+    const g = cur.current = { on: false, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, dy: e.clientY - r.top, to: null };
+    moved.current = false;
+    const place = () => {
+      const col = [...box.current.querySelectorAll("[data-col]")].find((c) => { const q = c.getBoundingClientRect(); return g.x >= q.left && g.x < q.right; });
+      if (!col) return;
+      const half = Math.max(0, Math.min((DAY_END - DAY_START) * 2 - 1, Math.round((g.y - g.dy - col.getBoundingClientRect().top) / (px / 2))));
+      if (g.to && g.to.date === col.dataset.col && g.to.time === SLOTS30[half]) return;
+      g.to = { s, date: col.dataset.col, time: SLOTS30[half] }; setTo(g.to);
+    };
+    // 위아래 끝에 가면 저절로 스크롤
+    const sc = box.current.scrollHeight > box.current.clientHeight + 1 ? box.current : box.current.closest(".main");
+    const tick = () => {
+      if (!g.on) return;
+      const q = sc.getBoundingClientRect(), head = box.current.querySelector(".tg-head").offsetHeight;
+      const v = g.y < q.top + head + 24 ? -8 : g.y > q.bottom - 40 ? 8 : 0;
+      if (v && moved.current) { sc.scrollTop += v; place(); }
+      requestAnimationFrame(tick);
+    };
+    const grab = () => { g.on = true; if (touch && navigator.vibrate) navigator.vibrate(15); setTo({ s, date: dayOf(s.at), time: hm(s.at) }); requestAnimationFrame(tick); };
+    const timer = touch ? setTimeout(grab, 350) : 0;
+    const move = (ev) => {
+      if (ev.pointerId !== e.pointerId) return;
+      g.x = ev.clientX; g.y = ev.clientY;
+      const far = Math.hypot(g.x - g.x0, g.y - g.y0) > 6;
+      if (!g.on) { if (!far) return; if (touch) return stop(); grab(); }
+      if (far) moved.current = true;
+      if (moved.current) place();
+    };
+    const stop = () => {
+      clearTimeout(timer); g.on = false; cur.current = null; end.current = null; setTo(null);
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", stop); window.removeEventListener("keydown", esc, true);
+    };
+    const up = (ev) => { if (ev.pointerId !== e.pointerId) return; const t = g.on && moved.current ? g.to : null; stop(); if (t && (t.date !== dayOf(s.at) || t.time !== hm(s.at))) onDrop(t); };
+    const esc = (ev) => { if (ev.key === "Escape" && g.on) { ev.stopPropagation(); stop(); } };
+    end.current = stop;
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", stop); window.addEventListener("keydown", esc, true);
+  };
+  return { to, start, wasDrag: () => { const m = moved.current; moved.current = false; return m; } };
+}
+function TimeGrid({ days, sch, own, asg, all, tasks, onTap, onOpen, onDay, onDrop }) {
   const wide = useWide(), HOUR_PX = wide ? 76 : 56;
   const { db, srv } = useStore();
   const isMem = srv.profile.role === "member";
@@ -3317,9 +3371,10 @@ function TimeGrid({ days, sch, own, asg, all, tasks, onTap, onOpen, onDay }) {
     const first = sch.filter((s) => s.status !== "canceled" && days.includes(dayOf(s.at))).reduce((a, s) => Math.min(a, s.at.getHours()), 24);
     box.current.scrollTop = Math.max(0, (days.includes(today) ? now.getHours() - 1 : first < 24 ? first : 8) - DAY_START) * HOUR_PX;
   }, [days[0], wide, tasks]);
+  const drag = useEventDrag(box, HOUR_PX, onDrop);
   const busy = (date, t) => own.some((s) => { const st = schState(s, now); if (st === "canceled" || st === "noshow") return false; const a = atOf(date, t); return a >= s.at && a < schEnd(s); });
   return (
-    <div ref={box} style={{ "--hp": HOUR_PX + "px" }} className={"tgrid" + (week ? " wk" : " dy")} id={week ? "cal-week" : "cal-day"}>
+    <div ref={box} style={{ "--hp": HOUR_PX + "px" }} className={"tgrid" + (week ? " wk" : " dy") + (drag.to ? " dragging" : "")} id={week ? "cal-week" : "cal-day"}>
       <div className="tg-head">
         <span className="tg-gut" />
         {days.map((d) => { const c = countIn(all.sch, all.asg, d, d); return (
@@ -3355,13 +3410,15 @@ function TimeGrid({ days, sch, own, asg, all, tasks, onTap, onOpen, onDay }) {
               // 다른 강사 수업만 있는 시간은 오른쪽을 비워 내 일정을 잡을 수 있게
               const { i, n, ts } = lanes[s.id], w = !isMem && !ts.includes(srv.user.id) && (!week || wide) ? 84 : 100;
               const lane = n > 1 || w < 100 ? { left: `calc(${(i * w) / n}% + ${week ? 1 : 4}px)`, width: `calc(${w / n}% - ${week ? 2 : 6}px)`, right: "auto" } : null;
+              const can = !isMem && (!other || srv.master); // 끌어 옮기기: 내 일정만 (마스터는 모두)
               return (
-                <button type="button" key={s.id} className={`tg-ev k-${s.kind} s-${st}${lane ? " lane" : ""}${tight ? " tight" : ""}`} style={{ top: top(s.at) + 1, height: h, ...lane }} data-sch={s.id} data-name={nm} data-trainer={s.trainerId}
-                  onClick={() => onOpen({ id: s.id })} aria-label={`${hm(s.at)} ${nm} ${SCH_KIND[s.kind]} ${STATE_NAME[st]}${other ? " 담당 " + other : ""}`}>
+                <button type="button" key={s.id} onPointerDown={can ? (e) => drag.start(e, s) : undefined} onContextMenu={can ? (e) => e.preventDefault() : undefined} className={`tg-ev k-${s.kind} s-${st}${lane ? " lane" : ""}${tight ? " tight" : ""}${can ? " can" : ""}${drag.to && drag.to.s.id === s.id ? " held" : ""}`} style={{ top: top(s.at) + 1, height: h, ...lane }} data-sch={s.id} data-name={nm} data-trainer={s.trainerId}
+                  onClick={() => { if (!drag.wasDrag()) onOpen({ id: s.id }); }} aria-label={`${hm(s.at)} ${nm} ${SCH_KIND[s.kind]} ${STATE_NAME[st]}${other ? " 담당 " + other : ""}`}>
                   <b>{week && (!wide || n > 1) ? tinyName(nm) : nm}</b>{!week && (n > 1 ? <span>{hm(s.at)} {other || SCH_KIND[s.kind]}</span> : <span>{hm(s.at)}–{hm(schEnd(s))}{other && !wide && s.kind === "lesson" ? "" : " · " + SCH_KIND[s.kind]}{st !== "planned" ? " · " + STATE_NAME[st] : ""}{other ? " · " + other : ""}</span>)}
                   {week && !tight && <span>{hm(s.at)}{other && wide && n === 1 ? " " + other : ""}</span>}{req && <i className="ev-req">취소 요청</i>}
                 </button>);
             }); })(sch.filter((s) => dayOf(s.at) === d && s.status !== "canceled"))}
+            {drag.to && drag.to.date === d && <div className={"tg-drop k-" + drag.to.s.kind} id="tg-drop" style={{ top: top(atOf(d, drag.to.time)) + 1, height: Math.max(18, (drag.to.s.minutes / 60) * HOUR_PX - 2) }}><b>{drag.to.time}</b></div>}
             {d === today && now.getHours() >= DAY_START && <i className="tg-now" style={{ top: top(now) }} />}
           </div>
         ))}
@@ -3442,6 +3499,42 @@ function PkgLine({ st }) {
   return <p className={"small" + (st.canBook <= 0 || st.expired ? " warn" : " muted")} id="pkg-line">
     <span className="nw">남은 세션 <b>{st.remain}</b></span> · <span className="nw">예정 {st.future}</span> · <span className="nw">더 잡을 수 있는 수 <b>{Math.max(0, st.canBook)}</b></span>{st.expiresOn ? <> · <span className="nw">기한 {mdText(st.expiresOn)}</span></> : ""}
     {st.canBook <= 0 ? " · 남은 세션보다 많이 잡게 돼요" : ""}{st.expired ? " · 기한이 지났어요" : ""}</p>;
+}
+
+/* 끌어 놓은 뒤: 시간 변경(원래 일정을 옮김) 또는 복사(같은 내용으로 하나 더). 시각은 10분 단위로 다듬을 수 있음 */
+function DropSheet({ s, date, time, onClose }) {
+  const { db, srv } = useStore();
+  const [d, setD] = useState(date), [t, setT] = useState(time), [busy, setBusy] = useState(false);
+  const at = atOf(d, t), kind = SCH_KIND[s.kind], who = memberName(db, s.memberId) + " 회원";
+  const same = +at === +s.at;
+  const clash = (db.schedules || []).filter((x) => x.trainerId === s.trainerId && x.status === "planned" && x.at < new Date(at.getTime() + s.minutes * 6e4) && schEnd(x) > at);
+  const names = (L) => L.map((x) => memberName(db, x.memberId)).join(", ");
+  const other = clash.filter((x) => x.id !== s.id);
+  const run = async (copy) => {
+    setBusy(true);
+    const row = { starts_at: at.toISOString() };
+    const ok = await runSrv(srv, () => (copy
+      ? srv.sb.from("schedules").insert({ id: "s" + uid(), member_id: s.memberId, kind: s.kind, minutes: s.minutes, note: s.note || "", plan: s.plan || [], ...(srv.master ? { trainer_id: s.trainerId } : {}), ...row })
+      : srv.sb.from("schedules").update({ ...row, ...(s.status === "noshow" && at > new Date() ? { status: "planned" } : {}) }).eq("id", s.id)));
+    setBusy(false); if (ok) { alertMsg(`${who} ${kind}을 ${mdText(d)} ${t}${copy ? "에 복사했어요." : "으로 옮겼어요."}`); onClose(); }
+  };
+  const when = (x) => `${mdText(dayOf(x))} ${wdOf(dayOf(x))} ${hm(x)}`;
+  return (
+    <Modal title={`${who} · ${kind}`} onClose={onClose} id="drop-sheet">
+      <p id="drop-when"><span className="muted">{when(s.at)}</span> → <b className="gold">{when(at)}</b></p>
+      <div className="form cols">
+        <Field label="날짜"><input id="drop-date" type="date" value={d} onChange={(e) => e.target.value && setD(e.target.value)} /></Field>
+        <Field label="시작 (10분 단위)"><select id="drop-time" value={t} onChange={(e) => setT(e.target.value)}>{SLOTS10.map((x) => <option key={x}>{x}</option>)}</select></Field>
+      </div>
+      {other.length > 0 ? <p className="small warn" id="drop-clash">같은 시간에 {names(other)} 회원 일정이 있어요.</p> : clash.length > 0 && !same && <p className="small warn" id="drop-clash">복사하면 원래 일정과 시간이 겹쳐요.</p>}
+      {s.kind === "lesson" && <PkgLine st={pairStats(db, s.trainerId, s.memberId)} />}
+      <div className="row wrap">
+        <button className="btn" id="drop-move" disabled={busy || same} onClick={() => run(false)}>시간 변경</button>
+        <button className="btn ghost" id="drop-copy" disabled={busy || same} onClick={() => run(true)}>{kind} 복사</button>
+      </div>
+      <p className="small muted">시간 변경은 이 일정을 옮기고, 복사는 원래 일정을 두고 같은 내용(길이·메모·미리 할 운동)으로 하나 더 잡아요.{s.kind === "lesson" ? " 복사한 수업도 세션을 1회 써요." : ""} 연결된 회원에게 알림이 가요.</p>
+    </Modal>
+  );
 }
 
 /* 공용 창 */
