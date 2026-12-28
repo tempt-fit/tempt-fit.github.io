@@ -20,6 +20,9 @@
 - `supabase/schema.sql`: 서버 전체 (여러 번 실행해도 됨). `supabase/functions`: 결제·푸시·구글 캘린더 등 (켜지 않아도 앱은 동작)
 - `manual-src/`: 안내서·용어집·약관 원본 → `guide/`, `legal/`
 
+## 화면 모드 (다크·파스텔)
+색은 `app/head.html`의 변수 두 벌(`:root`, `:root[data-theme=pastel]`)에만 있습니다. 새 화면을 만들 때 색을 직접 쓰지 말고 이 변수를 쓰세요. 고른 모드는 기기와 계정(`user_metadata.theme`)에 저장합니다. 시험: `node tests/e2e-theme.js`
+
 ## 화면 크기
 창 너비 1024px 이상이면 데스크탑 배치(왼쪽 메뉴, 나란히 보기), 그보다 좁으면 휴대폰 배치. 기준은 `app/head.html`의 "넓은 화면" 구역과 `app.jsx`의 `useWide()` 두 곳이 같아야 합니다. `.pcols`·`.pcol`·`.duo`는 좁은 화면에서 없는 것처럼 동작합니다.
 

@@ -630,6 +630,35 @@ function useWide() {
   useEffect(() => { if (!WIDE_MQ) return; const f = () => setW(WIDE_MQ.matches); f(); if (WIDE_MQ.addEventListener) { WIDE_MQ.addEventListener("change", f); return () => WIDE_MQ.removeEventListener("change", f); } WIDE_MQ.addListener(f); return () => WIDE_MQ.removeListener(f); }, []);
   return w;
 }
+/* 화면 모드(다크·파스텔). 색은 head.html의 변수 두 벌, 적용은 head.html의 temptTheme(). 이 기기에 저장하고, 로그인하면 계정(user_metadata.theme)에도 저장해 다른 기기에서도 같음 */
+const THEME_KEY = KEY + ".theme", THEMES = [["dark", "다크 모드"], ["pastel", "파스텔 모드"]];
+const curTheme = () => (document.documentElement.dataset.theme === "pastel" ? "pastel" : "dark");
+const applyTheme = (t) => { window.temptTheme(t); lsSet(THEME_KEY, t); window.dispatchEvent(new Event("tempt-theme")); };
+let themeSaving = 0; // 저장 중에는 계정에 있던 예전 값으로 되돌리지 않음
+function ThemeCard({ srv }) {
+  const [t, setT] = useState(curTheme), [err, setErr] = useState("");
+  useEffect(() => { const f = () => setT(curTheme()); window.addEventListener("tempt-theme", f); return () => window.removeEventListener("tempt-theme", f); }, []);
+  const pick = async (k) => {
+    const old = curTheme(); if (k === old) return;
+    setErr(""); applyTheme(k);
+    if (!srv) return;
+    const n = ++themeSaving;
+    let error; try { ({ error } = await srv.sb.auth.updateUser({ data: { theme: k } })); } catch (e) { error = e; }
+    if (n !== themeSaving) return; // 그 사이 다시 고름
+    themeSaving = 0;
+    if (error) { applyTheme(old); setErr("저장하지 못했어요. 인터넷 연결을 확인하고 다시 눌러 주세요."); }
+  };
+  return (
+    <Card title="개인 설정 · 화면 모드">
+      <div className="modes" role="radiogroup" aria-label="화면 모드" id="theme-pick">
+        {THEMES.map(([k, l]) => <button type="button" key={k} role="radio" aria-checked={t === k} data-mode={k} className={"mode" + (t === k ? " on" : "")} onClick={() => pick(k)}>
+          <span className={"mode-pv " + k} aria-hidden="true"><i /><i /><span><i /><i /><i /></span></span>
+          <span>{l}{t === k && <span aria-hidden="true">✓</span>}</span></button>)}
+      </div>
+      {err ? <p className="small errtxt" role="alert">{err}</p> : <p className="small muted" style={{ marginTop: 8 }}>{srv ? "누르면 바로 바뀌고, 같은 계정으로 로그인한 다른 기기에도 적용돼요." : "누르면 바로 바뀌고, 이 기기에 저장돼요."}</p>}
+    </Card>
+  );
+}
 const BACK = [];
 function useBack(fn, on = true) {
   const ref = useRef(fn); ref.current = fn;
@@ -651,7 +680,7 @@ function DocViewer({ path, onClose }) {
     <div className="sheet docview" role="dialog" aria-modal="true" id="docview">
       <div className="sheet-h"><b>{title}</b><button className="btn ghost small" id="doc-close" onClick={onClose}>닫기</button></div>
       <iframe title={title} src={path} onLoad={(e) => { try {
-        const d = e.target.contentDocument; d.documentElement.setAttribute("data-theme", "dark");
+        const d = e.target.contentDocument; d.documentElement.setAttribute("data-theme", curTheme() === "pastel" ? "light" : "dark");
         d.addEventListener("click", (ev) => { const a = ev.target.closest && ev.target.closest("a"); if (a && /^\.\.\/?$/.test(a.getAttribute("href") || "")) { ev.preventDefault(); onClose(); } }); // 약관의 ‘앱으로’ 링크 = 창 닫기
       } catch (x) {} }} />
     </div>
@@ -1389,6 +1418,7 @@ function AccountSheet({ onClose, cfg, saveCfg, srv, sync, flush, local, goLogin,
           <p className="small">지금은 기록이 이 브라우저 안에만 있습니다. 서버에 연결하고 로그인하면 PC·휴대폰 어디서든 같은 기록을 보고, 회원도 자기 계정으로 볼 수 있습니다.</p>
           {cfg && <button className="btn" onClick={goLogin}>로그인하기</button>}
         </Card>}
+        <ThemeCard srv={srv} />
         {srv && <LoginMethodsCard srv={srv} note={loginNote} />}
         {srv && <Card title="사용법 안내서">
           <div className="row wrap" id="acct-guide">
@@ -1601,7 +1631,7 @@ function Term({ k, children }) {
     {pos && ReactDOM.createPortal(
       <div ref={pop} className="termpop" role="dialog" aria-label={info.t} onClick={(e) => e.stopPropagation()}
         style={{ left: pos.left, width: pos.w, top: pos.top ?? "auto", bottom: pos.bottom ?? "auto" }}>
-        <b>{info.t}</b>{k.startsWith("mu_") && MUSCLES[k.slice(3)] && <BodyMap small on={k.slice(3)} fill={{ [k.slice(3)]: "var(--gold)" }} />}<p>{info.d}</p>
+        <b>{info.t}</b>{k.startsWith("mu_") && MUSCLES[k.slice(3)] && <BodyMap small on={k.slice(3)} fill={{ [k.slice(3)]: "var(--fill)" }} />}<p>{info.d}</p>
         <a href={webUrl("guide/glossary.html#" + k)} onClick={(e) => { e.preventDefault(); setPos(null); openDoc("guide/glossary.html#" + k); }}>자세한 설명 보기 ›</a>
       </div>, document.body)}
   </>);
@@ -1670,7 +1700,7 @@ function Home({ d, go }) {
           {energy ? <>
             <p className="big">{fmt(energy.target)}<small> kcal</small></p>
             <div className="macro-row"><span>단 {fmt(energy.protein)}g</span><span>탄 {fmt(energy.carb)}g</span><span>지 {fmt(energy.fat)}g</span></div>
-            {(() => { const t = mealSum(mealsOn(db, d.m.id, todayISO())); const p = pctOf(t.kcal, energy.target); return <div id="home-meal" style={{ marginTop: 8 }}><p className="small"><span className="nw">오늘 먹은 것 {fmt(t.kcal)}kcal</span> · <b>{p}%</b></p><Bar pct={Math.min(1, p / 100)} color={p > 110 ? "var(--z5)" : p >= 90 ? "var(--ok)" : "var(--gold)"} /></div>; })()}
+            {(() => { const t = mealSum(mealsOn(db, d.m.id, todayISO())); const p = pctOf(t.kcal, energy.target); return <div id="home-meal" style={{ marginTop: 8 }}><p className="small"><span className="nw">오늘 먹은 것 {fmt(t.kcal)}kcal</span> · <b>{p}%</b></p><Bar pct={Math.min(1, p / 100)} color={p > 110 ? "var(--z5)" : p >= 90 ? "var(--ok-fill)" : "var(--fill)"} /></div>; })()}
           </> : <p className="muted">신체 정보를 입력하면 계산됩니다.</p>}
         </Card>
         <Card title="최근 인바디" onClick={() => go("member")} right={body && <span className="muted small">{body.date}</span>}>
@@ -2665,7 +2695,7 @@ function GoalBar({ label, v, goal, unit, id }) {
   if (!goal) return <div className="gbar" data-g={id}><div className="row between"><b>{label}</b><span className="num small"><b>{fmt(v)}</b>{unit}</span></div></div>;
   return <div className="gbar" data-g={id}>
     <div className="row between"><b>{label}</b><span className="num small"><b>{fmt(v)}</b> / {fmt(goal)}{unit} · <b className={p > 110 ? "warn" : ""}>{p}%</b></span></div>
-    <Bar pct={Math.min(1, p / 100)} color={p > 110 ? "var(--z5)" : p >= 90 ? "var(--ok)" : "var(--gold)"} />
+    <Bar pct={Math.min(1, p / 100)} color={p > 110 ? "var(--z5)" : p >= 90 ? "var(--ok-fill)" : "var(--fill)"} />
   </div>;
 }
 // 오늘 먹은 것: 목표(영양 탭 계산) 대비 실시간 %. 회원 본인만 적고, 강사는 보기만
@@ -2846,7 +2876,7 @@ function RecoveryTab({ d }) {
             return (
               <div key={k} className={"rcell " + st}>
                 <div className="row between"><b><Term k={"mu_" + k}>{mu.name}</Term></b><span className="num small">{Math.round(pct * 100)}%</span></div>
-                <Bar pct={pct} color={st === "ok" ? "var(--ok)" : st === "mid" ? "var(--z3)" : "var(--z5)"} />
+                <Bar pct={pct} color={st === "ok" ? "var(--ok-fill)" : st === "mid" ? "var(--z3)" : "var(--z5)"} />
                 <p className="small muted rsub">{r ? (pct >= 1 ? <><span>준비됨</span><span>마지막 {r.last.slice(5).replace("-", "/")}</span></> : <><span>{fmtT(r.readyAt)} 이후</span><span>회복 {r.need}시간</span></>) : "최근 기록 없음"}</p>
               </div>
             );
@@ -2864,7 +2894,7 @@ function RecoveryTab({ d }) {
           <thead><tr><th>부위</th><th>세트</th><th style={{ width: "40%" }}>10–20세트 기준</th><th>빈도</th></tr></thead>
           <tbody>{Object.entries(weekly).map(([k, v]) => {
             const st = v.sets < 10 ? "low" : v.sets > 20 ? "high" : "ok";
-            return <tr key={k}><td><Term k={"mu_" + k}>{MUSCLES[k].name}</Term></td><td className="num"><b>{fmt(v.sets, 1)}</b></td><td><Bar pct={v.sets / 20} color={st === "ok" ? "var(--ok)" : st === "low" ? "var(--z3)" : "var(--z5)"} /></td><td className={v.days.size < 2 ? "muted" : ""}>{v.days.size}회</td></tr>;
+            return <tr key={k}><td><Term k={"mu_" + k}>{MUSCLES[k].name}</Term></td><td className="num"><b>{fmt(v.sets, 1)}</b></td><td><Bar pct={v.sets / 20} color={st === "ok" ? "var(--ok-fill)" : st === "low" ? "var(--z3)" : "var(--z5)"} /></td><td className={v.days.size < 2 ? "muted" : ""}>{v.days.size}회</td></tr>;
           })}</tbody>
         </table></div>
       </Card>
@@ -2887,14 +2917,14 @@ function RecoveryTab({ d }) {
 }
 
 /* 회복 신체도: 부위 색 = 회복 상태. 누르면 그 부위 이름·위치·회복 */
-const recCol = (pct) => (pct >= 1 ? "var(--ok)" : pct >= 0.7 ? "var(--z3)" : "var(--z5)");
+const recCol = (pct) => (pct >= 1 ? "var(--ok-fill)" : pct >= 0.7 ? "var(--z3)" : "var(--z5)");
 function RecoveryMap({ recovery }) {
   const [pick, setPick] = useState(null);
   const fill = Object.fromEntries(Object.keys(MUSCLES).map((k) => [k, recCol(recovery[k] ? recovery[k].pct : 1)]));
   const r = pick && recovery[pick], t = pick && TERMS["mu_" + pick];
   return <div className="recmap" id="rec-map">
     <BodyMap fill={fill} on={pick} onPick={(k) => setPick(pick === k ? null : k)} />
-    <p className="small muted recmap-leg"><i style={{ background: "var(--ok)" }} />준비됨 <i style={{ background: "var(--z3)" }} />거의 회복 <i style={{ background: "var(--z5)" }} />회복 중 · 부위를 누르면 설명</p>
+    <p className="small muted recmap-leg"><i style={{ background: "var(--ok-fill)" }} />준비됨 <i style={{ background: "var(--z3)" }} />거의 회복 <i style={{ background: "var(--z5)" }} />회복 중 · 부위를 누르면 설명</p>
     {pick && <div className="recmap-pick" id="rec-pick"><b>{t.t}</b> <span className="num">{Math.round((r ? r.pct : 1) * 100)}%</span><p className="small">{t.d}</p></div>}
   </div>;
 }
@@ -5111,6 +5141,8 @@ function App() {
   const mode = !cfg || !sb || localOnly ? "local" : session === undefined ? "checking" : !session ? "auth" : !profile ? "loading" : "server";
   meRef.current = mode === "server" ? { sb, id: userId, role: profile.role } : null;
 
+  const acctTheme = (session?.user?.user_metadata || {}).theme; // 계정에 저장한 화면 모드
+  useEffect(() => { if (userId && !localOnly && !themeSaving && acctTheme && acctTheme !== curTheme()) applyTheme(acctTheme); }, [userId, acctTheme, localOnly]);
   // 간편 로그인 결과: 로그인 실패는 로그인 화면에, 연결 결과는 계정 · 저장 창에 보여 줌
   const [authNote, setAuthNote] = useState(null), [loginNote, setLoginNote] = useState(null);
   const socialDone = (b, signedIn) => {
