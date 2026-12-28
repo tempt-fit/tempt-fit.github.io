@@ -661,6 +661,27 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .agree .legal a{color:var(--accent)}
 .paylist li > span:first-child{min-width:0}
 #tplan-btns{margin-top:8px}
+/* 직원 관리: 급여 설정 · 순서 바꾸기 */
+.paytypes{display:grid;margin-bottom:10px}.paytypes button{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 8px;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font-weight:600;text-align:left;cursor:pointer}
+.paytypes button.on{background:var(--accent-soft);color:var(--gold-hi)}
+.payform{margin:12px 0}
+.paysec{display:grid;grid-template-columns:26px minmax(0,1fr);gap:0 6px;padding:16px 0;border-bottom:1px solid var(--line)}
+.paysec-n{font-size:13px;color:var(--gold);line-height:22px}
+.paysec header{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:22px}.paysec h4{margin:0;font-size:14.5px}
+.paysec p{margin:4px 0 0}.paysec header+.paywon,.paysec p~*{margin-top:12px}.paysec .chips{margin-top:8px}
+.paywon{display:flex;align-items:center;gap:6px;width:170px;max-width:100%;min-width:0}.paywon input{flex:1;min-width:0;width:100%;text-align:right}.paywon i{font-style:normal;flex:none;font-size:13px;color:var(--muted)}
+.payrows{display:grid;gap:8px}.payrow{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.payrow label{flex:0 0 118px;font-size:13.5px}
+.payrow.inc{flex-wrap:nowrap}.payrow.inc label{flex:0 0 78px}.payrow.inc .paywon{width:210px;flex:0 1 210px}.payrow.inc .paywon:has(+select){width:134px;flex:0 1 134px}
+.payunit{width:auto;min-width:68px;flex:none}
+.paygrp{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding-bottom:10px}.paygrp+.paygrp{border-top:1px dashed var(--line);padding-top:10px;margin-top:0!important}
+.payppl,.paygrp-p{min-width:0;max-width:100%;display:flex;align-items:center;gap:6px;font-size:13.5px;white-space:nowrap}.payppl input{width:62px;text-align:right}.paygrp-p .paywon{width:140px;flex:0 1 140px}.payppl input{padding-left:6px;padding-right:6px}@media (max-width:359px){.payppl input{width:46px}}
+.paysum{border:1px solid var(--line);border-radius:8px;padding:12px;margin:10px 0}.paysum p{margin:6px 0 0}
+.paysum-h{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px 10px;margin:12px 0 6px}.paysum-h b{font-size:22px;color:var(--gold-hi)}
+.paysum ul{list-style:none;margin:0;padding:0}.paysum li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}.paysum li b{white-space:nowrap}
+#st-ord{margin:8px 0}@media (min-width:1024px){#staff-tab .mdlist>.card+.card{margin-top:16px}}
+.ordlist{list-style:none;margin:10px 0;padding:0}.ordlist li{display:flex;align-items:center;gap:6px;padding:6px 2px;border-top:1px solid var(--line)}
+.ordlist li.drag{background:var(--accent-soft)}.ordname{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.ordgrip{flex:none;width:40px;height:40px;display:grid;place-items:center;font-size:20px;color:var(--muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 /* ═════ 넓은 화면 (데스크탑 웹, 1024px 이상): 왼쪽 메뉴 + 나란히 보기. 좁은 화면에서는 .pcols 등이 없는 것처럼 동작 ═════ */
 .ptitle{display:none}
 .pcols,.pcol,.duo,.mdsplit,.mdlist,.mdbody{display:contents}

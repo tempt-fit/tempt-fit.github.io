@@ -133,6 +133,7 @@ create table if not exists public.center_staff (
   primary key (center_id, user_id)
 );
 create index if not exists center_staff_user_idx on public.center_staff(user_id);
+alter table public.center_staff add column if not exists sort int;   -- 직원 목록 순서 (관리자가 정함, 비어 있으면 이름순으로 끝에)
 
 create or replace function public.is_master() returns boolean
 language sql stable security definer set search_path = public as $$
@@ -2347,7 +2348,7 @@ begin
   perform set_config('app.admin', '', true);
 end $$;
 
--- 강사 근무 정보 (관리자만 봄, 센터마다 따로): 입사일·근무 형태·근무 시간·담당 종목·자격/경력. 센터에서 빠지면 함께 지워짐
+-- 강사 근무 정보 (관리자만 봄, 센터마다 따로): 입사일·근무 형태(급여 설정의 pay_types 이름)·근무 시간·담당 종목·자격/경력. 센터에서 빠지면 함께 지워짐
 create table if not exists public.staff_info (
   center_id uuid not null,
   trainer_id uuid not null,
@@ -2376,6 +2377,138 @@ begin
 end $$;
 revoke all on function public.save_staff_info(uuid, uuid, jsonb) from public, anon;
 grant execute on function public.save_staff_info(uuid, uuid, jsonb) to authenticated;
+
+-- ───────── 급여 설정 (관리자만 봄) ─────────
+-- 근무 형태(pay_types, 센터마다 따로)에 급여 설정을 두고, 직원은 staff_info.info.work에 적힌 이름의 근무 형태를 따름.
+-- 따로 설정한 직원만 staff_pay에 한 줄이 있음. 급여 금액은 저장하지 않고 앱이 일정·판매 기록으로 계산
+create table if not exists public.pay_types (
+  id uuid primary key default gen_random_uuid(),
+  center_id uuid not null references public.centers(id) on delete cascade,
+  name text not null check (length(trim(name)) between 1 and 20),
+  cfg jsonb not null default '{}'::jsonb,
+  sort int not null default 0,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists pay_types_name_idx on public.pay_types(center_id, lower(trim(name)));
+create table if not exists public.staff_pay (
+  center_id uuid not null,
+  trainer_id uuid not null,
+  cfg jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (center_id, trainer_id),
+  foreign key (center_id, trainer_id) references public.center_staff(center_id, user_id) on delete cascade
+);
+alter table public.pay_types enable row level security;
+alter table public.staff_pay enable row level security;
+revoke all on public.pay_types, public.staff_pay from authenticated, anon;
+grant select on public.pay_types, public.staff_pay to authenticated;
+drop policy if exists pay_types_select on public.pay_types;
+create policy pay_types_select on public.pay_types for select to authenticated using (public.is_center_admin(center_id));
+drop policy if exists staff_pay_select on public.staff_pay;
+create policy staff_pay_select on public.staff_pay for select to authenticated using (public.is_center_admin(center_id));
+-- 설정은 아는 칸만, 범위 안의 숫자로 저장. base 기본급 / inc 인센티브 / tax 세금 공제 / absent 결석 포함 / group 그룹 수업료(출석 인원별) / priv·trial 1:1~1:3 수업료
+create or replace function public.pay_num(v jsonb, hi numeric) returns numeric
+language sql immutable set search_path = public as $$
+  select case when (v #>> '{}') ~ '^\d{1,12}(\.\d{1,6})?$' then least(hi, (v #>> '{}')::numeric) else 0 end;
+$$;
+create or replace function public.pay_clean(j jsonb) returns jsonb
+language sql immutable set search_path = public as $$
+  select jsonb_build_object(
+    'base', trunc(public.pay_num(j->'base', 100000000)),
+    'inc', jsonb_build_object(
+      'on', case when j#>>'{inc,on}' in ('private', 'group') then j#>>'{inc,on}' else 'all' end,
+      'how', case when j#>>'{inc,how}' in ('over', 'total') then j#>>'{inc,how}' else '' end,
+      'min', trunc(public.pay_num(j#>'{inc,min}', 1000000000)),
+      'unit', case when j#>>'{inc,unit}' = 'won' then 'won' else '%' end,
+      'val', case when j#>>'{inc,unit}' = 'won' then trunc(public.pay_num(j#>'{inc,val}', 100000000)) else round(public.pay_num(j#>'{inc,val}', 100), 2) end),
+    'tax', jsonb_build_object('on', coalesce(j#>>'{tax,on}', 'true') <> 'false', 'rate', case when j#>'{tax,rate}' is null then 3.3 else round(public.pay_num(j#>'{tax,rate}', 100), 2) end),
+    'absent', coalesce(j->>'absent', 'true') <> 'false',
+    'group', coalesce((select jsonb_agg(jsonb_build_object('from', trunc(public.pay_num(g->'from', 999)), 'to', trunc(public.pay_num(g->'to', 999)), 'pay', trunc(public.pay_num(g->'pay', 100000000))) order by n)
+      from jsonb_array_elements(case when jsonb_typeof(j->'group') = 'array' then j->'group' else '[]'::jsonb end) with ordinality x(g, n) where n <= 20), '[]'::jsonb),
+    'priv', (select jsonb_object_agg(k, trunc(public.pay_num(j->'priv'->k, 100000000))) from unnest(array['1', '2', '3']) k),
+    'trial', (select jsonb_object_agg(k, trunc(public.pay_num(j->'trial'->k, 100000000))) from unnest(array['1', '2', '3']) k));
+$$;
+-- 새 센터는 정규직·파트타임·대강으로 시작
+create or replace function public.pay_types_seed() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.pay_types (center_id, name, cfg, sort) select new.id, n, public.pay_clean('{}'), i from unnest(array['정규직', '파트타임', '대강']) with ordinality t(n, i);
+  return new;
+end $$;
+drop trigger if exists centers_pay_types on public.centers;
+create trigger centers_pay_types after insert on public.centers for each row execute function public.pay_types_seed();
+insert into public.pay_types (center_id, name, cfg, sort)
+  select c.id, n, public.pay_clean('{}'), i from public.centers c, unnest(array['정규직', '파트타임', '대강']) with ordinality t(n, i)
+  where not exists (select 1 from public.pay_types p where p.center_id = c.id);
+-- 예전에 고른 근무 형태 옮기기: '정규'는 '정규직'으로, 목록에 없는 것(프리랜서 등)은 그 센터의 근무 형태로 추가
+update public.staff_info i set info = jsonb_set(i.info, '{work}', '"정규직"') where i.info->>'work' = '정규'
+  and exists (select 1 from public.pay_types p where p.center_id = i.center_id and p.name = '정규직');
+insert into public.pay_types (center_id, name, cfg, sort)
+  select distinct i.center_id, trim(i.info->>'work'), public.pay_clean('{}'), 100 from public.staff_info i where trim(coalesce(i.info->>'work', '')) <> ''
+  on conflict do nothing;
+
+-- 근무 형태 만들기(pid가 null)·고치기. 이름을 바꾸면 직원 정보의 근무 형태도 같이 바뀜. all_staff면 따로 설정한 직원도 이 설정을 따르게 함
+create or replace function public.save_pay_type(c uuid, pid uuid, nm text, conf jsonb, all_staff boolean default false) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare old text; r uuid;
+begin
+  if not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  nm := trim(coalesce(nm, ''));
+  if length(nm) not between 1 and 20 then raise exception 'name_required'; end if;
+  if pid is null then
+    insert into public.pay_types (center_id, name, cfg, sort) select c, nm, public.pay_clean(conf), coalesce(max(sort), 0) + 1 from public.pay_types where center_id = c returning id into r;
+    return r;
+  end if;
+  select name into old from public.pay_types where id = pid and center_id = c for update;
+  if old is null then raise exception 'not_allowed'; end if;
+  update public.pay_types set name = nm, cfg = public.pay_clean(conf), updated_at = now() where id = pid;
+  if old <> nm then update public.staff_info set info = jsonb_set(info, '{work}', to_jsonb(nm)), updated_at = now() where center_id = c and info->>'work' = old; end if;
+  if all_staff then
+    delete from public.staff_pay p using public.staff_info i, public.center_staff s
+      where p.center_id = c and i.center_id = c and i.trainer_id = p.trainer_id and i.info->>'work' = nm and s.center_id = c and s.user_id = p.trainer_id
+        and (s.role <> 'admin' or s.user_id = auth.uid() or public.is_master());   -- 다른 관리자의 급여는 마스터만
+  end if;
+  return pid;
+end $$;
+create or replace function public.delete_pay_type(pid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare t public.pay_types;
+begin
+  select * into t from public.pay_types where id = pid;
+  if t.id is null or not public.is_center_admin(t.center_id) then raise exception 'not_allowed'; end if;
+  if exists (select 1 from public.staff_info where center_id = t.center_id and info->>'work' = t.name) then raise exception 'pay_type_in_use'; end if;
+  if (select count(*) from public.pay_types where center_id = t.center_id) <= 1 then raise exception 'last_pay_type'; end if;
+  delete from public.pay_types where id = pid;
+end $$;
+-- 직원 한 명만 따로 설정. conf가 null이면 근무 형태 설정을 다시 따름
+create or replace function public.save_staff_pay(c uuid, tid uuid, conf jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare r text;
+begin
+  select s.role into r from public.center_staff s where s.center_id = c and s.user_id = tid;
+  if r is null or not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  if r = 'admin' and tid <> auth.uid() and not public.is_master() then raise exception 'master_only'; end if;
+  if conf is null or jsonb_typeof(conf) = 'null' then delete from public.staff_pay where center_id = c and trainer_id = tid; return; end if;
+  insert into public.staff_pay (center_id, trainer_id, cfg) values (c, tid, public.pay_clean(conf))
+    on conflict (center_id, trainer_id) do update set cfg = excluded.cfg, updated_at = now();
+end $$;
+-- 직원 목록 순서: 보낸 순서대로. 빠진 직원과 새 직원은 순서 없이(null) 이름순으로 끝에
+create or replace function public.save_staff_order(c uuid, ids uuid[]) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_center_admin(c) then raise exception 'not_allowed'; end if;
+  update public.center_staff s set sort = array_position(ids, s.user_id) where s.center_id = c;
+end $$;
+do $$ declare f text; begin
+  foreach f in array array['pay_num(jsonb, numeric)', 'pay_clean(jsonb)', 'pay_types_seed()'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  end loop;
+  foreach f in array array['save_pay_type(uuid, uuid, text, jsonb, boolean)', 'delete_pay_type(uuid)', 'save_staff_pay(uuid, uuid, jsonb)', 'save_staff_order(uuid, uuid[])'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
 
 -- 강사 프로필(profiles.tprofile, 연결된 회원에게 보임): 본인과 센터 관리자가 함께 고침. 관리자끼리는 못 고치고 마스터는 모두
 create or replace function public.can_edit_trainer(tid uuid) returns boolean
