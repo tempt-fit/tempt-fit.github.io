@@ -311,8 +311,9 @@ async function overflowCheck(p, tag) {
 
   // 회원: 빈 칸 → 수업 일정 요청 (강사 고르기)
   await M.click(".calbar .seg >> text=일간"); await M.click("#cal-now");
-  const d3 = addD(3);
-  for (let i = 0; i < 3; i++) await M.click('button[aria-label="다음"]');
+  let n3 = 3; while ((await q1("select 1 from schedules where status <> 'canceled' and starts_at = $1", [at(addD(n3), "19:00")])).length) n3++; // 앞에서 만든 요일 반복 수업과 겹치지 않는 날
+  const d3 = addD(n3);
+  for (let i = 0; i < n3; i++) await M.click('button[aria-label="다음"]');
   await M.click(`[data-slot="${d3} 19:00"]`); await M.waitForSelector("#req-book");
   await M.click('#rb-trainers [data-t="코치K"]').catch(() => {});
   await M.click("#rb-send"); await wait(900);
