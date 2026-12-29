@@ -4748,7 +4748,7 @@ function ProductAdmin() {
   const row = (p) => <li key={p.id} data-product={p.name} className={p.active ? "" : "used"}>
     {f && f.id === p.id ? form : <>
       <button type="button" className="mrow prow" aria-expanded={open === p.id} onClick={() => { setAsk(null); setOpen(open === p.id ? null : p.id); }}>
-        <span className="mname">{p.name}{!p.active && <span className="pill ml1">판매 중지</span>}</span><span className="mlast"><b className="gold">{p.price == null ? "가격 미정" : won(shareSum(p) != null ? shareSum(p) : p.price)}</b><i className="chev" aria-hidden="true">⌄</i></span>
+        <span className="mname">{p.name}{!p.active && <> <span className="pill">판매 중지</span></>}</span><span className="mlast"><b className="gold">{p.price == null ? "가격 미정" : won(shareSum(p) != null ? shareSum(p) : p.price)}</b><i className="chev" aria-hidden="true">⌄</i></span>
         <span className="muted small">{p.total}회 · 기한 {p.days}일{p.share ? " · " + shareText(p) : ""}{used(p.id) ? ` · 판매 ${used(p.id)}건` : ""}</span></button>
       {open === p.id && <div className="prowx">{(p.share || p.note) && <p className="small muted">{[prodLine(p), p.note].filter(Boolean).join(" · ")}</p>}
         {ask === p.id ? <span className="row wrap"><span className="small">상품을 지워요. 이미 판매한 회원의 상품은 남아요.</span><button className="btn danger small" disabled={busy} onClick={async () => { await run(() => srv.sb.from("products").delete().eq("id", p.id)); setAsk(null); }}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
