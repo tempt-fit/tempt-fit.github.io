@@ -1561,7 +1561,8 @@ const TERMS = {
   mu_triceps: { t: "삼두 (위팔 세갈래근)", d: "위팔 뒤쪽 근육으로, 팔 굵기의 절반 이상을 차지해요. 팔꿈치를 펼 때 써요(푸시다운·딥스·벤치프레스 보조)." },
   mu_forearms: { t: "전완 (팔꿈치 아래 팔)", d: "팔꿈치와 손목 사이 근육이에요. 무언가를 꽉 쥐거나 손목을 굽히고 펼 때 써요(리스트 컬·데드행·파머스 워크)." },
   mu_quads: { t: "대퇴사두 (허벅지 앞쪽)", d: "허벅지 앞쪽의 네 갈래 근육이에요. 무릎을 펼 때 써요(스쿼트·런지·레그 익스텐션)." },
-  mu_hamstrings: { t: "햄스트링 (허벅지 뒤쪽)", d: "허벅지 뒤쪽 근육이에요. 무릎을 굽히고 상체를 세울 때 써요(데드리프트·레그 컬)." },
+  mu_hamstrings: { t: "햄스트링 (허벅지 뒤쪽)", d: "허벅지 뒤쪽의 세 근육(대퇴이두근·반건양근·반막양근)을 묶어 부르는 이름이에요. 무릎을 굽히고 상체를 세울 때 써요(데드리프트·레그 컬).",
+    why: ["왜 햄스트링만 영어인가요?", "한 근육이 아니라 세 근육의 묶음이라, ‘대퇴사두’처럼 짧게 굳은 우리말 이름이 없어요. ‘넓적다리뒤근육’ 같은 의학 용어는 있지만 책마다 이름이 달라서, 운동할 때 가장 널리 통하는 ‘햄스트링’으로 적었어요."] },
   mu_adductors: { t: "내전근 (허벅지 안쪽)", d: "허벅지 안쪽 근육이에요. 벌린 다리를 모으고 골반을 잡아 줄 때 써요(힙 어덕션·스모 스쿼트·스모 데드리프트)." },
   mu_glutes: { t: "둔근 (엉덩이 근육)", d: "엉덩이 근육이에요. 다리를 뒤로 밀고 골반을 세울 때 써요(힙 쓰러스트·스쿼트·데드리프트)." },
   mu_calves: { t: "종아리 (비복근·가자미근)", d: "무릎 아래 다리 뒤쪽 근육이에요. 발끝으로 설 때 써요(카프 레이즈·걷기·달리기)." },
@@ -1570,6 +1571,8 @@ const TERMS = {
   bulk: { t: "벌크업", d: "근육을 빨리 늘리려고 하루 소비 열량보다 넉넉히(약 15%) 더 먹는 방법이에요. 근육과 함께 체지방도 어느 정도 늘어요." },
   ketoflu: { t: "키토 플루", d: "키토제닉 식단 초기에 생기는 두통·피로·무기력 같은 증상이에요. 물과 전해질을 챙기면 줄어요." },
 };
+/* 이름을 왜 이렇게 적었는지 (TERMS의 why: [질문, 답]). 말풍선·회복 신체도·부위 설명 목록이 같이 씀 */
+const TermWhy = ({ why }) => (why ? <span className="termwhy"><b>{why[0]}</b>{why[1]}</span> : null);
 /* 문자열 속 용어 자동 표시: 긴 것부터, 문자열마다 용어당 첫 번째만 */
 const TERM_TOKENS = [
   ["Katch-McArdle", "katch"], ["Mifflin", "mifflin"], ["Karvonen", "karvonen"], ["Tanaka", "tanaka"], ["VO2max", "vo2"],
@@ -1623,6 +1626,12 @@ function Term({ k, children }) {
     window.addEventListener("scroll", close, true); window.addEventListener("resize", close);
     return () => { window.removeEventListener("term-open", other); document.removeEventListener("pointerdown", outside, true); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
   }, [pos]);
+  // 설명이 길어 위·아래 어느 쪽에도 다 안 들어가면 화면 안으로 옮김
+  React.useLayoutEffect(() => {
+    if (!pos || !pop.current) return;
+    const r = pop.current.getBoundingClientRect(), vh = window.innerHeight;
+    if (r.top < 8 || r.bottom > vh - 8) { const top = Math.max(8, Math.min(r.top, vh - r.height - 8)); if (top !== pos.top) setPos({ ...pos, top, bottom: null }); }
+  }, [pos]);
   useBack(() => setPos(null), !!pos);
   if (!info) return children;
   const toggle = (e) => {
@@ -1630,7 +1639,7 @@ function Term({ k, children }) {
     if (pos) { setPos(null); return; }
     const r = ref.current.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight, w = Math.min(300, vw - 24);
     const left = Math.max(12, Math.min(vw - w - 12, r.left + r.width / 2 - w / 2));
-    const need = k.startsWith("mu_") ? 330 : 190, below = r.bottom + need < vh || r.top < need + 10;
+    const need = (k.startsWith("mu_") ? 330 : 190) + (info.why ? 180 : 0), below = r.bottom + need < vh || r.top < need + 10;
     setPos({ left, w, top: below ? r.bottom + 8 : null, bottom: below ? null : vh - r.top + 8 });
     window.dispatchEvent(new CustomEvent("term-open", { detail: id }));
   };
@@ -1640,7 +1649,7 @@ function Term({ k, children }) {
     {pos && ReactDOM.createPortal(
       <div ref={pop} className="termpop" role="dialog" aria-label={info.t} onClick={(e) => e.stopPropagation()}
         style={{ left: pos.left, width: pos.w, top: pos.top ?? "auto", bottom: pos.bottom ?? "auto" }}>
-        <b>{info.t}</b>{k.startsWith("mu_") && MUSCLES[k.slice(3)] && <BodyMap small on={k.slice(3)} fill={{ [k.slice(3)]: "var(--fill)" }} />}<p>{info.d}</p>
+        <b>{info.t}</b>{k.startsWith("mu_") && MUSCLES[k.slice(3)] && <BodyMap small on={k.slice(3)} fill={{ [k.slice(3)]: "var(--fill)" }} />}<p>{info.d}</p><TermWhy why={info.why} />
         <a href={webUrl("guide/glossary.html#" + k)} onClick={(e) => { e.preventDefault(); setPos(null); openDoc("guide/glossary.html#" + k); }}>자세한 설명 보기 ›</a>
       </div>, document.body)}
   </>);
@@ -2940,7 +2949,7 @@ function RecoveryTab({ d }) {
           })}
         </div>
         <details className="mudesc" id="mu-desc"><summary>부위 이름이 낯설다면 · 어디에 있는 근육인지 보기</summary>
-          <ul className="list small">{Object.keys(MUSCLES).map((k) => <li key={k}><b>{TERMS["mu_" + k].t}</b> {TERMS["mu_" + k].d}</li>)}</ul>
+          <ul className="list small">{Object.keys(MUSCLES).map((k) => <li key={k}><b>{TERMS["mu_" + k].t}</b> {TERMS["mu_" + k].d}<TermWhy why={TERMS["mu_" + k].why} /></li>)}</ul>
         </details>
       </Card>
 
@@ -2982,7 +2991,7 @@ function RecoveryMap({ recovery }) {
   return <div className="recmap" id="rec-map">
     <BodyMap fill={fill} on={pick} onPick={(k) => setPick(pick === k ? null : k)} />
     <p className="small muted recmap-leg"><i style={{ background: "var(--ok-fill)" }} />준비됨 <i style={{ background: "var(--z3)" }} />거의 회복 <i style={{ background: "var(--z5)" }} />회복 중 · 부위를 누르면 설명</p>
-    {pick && <div className="recmap-pick" id="rec-pick"><b>{t.t}</b> <span className="num">{Math.round((r ? r.pct : 1) * 100)}%</span><p className="small">{t.d}</p></div>}
+    {pick && <div className="recmap-pick" id="rec-pick"><b>{t.t}</b> <span className="num">{Math.round((r ? r.pct : 1) * 100)}%</span><p className="small">{t.d}</p><TermWhy why={t.why} /></div>}
   </div>;
 }
 

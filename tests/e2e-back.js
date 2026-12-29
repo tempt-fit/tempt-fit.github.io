@@ -77,6 +77,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   ok((await page.$eval("#docview iframe", (f) => f.getAttribute("src"))) === "guide/glossary.html#mu_quads", "자세한 설명 보기 → 앱 안 용어집 창 (밖으로 안 나감)");
   await back(); ok(!(await page.$("#docview")), "뒤로: 용어집 창 닫힘, 보던 화면 그대로");
   ok((await cur()) === "stats", "용어집 닫은 뒤 분석 탭 그대로");
+  // 햄스트링: 왜 영어로 적는지. 큰 화면·작은 화면, 위·아래 어디서 눌러도 말풍선이 화면 안에 다 보임
+  const ham = page.locator('[data-term="mu_hamstrings"]').first();
+  for (const [w, h] of [[440, 956], [320, 640]]) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const at of ["start", "center", "end"]) {
+      await ham.evaluate((n, b) => n.scrollIntoView({ block: b }), at); await wait(300);
+      await ham.evaluate((n) => n.click()); await page.waitForSelector(".termpop .termwhy"); await wait(150);
+      const t = await page.textContent(".termpop"), b = await page.$eval(".termpop", (n) => { const r = n.getBoundingClientRect(); return [r.top, r.bottom, r.left, r.right].map(Math.round); });
+      ok(t.includes("왜 햄스트링만 영어인가요?") && t.includes("반건양근") && b[0] >= 0 && b[1] <= h && b[2] >= 0 && b[3] <= w, `햄스트링 말풍선: 영어로 적는 이유, 화면 안에 다 보임 ${w}px ${at} ${b}`);
+      await page.screenshot({ path: `${SHOTS}/term-ham-${w}-${at}.png` });
+      await ham.evaluate((n) => n.click()); await wait(100);
+    }
+  }
+  await page.setViewportSize({ width: 440, height: 956 });
+  await page.click('#rec-map [data-mu="hamstrings"] path'); await page.waitForSelector("#rec-pick .termwhy");
+  ok(true, "회복 신체도에서 햄스트링을 눌러도 같은 설명");
   await page.click('#rec-map [data-mu="glutes"] path'); await page.waitForSelector("#rec-pick");
   ok((await page.textContent("#rec-pick")).includes("엉덩이"), "회복 신체도: 부위 누르면 이름·위치 설명");
   ok((await page.$$("#rec-map .bm-mu")).length === 15, "회복 신체도: 앞 8·뒤 7 부위 (12개 부위)");
