@@ -21,6 +21,9 @@
 - 항목을 더할 때: `schema.sql`의 `perm_keys`와 `app.jsx`의 `PERM_TABS`에 같은 이름으로 넣고, 서버 규칙(17번 구역 또는 해당 함수)과 화면의 `may()`를 같이 고칩니다. 두 목록이 같은지는 `e2e-perm.js`가 봅니다.
 - 분석·소진률과 회원의 '담당 강사 프로필 보기'는 다른 화면에도 쓰는 자료라 메뉴와 화면만 숨기고, 나머지는 서버에서도 막습니다.
 
+### 급여 가리기
+급여 금액과 설정은 계정마다 정한 급여 비밀번호(`pay_locks`, 암호화)를 넣은 로그인(`pay_opens`)에만 서버가 보냅니다(`pay_open()`). 화면에서는 급여가 나오는 곳을 모두 `PayGate`로 감쌉니다.
+
 ## 폴더
 - `app/app.jsx`, `app/head.html`: 앱 소스. `npm ci && npm run build` → `index.html`
 - `supabase/schema.sql`: 서버 전체 (여러 번 실행해도 됨). `supabase/functions`: 결제·푸시·구글 캘린더 등 (켜지 않아도 앱은 동작)

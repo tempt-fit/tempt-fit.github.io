@@ -19,6 +19,8 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const q1 = async (sql, a) => (await pool.query(sql, a)).rows;
 let passed = 0; const errors = [];
 const ok = (c, m) => { if (!c) throw new Error("FAIL: " + m); passed++; console.log("✓", m); };
+// 급여 화면은 급여 비밀번호로 열어야 보임 (e2e-pay에서 자세히 시험)
+const unlock = async (p) => { await p.waitForSelector("#pay-pin, #pay-hide"); if (await p.$("#pay-hide")) return; if (await p.$("#pay-login")) { await p.fill("#pay-login", "secret12"); await p.fill("#pay-pin2", "2580"); } await p.fill("#pay-pin", "2580"); await p.click("#pay-key-ok"); await p.waitForSelector("#pay-hide"); };
 const ID = Object.fromEntries(["master", "adminA", "trA", "trA2", "trB", "mem", "solo", "indie", "adminB"].map((k, i) => [k, `00000000-0000-0000-0000-00000000000${i + 1}`]));
 const PHONE = { width: 440, height: 956 }, DESK = { width: 1440, height: 900 };
 
@@ -79,6 +81,7 @@ const off = (...ks) => Object.fromEntries(ks.map((k) => [k, false]));
   await pool.query("insert into products(id,center_id,name,total) values ('pm_p',$1,'PT 10회',10) on conflict do nothing", [A]);
   await pool.query("insert into packages(id,trainer_id,member_id,total,starts_on,expires_on,product_name) values ('pm_k',$1,'m1',10,'2020-01-01','2099-01-01','PT') on conflict do nothing", [ID.trA]);
   await pool.query("set session_replication_role = replica"); await pool.query("insert into schedules(id,trainer_id,member_id,kind,starts_at) values ('pm_s',$1,'m1','lesson',date_trunc('hour', now()) + interval '1 day') on conflict do nothing", [ID.trA]); await pool.query("set session_replication_role = origin");
+  await q1("update auth.users set encrypted_password = crypt('secret12', gen_salt('bf', 4))"); await q1("delete from pay_opens"); await q1("delete from pay_locks");
   const b = await chromium.launch();
 
   // 1. 마스터: 항목이 서버와 같고, 끄면 저장됨
@@ -95,7 +98,7 @@ const off = (...ks) => Object.fromEntries(ks.map((k) => [k, false]));
   ok((await p.textContent('[data-perm-tab="회원 관리 › 운동"] .permhead')).includes("기록 보기, 기록 추가"), "접어도 꺼진 항목이 보임"); await man(p, "trA"); ok(!(await p.isChecked('[data-perm="work.view"] input')), "한 사람: 기본값을 따름");
   ok(!(await has(p, "#perm-people .tag")), "따로 설정 전에는 표시 없음"); await flip(p, "work.view"); ok(await has(p, '[data-perm="work.view"] .tag') && (await p.textContent('#perm-people [data-who="trA"]')).includes("따로 설정"), "따로 설정 표시"); await both(p, "권한 한 사람");
   const pay0 = await p.isChecked('[data-perm="pay"] input'); await flip(p, "pay"); ok((await q1("select show_pay s from staff_info where trainer_id=$1 and center_id=$2", [ID.trA, A]))[0].s === !pay0, "급여 보이기를 권한 관리에서 바꿈");
-  await tab(p, "staff"); await p.click('#staff-tab > .seg button:has-text("급여 설정")'); await p.waitForSelector("#pay-show"); ok(await p.isChecked('[data-show="trA"] input') === !pay0, "급여 설정에도 같은 값");
+  await tab(p, "staff"); await p.click('#staff-tab > .seg button:has-text("급여 설정")'); await unlock(p); await p.waitForSelector("#pay-show"); ok(await p.isChecked('[data-show="trA"] input') === !pay0, "급여 설정에도 같은 값");
   await p.click('[data-show="trA"] input'); await wait(900); await tab(p, "admin"); await p.waitForSelector("#perm-rows"); ok((await p.textContent('#perm-rows [data-row="강사"]')).includes("따로 설정 1명") && (await p.textContent('#perm-rows [data-row="강사"]')).includes("꺼짐"), "목록에 꺼진 수와 따로 설정한 사람 수"); await row(p, "강사"); await man(p, "trA"); ok(await p.isChecked('[data-perm="pay"] input') === pay0, "급여 설정에서 바꾸면 권한 관리에도 같은 값");
   let t = await login(b, "trA"), t2 = await login(b, "trA2");
   await tab(t, "member"); await tab(t2, "member"); ok((await segs(t, "#sub-member")).includes("운동") && !(await segs(t2, "#sub-member")).includes("운동"), "한 사람만 켠 강사는 운동이 보이고 다른 강사는 안 보임");
@@ -125,7 +128,7 @@ const off = (...ks) => Object.fromEntries(ks.map((k) => [k, false]));
   await tab(p, "products"); ok(!(await has(p, "#products-tab > .seg")) && !(await has(p, "#prod-new")) && !(await has(p, "#cat-new")) && (await p.textContent("#products-tab")).includes("PT 10회") && !(await has(p, '[aria-label="상품 삭제"]')), "관리자 상품 관리: 레슨 상품을 끄면 상품 생성이 바로 열리고 추가·삭제 없음");
   await tab(p, "staff"); await p.click('[data-staff="trA"] .mrow'); await p.waitForSelector("#st-off"); ok(!(await has(p, "#staff-tab > .seg")) && !(await has(p, "#trainer-code")) && !(await has(p, "#st-save")) && !(await has(p, "#st-assign")) && !(await p.textContent("#st-part")).includes("급여") && await p.isDisabled("#st-name"), "관리자 직원 관리: 보기만"); await p.screenshot({ path: SHOTS + "/관리자-직원.png" });
   await set("admin", off("staff.edit")); await p.reload(); await p.waitForSelector("nav.nav"); await wait(400); await tab(p, "staff"); await p.click('[data-staff="trA"] .mrow'); await p.click("#st-out"); ok(await has(p, "#st-save") && (await p.textContent("#st-save")) === "강사 해제", "정보 수정을 꺼도 센터에서 해제는 됨");
-  await set("admin", off("wage.edit")); await p.reload(); await p.waitForSelector("nav.nav"); await wait(400); await tab(p, "staff"); await p.click('#staff-tab > .seg button:has-text("급여 설정")'); await p.waitForSelector("#pay-types"); ok(!(await has(p, "#pay-save")) && !(await has(p, "#pay-new")) && await p.isDisabled("#pay-base"), "관리자 급여 설정: 보기만"); await p.context().close(); await set("admin", null);
+  await set("admin", off("wage.edit")); await p.reload(); await p.waitForSelector("nav.nav"); await wait(400); await tab(p, "staff"); await p.click('#staff-tab > .seg button:has-text("급여 설정")'); await unlock(p); await p.waitForSelector("#pay-types"); ok(!(await has(p, "#pay-save")) && !(await has(p, "#pay-new")) && await p.isDisabled("#pay-base"), "관리자 급여 설정: 보기만"); await p.context().close(); await set("admin", null);
 
   // 3-1. 직책: 여러 개 만들고, 직책 권한을 정하고, 사람별 설정이 먼저
   p = await login(b, "adminA"); await tab(p, "admin"); await p.waitForSelector("#perm-rows"); ok((await p.textContent("#perm-add")) === "추가+", "직책 옆에 글자로 추가+");

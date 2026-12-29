@@ -121,6 +121,23 @@ no("표에 바로 쓰기", "adminA", "update staff_info set info='{}'", "permiss
 check("해제하면 근무 정보도 지워짐", ok("해제+정보", "adminA", f"select save_staff('{U['trA']}','','member','','')", "select count(*) from staff_info").strip(), "0")
 sql("delete from staff_info")
 print("3-1. 급여 설정과 직원 순서")
+sql("update auth.users set encrypted_password = crypt('login-' || right(id::text, 1), gen_salt('bf', 4))")
+one = lambda who, q, sid="": as_(who, f"set local request.jwt.claims = '{{\"session_id\":\"{sid}\"}}'", q, keep=True)[0]
+see = "select (select count(*) from pay_types)"
+check("가려짐: 관리자도 급여 설정이 안 옴", one("adminA", see), "0"); check("가려져도 근무 형태 이름은 옴", one("adminA", f"select string_agg(name, ',' order by sort) from pay_type_names('{A}')"), "정규직,파트타임,대강")
+check("다른 센터·강사에게는 이름도 안 옴", one("adminB", f"select count(*) from pay_type_names('{A}')") + one("trA", f"select count(*) from pay_type_names('{A}')"), "00")
+no("가려진 채 근무 형태 저장", "adminA", f"select save_pay_type('{A}',null,'몰래','{{}}',false)", "pay_locked"); no("가려진 채 직원 급여 계산", "adminA", f"select staff_pay_calc('{A}','{U['trA']}','2026-12')", "pay_locked"); no("가려진 채 직원 급여 저장", "adminA", f"select save_staff_pay('{A}','{U['trA']}','{{}}')", "pay_locked")
+no("가려진 채 근무 형태 지우기", "adminA", f"select delete_pay_type('{sql(f"select id from pay_types where center_id='{A}' limit 1")}')", "pay_locked")
+check("정하기 전 상태", one("adminA", "select pay_lock()"), '{"set": false, "login": true}'); check("정하기 전에는 못 엶", one("adminA", "select pay_unlock('1234')"), "none")
+check("로그인 비밀번호가 틀리면 못 정함", one("adminA", "select pay_lock_set('x','1234')"), "wrong"); check("숫자 4~8자리만", one("adminA", "select pay_lock_set('login-2','12a4')") + one("adminA", "select pay_lock_set('login-2','123')"), "formatformat")
+check("정하면 열림", one("adminA", "select pay_lock_set('login-2','1234')", "s1"), "ok"); check("그 로그인에서만 보임", one("adminA", see, "s1") + one("adminA", see, "s2"), "30")
+check("비밀번호는 암호화", sql("select hash like '$2a$%' from pay_locks"), "t"); no("비밀번호 표는 못 읽음", "adminA", "select * from pay_locks", "permission denied"); no("열림 표에 바로 쓰기", "adminA", f"insert into pay_opens values ('{U['adminA']}','',now() + interval '1 day')", "permission denied"); no("횟수 함수 바로 부르기", "adminA", "select pay_miss()", "permission denied")
+check("맞는 비밀번호로 다른 기기 열기", one("adminA", "select pay_unlock('1234')", "s2") + one("adminA", see, "s2"), "ok3"); one("adminA", "select pay_lock()", "s2"); check("가리면 그 로그인만 닫힘", one("adminA", see, "s1") + one("adminA", see, "s2"), "30")
+check("비밀번호를 바꾸면 다른 기기는 가려짐", one("adminA", "select pay_lock_set('login-2','5678')", "s2") + one("adminA", see, "s1") + one("adminA", see, "s2"), "ok03"); sql("update pay_opens set until = now() - interval '1 second'"); check("시간이 지나면 가려짐", one("adminA", see, "s2"), "0")
+check("다섯 번 틀리면 막힘", ",".join(one("adminA", "select pay_unlock('0000')") for _ in range(5)), "wrong,wrong,wrong,wrong,blocked"); check("막힌 동안은 맞아도 안 열림", one("adminA", "select pay_unlock('5678')") + one("adminA", "select pay_lock_set('login-2','5678')"), "blockedblocked")
+sql("update pay_locks set block_until = now() - interval '1 second'"); check("5분 뒤 다시 열림", one("adminA", "select pay_unlock('5678')"), "ok")
+sql(f"update auth.users set encrypted_password = null where id = '{U['trA2']}'"); check("간편 로그인만 쓰는 계정", one("trA2", "select pay_lock()") + one("trA2", "select pay_lock_set('','1234')"), '{"set": false, "login": false}no_login')
+sql("delete from pay_locks"); sql("delete from pay_opens"); sql("insert into pay_opens select id, '', now() + interval '1 day' from auth.users")   # 아래 시험은 연 상태로
 names = "select string_agg(name, ',' order by sort, created_at) from pay_types"
 check("센터마다 기본 근무 형태 셋", as_("adminA", names)[0], "정규직,파트타임,대강")
 for k in ("trA", "trA2", "mem", "solo"): check(f"{k}: 급여 설정 안 보임", as_(k, "select (select count(*) from pay_types) + (select count(*) from staff_pay)")[0], "0")
@@ -159,7 +176,7 @@ no("계산 함수 바로 부르기", "trA", f"select pay_calc('{A}','{U['trA']}'
 ok("급여 보이기 켜기", "adminA", f"select save_pay_visible('{A}','{U['trA']}',true)", keep=True)
 check("강사: 켜면 세전·세후", as_("trA", mp)[0], "1/true/130000/125710"); check("관리자 계산과 같음", as_("adminA", f"select (r->>'gross') || '/' || (r->>'net') from staff_pay_calc('{A}','{U['trA']}',{month}) r")[0], "130000/125710")
 check("켜도 급여 설정 표는 안 보임", as_("trA", "select (select count(*) from pay_types) + (select count(*) from staff_pay) + (select count(*) from staff_info)")[0], "0")
-check("다른 강사는 그대로 꺼짐", as_("trA2", mp)[0], "0/false/-/-"); check("회원은 아무것도 없음", as_("mem", "select count(*) from my_pay()")[0], "0")
+check("강사: 켜져 있어도 가려져 있으면 금액이 안 옴", one("trA", mp, "닫힘"), "1/true/-/-"); check("다른 강사는 그대로 꺼짐", as_("trA2", mp)[0], "0/false/-/-"); check("회원은 아무것도 없음", as_("mem", "select count(*) from my_pay()")[0], "0")
 ok("근무 정보를 고쳐도 보이기는 그대로", "adminA", work("trA", "대타"), keep=True); check("보이기 그대로", as_("trA", mp)[0], "1/true/130000/125710")
 ok("모두 끄기", "adminA", f"select save_pay_visible('{A}',null,false)", keep=True); check("끄면 다시 횟수만", as_("trA", mp)[0], "1/false/-/-")
 sql("update schedules set kind = 'bonus' where id = 'pay1'"); check("보강은 안 셈", as_("trA", mp)[0], "0/false/-/-")

@@ -968,6 +968,7 @@ function errMsg(e) {
   if (/need_time/.test(s)) return "시각을 정해 주세요.";
   if (/member_only/.test(s)) return "회원 계정만 할 수 있어요.";
   if (/title_taken|center_titles_center_id_name/.test(s)) return "같은 이름의 직책이 이미 있어요.";
+  if (/pay_locked/.test(s)) return "급여가 다시 가려졌어요. 급여 비밀번호를 넣어 주세요.";
   if (/pay_types_name_idx/.test(s)) return "같은 이름의 근무 형태가 이미 있어요.";
   if (/pay_type_in_use/.test(s)) return "이 근무 형태인 직원이 있어요. 직원 정보에서 먼저 바꿔 주세요.";
   if (/last_pay_type/.test(s)) return "근무 형태는 하나 이상 있어야 해요.";
@@ -4654,6 +4655,7 @@ function useAdminCalls() {
     setBusy(true); setErr("");
     await srv.flush();
     const { data, error } = await srv.sb.rpc(fn, args);
+    if (error && /pay_locked/.test(error.message || "")) payClose(srv.sb);
     if (error) setErr(/self_role/.test(error.message || "") ? "내 계정의 관리자 직책은 여기서 바꿀 수 없어요." : errMsg(error)); else await srv.reload();
     setBusy(false); return error ? null : data == null || data === "" ? true : data; // 반환값 없는 함수는 빈 값이 와서 true로
   };
@@ -4798,6 +4800,77 @@ function PickMembers({ members, who, busy, onAssign, onClose }) {
   );
 }
 
+/* ───────── 급여 가리기 ─────────
+   급여 금액이 나오는 곳(급여 설정, 직원의 급여, 강사 본인의 세전·세후)은 모두 PayGate 안에. 급여 비밀번호를 넣어야 서버가 금액을 보냄(pay_open).
+   앱을 새로 열거나, 다른 탭으로 가거나, 3분 동안 쓰지 않으면 다시 가림. 상태는 이 화면에서 하나만 두고 모든 곳이 같이 씀 */
+const PAY_IDLE = 3 * 60000, PAY_MAX = 115 * 60000; // PAY_MAX: 서버가 닫는 2시간보다 조금 짧게
+const payLock = { uid: null, st: null, subs: new Set(), gates: 0, last: 0, at: 0 }; // st: null(확인 중) · "bad" · { set, login, open }
+const paySt = (st) => { payLock.st = st; payLock.subs.forEach((f) => f()); };
+async function payClose(sb) {
+  const was = payLock.st;
+  if (was && was.open) paySt({ ...was, open: false });
+  const uid = payLock.uid, { data, error } = await sb.rpc("pay_lock");
+  if (uid !== payLock.uid || (payLock.st && payLock.st.open)) return;
+  if (!error) paySt({ ...data, open: false }); else if (!was) paySt("bad");
+}
+const payOpened = () => { payLock.at = payLock.last = Date.now(); paySt({ ...payLock.st, set: true, open: true }); };
+function usePayLock() {
+  const { srv } = useStore(), [, bump] = useState(0), uid = srv.user.id;
+  useEffect(() => {
+    const f = () => bump((n) => n + 1); payLock.subs.add(f);
+    if (payLock.uid !== uid) { payLock.uid = uid; payLock.st = null; payClose(srv.sb); }
+    return () => { payLock.subs.delete(f); };
+  }, [uid]);
+  return payLock.uid === uid ? payLock.st : null;
+}
+function PayGate({ inline, children }) {
+  const { srv } = useStore(), st = usePayLock(), open = !!(st && st.open);
+  useEffect(() => {
+    if (!open) return;
+    payLock.gates++;
+    const chk = () => { const n = Date.now(); if (n - payLock.last > PAY_IDLE || n - payLock.at > PAY_MAX) { payClose(srv.sb); return; } };
+    const hit = () => { chk(); payLock.last = Date.now(); }, on = ["pointerdown", "pointermove", "keydown", "wheel", "touchmove"], t = setInterval(chk, 5000);
+    on.forEach((e) => window.addEventListener(e, hit, { passive: true })); document.addEventListener("visibilitychange", chk);
+    return () => {
+      clearInterval(t); on.forEach((e) => window.removeEventListener(e, hit)); document.removeEventListener("visibilitychange", chk);
+      payLock.gates--; setTimeout(() => { if (!payLock.gates && payLock.st && payLock.st.open) payClose(srv.sb); }, 1500); // 급여 화면끼리 옮겨 갈 때는 그대로
+    };
+  }, [open]);
+  if (open) return <><div className="paybar"><span className="small muted">다른 탭으로 가거나 3분 동안 쓰지 않으면 가려져요.</span><button type="button" className="textbtn" id="pay-hide" onClick={() => payClose(srv.sb)}>지금 가리기</button></div>{children}</>;
+  const body = !st ? <p className="small muted">불러오는 중…</p> : st === "bad" ? <p className="small errtxt">급여를 열 수 있는지 확인하지 못했어요. <button type="button" className="linkbtn" onClick={() => payClose(srv.sb)}>다시 시도</button></p> : <PayKey st={st} />;
+  return inline ? <div className="paykey in">{body}</div> : <Card title="급여는 가려져 있어요"><div className="paykey">{body}</div></Card>;
+}
+// 급여 비밀번호 넣기 · 처음 정하기 · 바꾸기. 숫자만 받고 브라우저가 저장하거나 채우지 않게 함 (사무실 PC에서 저절로 열리지 않도록)
+const PinInput = ({ id, value, onChange, ...rest }) => <input id={id} type="text" className="pwmask" inputMode="numeric" maxLength={8} autoComplete="off" autoCorrect="off" spellCheck="false" data-lpignore="true" data-1p-ignore="" value={value} onChange={(e) => onChange(e.target.value.replace(/\D/g, ""))} {...rest} />;
+function PayKey({ st }) {
+  const { srv } = useStore();
+  const [chg, setChg] = useState(false), [pin, setPin] = useState(""), [pin2, setPin2] = useState(""), [login, setLogin] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const make = chg || !st.set;
+  const send = async (e) => {
+    e.preventDefault(); setErr("");
+    if (make && pin !== pin2) { setErr("두 급여 비밀번호가 서로 달라요."); return; }
+    setBusy(true);
+    const { data, error } = await (make ? srv.sb.rpc("pay_lock_set", { login, pw: pin }) : srv.sb.rpc("pay_unlock", { pw: pin }));
+    setBusy(false);
+    if (!error && data === "ok") { payOpened(); return; }
+    if (!make) setPin("");
+    setErr(error ? errMsg(error) : { wrong: make ? "로그인 비밀번호가 맞지 않아요." : "급여 비밀번호가 맞지 않아요.", blocked: "다섯 번 틀려서 5분 동안 열 수 없어요.", format: "급여 비밀번호는 숫자 4~8자리로 정해 주세요.", none: "급여 비밀번호를 먼저 정해 주세요." }[data] || "열지 못했어요. 다시 시도해 주세요.");
+  };
+  const go = (v) => { setChg(v); setErr(""); setPin(""); setPin2(""); setLogin(""); };
+  if (make && !st.login) return <p className="small" id="pay-nologin">간편 로그인만 쓰는 계정이에요. 오른쪽 위 내 메뉴 › 마이페이지에서 로그인 비밀번호를 먼저 만들면 급여 비밀번호를 정할 수 있어요.</p>;
+  return (
+    <form className="form" id={make ? "pay-key-set" : "pay-key"} onSubmit={send} noValidate autoComplete="off">
+      <p className="small muted">{make ? "급여를 볼 때 넣을 비밀번호를 정해 주세요. 내 계정에만 쓰이고, 로그인 비밀번호와는 따로예요." : "급여 비밀번호를 넣으면 보여요."}</p>
+      {make && <Field label="지금 로그인 비밀번호" hint="본인인지 확인해요"><input id="pay-login" type="password" autoComplete="new-password" value={login} onChange={(e) => setLogin(e.target.value)} /></Field>}
+      <Field label={make ? "새 급여 비밀번호" : "급여 비밀번호"} hint={make ? "숫자 4~8자리" : ""}><PinInput id="pay-pin" value={pin} onChange={setPin} /></Field>
+      {make && <Field label="한 번 더 입력"><PinInput id="pay-pin2" value={pin2} onChange={setPin2} /></Field>}
+      {err && <p className="small errtxt" id="pay-key-err" role="status">{err}</p>}
+      <div className="row wrap"><button className="btn small" id="pay-key-ok" disabled={busy || pin.length < 4 || (make && (!login || pin2.length < 4))}>{make ? "정하고 보기" : "급여 보기"}</button>
+        {st.set && <button type="button" className="linkbtn small" id="pay-key-chg" onClick={() => go(!chg)}>{chg ? "취소" : "비밀번호를 잊었거나 바꿀래요"}</button>}</div>
+    </form>
+  );
+}
+
 /* ───────── 급여 설정 (관리자만) ─────────
    근무 형태(pay_types)마다 급여 설정이 있고, 직원은 직원 정보의 '근무 형태'를 따름. 따로 설정한 직원만 staff_pay에 자기 설정이 있음.
    급여 금액은 저장하지 않고 서버의 pay_calc가 일정과 판매한 상품으로 계산. 설정은 서버의 pay_clean과 같은 모양.
@@ -4889,33 +4962,37 @@ function PayForm({ value: v, onChange, ro }) {
 // 근무 정보·급여 설정 불러오기 (직원 목록과 급여 설정이 같이 씀). 다 불러온 뒤에만 고칠 수 있게 (못 불러온 채 저장하면 적어 둔 내용이 빈칸으로 덮임)
 function useStaffData() {
   const { srv } = useStore();
-  const [data, setData] = useState(null), [bad, setBad] = useState(false), act = useRef(srv.act);
+  const [data, setData] = useState(null), [bad, setBad] = useState(false), act = useRef(srv.act), st = usePayLock(), open = !!(st && st.open);
   act.current = srv.act;
   const load = async () => {
     const c = srv.act; setBad(false);
-    const [n, i, t, p, o] = await Promise.all([srv.sb.from("staff_notes").select("*"), ...["staff_info", "pay_types", "staff_pay", "center_perms"].map((x) => srv.sb.from(x).select("*").eq("center_id", c))]);
+    const [n, i, t, p, o, w] = await Promise.all([srv.sb.from("staff_notes").select("*"), ...["staff_info", "pay_types", "staff_pay", "center_perms"].map((x) => srv.sb.from(x).select("*").eq("center_id", c)), srv.sb.rpc("pay_type_names", { c })]);
     if (act.current !== c) return;
-    if (n.error || i.error || t.error || p.error) { setBad(true); return; }
+    if (n.error || i.error || t.error || p.error || w.error) { setBad(true); return; }
     const notes = {};
     n.data.forEach((x) => { notes[x.trainer_id] = { phone: x.phone, memo: x.memo }; });
     i.data.forEach((x) => { notes[x.trainer_id] = { ...notes[x.trainer_id], info: x.info, show: !!x.show_pay }; });
     p.data.forEach((x) => { notes[x.trainer_id] = { ...notes[x.trainer_id], pay: x.cfg }; });
     (o.data || []).filter((x) => x.user_id).forEach((x) => { notes[x.user_id] = { ...notes[x.user_id], perm: true }; });
-    setData({ notes, types: t.data.slice().sort((a, b) => a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))) });
+    const cfg = Object.fromEntries(t.data.map((x) => [x.id, x.cfg])); // 급여가 가려져 있으면 서버가 이름만 보냄
+    setData({ notes, paid: t.data.length > 0, types: (w.data || []).map((x) => ({ ...x, cfg: cfg[x.id] })).sort((a, b) => a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))) });
   };
   useEffect(() => { setData(null); if (srv.act !== NO_CENTER) load(); }, [srv.act]);
+  const was = useRef(open);
+  useEffect(() => { if (was.current !== open) { was.current = open; if (srv.act !== NO_CENTER) load(); } }, [open]);
   return { data, bad, load };
 }
 const StaffLoading = ({ bad, load }) => (bad ? <p className="small errtxt" id="st-bad">직원 정보를 불러오지 못했어요. <button type="button" className="linkbtn" onClick={load}>다시 시도</button></p> : <p className="small muted">불러오는 중…</p>);
 
 /* 직원 관리 › 급여 설정: 근무 형태를 고르고 그 형태의 급여를 정함 */
-function PaySettings() {
+const PaySettings = () => <PayGate><PaySettingsIn /></PayGate>;
+function PaySettingsIn() {
   const { srv } = useStore();
   const { call, busy, err } = useAdminCalls();
   const { data, bad, load } = useStaffData();
   const ed = may(srv, "wage.edit");
   const [sel, setSel] = useState(null), [nm, setNm] = useState(""), [ord, setOrd] = useState(false), [open, setOpen] = useState(false);
-  if (!data || bad) return <Card title="급여 설정"><StaffLoading bad={bad} load={load} /></Card>;
+  if (!data || bad || !data.paid) return <Card title="급여 설정"><StaffLoading bad={bad} load={load} /></Card>;
   const types = data.types, cur = types.find((t) => t.id === sel) || types[0];
   const staffOf = (t) => srv.centerStaff.filter((s) => data.notes[s.id]?.info?.work === t.name);
   const add = async () => { const id = nm.trim() && await call("save_pay_type", { c: srv.act, pid: null, nm: nm.trim(), conf: {}, all_staff: false }); if (id) { await load(); setNm(""); setOpen(false); setSel(id); } };
@@ -4947,18 +5024,22 @@ function PayVisible({ notes, call, busy, load }) {
 /* 강사 본인: 이번 달 수업 횟수, 관리자가 켜면 세전·세후까지. 무엇을 보낼지는 서버(my_pay)가 정함 */
 function MyPayCard() {
   const { srv, db } = useStore();
-  const [rows, setRows] = useState(null);
-  useEffect(() => { let live = true; srv.sb.rpc("my_pay").then(({ data, error }) => { if (live) setRows(error ? "bad" : data || []); }); return () => { live = false; }; }, [db.schedules, db.packages]);
+  const [rows, setRows] = useState(null), [ask, setAsk] = useState(false), st = usePayLock(), open = !!(st && st.open);
+  useEffect(() => { let live = true; srv.sb.rpc("my_pay").then(({ data, error }) => { if (live) setRows(error ? "bad" : data || []); }); return () => { live = false; }; }, [db.schedules, db.packages, open]);
+  useEffect(() => { if (open) setAsk(false); }, [open]);
   if (rows === "bad") return <Card title="이번 달 수업"><p className="small errtxt">이번 달 수업을 불러오지 못했어요. 새로고침해 주세요.</p></Card>;
   if (!rows || !rows.length) return null;
   return rows.map((r) => (
     <Card key={r.center_id} title={`${+todayISO().slice(5, 7)}월 수업${r.show_pay ? " · 급여" : ""}`} tone="feature" right={<span className="muted small">{r.center_name}</span>}>
       <div className="mypay" data-mypay={r.center_name}>
         <div><span className="small muted">수업 횟수</span><b data-k="count">{r.lessons}회</b></div>
-        {r.show_pay && r.gross != null && <><div><span className="small muted">세전</span><b data-k="gross">{won(+r.gross)}</b></div><div><span className="small muted">세후</span><b data-k="net">{won(+r.net)}</b></div></>}
+        {r.show_pay && !open && <div><span className="small muted">세전 · 세후</span><b className="hid" data-k="hidden" aria-label="가려짐">●●●●</b></div>}
+        {r.show_pay && open && r.gross != null && <><div><span className="small muted">세전</span><b data-k="gross">{won(+r.gross)}</b></div><div><span className="small muted">세후</span><b data-k="net">{won(+r.net)}</b></div></>}
       </div>
-      {r.show_pay && r.gross == null && <p className="small muted">관리자가 아직 급여를 정하지 않았어요.</p>}
-      <p className="small muted">오늘까지 끝난 수업 기준이에요.{r.planned > 0 ? ` 이번 달에 예정된 수업이 ${r.planned}회 더 있어요.` : ""}{r.show_pay && r.gross != null ? " 예상 금액이라 실제 지급액과 다를 수 있어요." : ""}</p>
+      {r.show_pay && (open || ask) && <PayGate inline />}
+      {r.show_pay && !open && !ask && <button type="button" className="textbtn" id="mypay-show" onClick={() => setAsk(true)}>금액 보기</button>}
+      {r.show_pay && open && r.gross == null && <p className="small muted">관리자가 아직 급여를 정하지 않았어요.</p>}
+      <p className="small muted">오늘까지 끝난 수업 기준이에요.{r.planned > 0 ? ` 이번 달에 예정된 수업이 ${r.planned}회 더 있어요.` : ""}{r.show_pay && open && r.gross != null ? " 예상 금액이라 실제 지급액과 다를 수 있어요." : ""}</p>
     </Card>
   ));
 }
@@ -5089,7 +5170,7 @@ function StaffTab() {
   const qq = q.trim().replace(/\s/g, "").toLowerCase();
   const list = trainers.filter((t) => !qq || t.name.replace(/\s/g, "").toLowerCase().includes(qq) || (N[t.id]?.phone || "").replace(/\D/g, "").includes(qq.replace(/\D/g, "") || "#"));
   const detail = (t) => (bad || !data ? <StaffLoading bad={bad} load={load} />
-    : <StaffDetail key={t.id} t={t} note={N[t.id] || {}} types={data.types} part={part} setPart={setPart} st={stat(t)} call={call} assignMany={assignMany} busy={busy} onSaved={load} />);
+    : <StaffDetail key={t.id} t={t} note={N[t.id] || {}} types={data.types} paid={data.paid} part={part} setPart={setPart} st={stat(t)} call={call} assignMany={assignMany} busy={busy} onSaved={load} />);
   const hasTrainer = trainers.some((t) => t.role === "trainer");
   // 넓은 화면은 늘 한 명을 옆에 펼쳐 둠
   const sel = wide ? list.find((t) => t.id === open) || list.find((t) => t.role === "trainer") || list[0] : null;
@@ -5160,7 +5241,7 @@ function WorkHours({ value, onChange }) {
     </div>
   );
 }
-function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy, onSaved }) {
+function StaffDetail({ t, note, types, paid, part, setPart, st, call, assignMany, busy, onSaved }) {
   const { srv, db, openMember } = useStore();
   const self = t.id === srv.user.id;
   const edOk = may(srv, "staff.edit"), outOk = may(srv, "staff.out"), wageOk = may(srv, "wage.view"), permOk = may(srv, "perm.edit");
@@ -5193,7 +5274,7 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
       {note.perm && <p className="small" id="st-perm-own">이 사람은 권한을 따로 설정했어요. {t.role === "trainer" ? "직책 설정" : "관리자 전체 설정"}보다 먼저 따라요.{permOk && !locked && <> <button type="button" className="linkbtn" onClick={() => openPerm(t.id)}>설정 보기</button></>}</p>}
       <div id="st-part" style={{ marginTop: 12 }}><Seg value={part === "pay" && !wageOk ? "info" : part} options={[["info", "근무 정보"], ...(wageOk ? [["pay", "급여"]] : []), ["profile", "회원용 프로필"]]} onChange={setPart} small /></div>
       <div hidden={part !== "profile"}><p className="small muted" style={{ margin: "12px 0" }}>강사가 직접 쓰는 프로필과 같은 내용이에요. 담당 회원에게 보여요.</p><TrainerProfileForm tid={t.id} locked={locked || !edOk} /></div>
-      {part === "pay" && wageOk && <StaffPay t={t} note={note} types={types} locked={locked} call={call} busy={busy} onSaved={onSaved} />}
+      {part === "pay" && wageOk && <PayGate inline>{paid ? <StaffPay t={t} note={note} types={types} locked={locked} call={call} busy={busy} onSaved={onSaved} /> : <StaffLoading />}</PayGate>}
       <div hidden={part !== "info" && !(part === "pay" && !wageOk)}>
       <p className="small muted" style={{ marginTop: 12 }}>이 칸은 관리자만 봐요. 강사와 회원에게는 보이지 않아요.</p>
       <fieldset className="plain" disabled={locked || !edOk}>

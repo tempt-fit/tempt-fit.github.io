@@ -2592,12 +2592,97 @@ insert into public.pay_types (center_id, name, cfg, sort)
   select distinct i.center_id, trim(i.info->>'work'), public.pay_clean('{}'), 100 from public.staff_info i where trim(coalesce(i.info->>'work', '')) <> ''
   on conflict do nothing;
 
+-- ── 급여 가리기 ──
+-- 급여 금액과 설정은 로그인해 있어도 '급여 비밀번호'(계정마다, 숫자 4~8자리)를 넣은 그 로그인에서만 보냄. 사무실 PC를 켜 둔 채 자리를 비워도 안 보이게.
+-- 비밀번호는 암호화해 pay_locks에, 지금 열려 있는 로그인은 pay_opens에. 두 표 모두 앱에서 직접 못 읽음. 정하거나 바꿀 때는 로그인 비밀번호를 확인
+create table if not exists public.pay_locks (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  hash text,
+  tries int not null default 0,
+  block_until timestamptz
+);
+create table if not exists public.pay_opens (
+  user_id uuid not null references auth.users(id) on delete cascade,
+  sid text not null,
+  until timestamptz not null,
+  primary key (user_id, sid)
+);
+alter table public.pay_locks enable row level security;
+alter table public.pay_opens enable row level security;
+revoke all on public.pay_locks, public.pay_opens from authenticated, anon;
+create or replace function public.pay_sid() returns text
+language sql stable set search_path = public as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb->>'session_id', ''); $$;
+create or replace function public.pay_open() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.pay_opens o where o.user_id = auth.uid() and o.sid = public.pay_sid() and o.until > now());
+$$;
+-- 틀린 횟수 세기: 다섯 번 틀리면 5분 동안 막음. 오류를 내면 센 것이 되돌려지므로 결과를 글자로 돌려줌
+create or replace function public.pay_miss() returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  update public.pay_locks set tries = case when tries >= 4 then 0 else tries + 1 end, block_until = case when tries >= 4 then now() + interval '5 minutes' end where user_id = auth.uid();
+  return case when exists (select 1 from public.pay_locks where user_id = auth.uid() and block_until > now()) then 'blocked' else 'wrong' end;
+end $$;
+-- 이 로그인의 급여를 가리고, 비밀번호를 정했는지와 로그인 비밀번호가 있는 계정인지 알려 줌
+create or replace function public.pay_lock() returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not_allowed'; end if;
+  delete from public.pay_opens where user_id = auth.uid() and (sid = public.pay_sid() or until < now());
+  return jsonb_build_object('set', exists (select 1 from public.pay_locks where user_id = auth.uid() and hash is not null),
+    'login', exists (select 1 from auth.users where id = auth.uid() and coalesce(encrypted_password, '') <> ''));
+end $$;
+-- 급여 보기: ok / wrong / blocked / none(아직 안 정함)
+create or replace function public.pay_unlock(pw text) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare l public.pay_locks;
+begin
+  select * into l from public.pay_locks where user_id = auth.uid() for update;
+  if l.hash is null then return 'none'; end if;
+  if l.block_until > now() then return 'blocked'; end if;
+  if pw is null or crypt(pw, l.hash) is distinct from l.hash then return public.pay_miss(); end if;
+  update public.pay_locks set tries = 0, block_until = null where user_id = auth.uid();
+  insert into public.pay_opens (user_id, sid, until) values (auth.uid(), public.pay_sid(), now() + interval '2 hours') on conflict (user_id, sid) do update set until = excluded.until;
+  return 'ok';
+end $$;
+-- 급여 비밀번호 정하기·바꾸기: 로그인 비밀번호가 맞아야 함. 바꾸면 다른 기기에서 열어 둔 급여도 가려짐
+create or replace function public.pay_lock_set(login text, pw text) returns text
+language plpgsql security definer set search_path = public, extensions as $$
+declare l public.pay_locks; h text;
+begin
+  if auth.uid() is null then raise exception 'not_allowed'; end if;
+  if pw is null or pw !~ '^[0-9]{4,8}$' then return 'format'; end if;
+  select encrypted_password into h from auth.users where id = auth.uid();
+  if coalesce(h, '') = '' then return 'no_login'; end if;
+  insert into public.pay_locks (user_id) values (auth.uid()) on conflict do nothing;
+  select * into l from public.pay_locks where user_id = auth.uid() for update;
+  if l.block_until > now() then return 'blocked'; end if;
+  if login is null or crypt(login, h) is distinct from h then return public.pay_miss(); end if;
+  update public.pay_locks set hash = crypt(pw, gen_salt('bf', 10)), tries = 0, block_until = null where user_id = auth.uid();
+  delete from public.pay_opens where user_id = auth.uid();
+  return public.pay_unlock(pw);
+end $$;
+-- 근무 형태 이름만 (직원 정보에서 고르는 칸): 금액이 없어서 가려져 있어도 보냄
+create or replace function public.pay_type_names(c uuid) returns table (id uuid, name text, sort int, created_at timestamptz)
+language sql stable security definer set search_path = public as $$
+  select t.id, t.name, t.sort::int, t.created_at from public.pay_types t where t.center_id = c and public.is_center_admin(c) and public.my_perm(c, 'wage.view');
+$$;
+do $$ declare f text; begin
+  foreach f in array array['pay_sid()', 'pay_miss()'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  end loop;
+  foreach f in array array['pay_open()', 'pay_lock()', 'pay_unlock(text)', 'pay_lock_set(text, text)', 'pay_type_names(uuid)'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;
 -- 근무 형태 만들기(pid가 null)·고치기. 이름을 바꾸면 직원 정보의 근무 형태도 같이 바뀜. all_staff면 따로 설정한 직원도 이 설정을 따르게 함
 create or replace function public.save_pay_type(c uuid, pid uuid, nm text, conf jsonb, all_staff boolean default false) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare old text; r uuid;
 begin
   if not public.is_center_admin(c) or not public.my_perm(c, 'wage.edit') then raise exception 'not_allowed'; end if;
+  if not public.pay_open() then raise exception 'pay_locked'; end if;
   nm := trim(coalesce(nm, ''));
   if length(nm) not between 1 and 20 then raise exception 'name_required'; end if;
   if pid is null then
@@ -2621,6 +2706,7 @@ declare t public.pay_types;
 begin
   select * into t from public.pay_types where id = pid;
   if t.id is null or not public.is_center_admin(t.center_id) or not public.my_perm(t.center_id, 'wage.edit') then raise exception 'not_allowed'; end if;
+  if not public.pay_open() then raise exception 'pay_locked'; end if;
   if exists (select 1 from public.staff_info where center_id = t.center_id and info->>'work' = t.name) then raise exception 'pay_type_in_use'; end if;
   if (select count(*) from public.pay_types where center_id = t.center_id) <= 1 then raise exception 'last_pay_type'; end if;
   delete from public.pay_types where id = pid;
@@ -2642,6 +2728,7 @@ begin
   select s.role into r from public.center_staff s where s.center_id = c and s.user_id = tid;
   if r is null or not public.is_center_admin(c) or not public.my_perm(c, 'wage.edit') then raise exception 'not_allowed'; end if;
   if r = 'admin' and tid <> auth.uid() and not public.is_master() then raise exception 'master_only'; end if;
+  if not public.pay_open() then raise exception 'pay_locked'; end if;
   if conf is null or jsonb_typeof(conf) = 'null' then delete from public.staff_pay where center_id = c and trainer_id = tid; return; end if;
   insert into public.staff_pay (center_id, trainer_id, cfg) values (c, tid, public.pay_clean(conf))
     on conflict (center_id, trainer_id) do update set cfg = excluded.cfg, updated_at = now();
@@ -2710,9 +2797,10 @@ create or replace function public.staff_pay_calc(c uuid, tid uuid, ym text, all_
 language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_center_admin(c) or not public.my_perm(c, 'wage.view') or not exists (select 1 from public.center_staff where center_id = c and user_id = tid) then raise exception 'not_allowed'; end if;
+  if not public.pay_open() then raise exception 'pay_locked'; end if;
   return public.pay_calc(c, tid, ym, all_month);
 end $$;
--- 강사 본인의 이번 달: 늘 수업 횟수만, 관리자가 켜 둔 센터만 세전·세후까지. 급여 설정(단가·인센티브 등)은 켜도 보내지 않음
+-- 강사 본인의 이번 달: 늘 수업 횟수만, 관리자가 켜 둔 센터만 세전·세후까지 (금액은 급여 비밀번호를 넣은 동안만). 급여 설정(단가·인센티브 등)은 켜도 보내지 않음
 create or replace function public.my_pay() returns table (center_id uuid, center_name text, lessons int, planned int, show_pay boolean, gross numeric, net numeric)
 language plpgsql stable security definer set search_path = public as $$
 declare s record; d jsonb; a jsonb; ym text := to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM'); vis boolean;
@@ -2721,7 +2809,7 @@ begin
     d := public.pay_calc(s.cid, auth.uid(), ym, false); a := public.pay_calc(s.cid, auth.uid(), ym, true);
     vis := coalesce((select i.show_pay from public.staff_info i where i.center_id = s.cid and i.trainer_id = auth.uid()), false);
     center_id := s.cid; center_name := s.nm; lessons := (d->>'count')::int; planned := greatest(0, (a->>'count')::int - (d->>'count')::int); show_pay := vis;
-    gross := case when vis and (d->>'set')::boolean then (d->>'gross')::numeric end; net := case when vis and (d->>'set')::boolean then (d->>'net')::numeric end;
+    gross := case when vis and public.pay_open() and (d->>'set')::boolean then (d->>'gross')::numeric end; net := case when vis and public.pay_open() and (d->>'set')::boolean then (d->>'net')::numeric end;
     return next;
   end loop;
 end $$;
@@ -2844,8 +2932,8 @@ do $$ declare x text[]; begin
     ['product_categories', 'delete', 'public.my_perm(center_id, ''prod.del'')'],
     ['staff_info', 'select', 'public.my_perm(center_id, ''staff.view'') or public.my_perm(center_id, ''wage.view'')'],
     ['staff_notes', 'select', 'exists (select 1 from public.center_staff s where s.user_id = staff_notes.trainer_id and public.is_center_admin(s.center_id) and public.my_perm(s.center_id, ''staff.view''))'],
-    ['pay_types', 'select', 'public.my_perm(center_id, ''wage.view'')'],
-    ['staff_pay', 'select', 'public.my_perm(center_id, ''wage.view'')']
+    ['pay_types', 'select', 'public.my_perm(center_id, ''wage.view'') and (select public.pay_open())'],
+    ['staff_pay', 'select', 'public.my_perm(center_id, ''wage.view'') and (select public.pay_open())']
   ] loop
     execute format('drop policy if exists %1$s_perm_%2$s on public.%1$s', x[1], x[2]);
     execute format('create policy %1$s_perm_%2$s on public.%1$s as restrictive for %2$s to authenticated ' || case when x[2] = 'insert' then 'with check' else 'using' end || ' (%3$s)', x[1], x[2], x[3]);

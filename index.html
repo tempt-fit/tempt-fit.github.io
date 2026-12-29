@@ -709,6 +709,7 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .permrows .permrow:first-child{border-top:0}.permrow .mlast{white-space:nowrap}.permrow .mlast i{font-style:normal;margin-left:6px}.permrow .tag{margin-left:6px}.permrow span{min-width:0;overflow-wrap:anywhere}
 .permhead{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;width:100%;text-align:left;background:none;border:0;padding:0 0 10px;cursor:pointer;color:inherit}.permhead span{grid-column:1;overflow-wrap:anywhere}.permhead i{grid-column:2;grid-row:1/3;align-self:center;font-style:normal;color:var(--muted);width:20px;line-height:20px;text-align:center}.permsec.open .permhead i{transform:rotate(180deg)}.permhead .offs{color:var(--accent)}
 .permpick{margin-top:10px}
+.paybar{display:flex;justify-content:space-between;align-items:center;gap:4px 12px;flex-wrap:wrap}.paykey{max-width:420px}.paykey.in{margin-top:14px}.paykey .form{gap:12px}.pwmask{-webkit-text-security:disc;letter-spacing:.2em}.mypay b.hid{color:var(--muted);letter-spacing:.1em}
 .mypay{display:flex;flex-wrap:wrap;gap:10px 26px}.mypay>div{display:grid;gap:2px;min-width:0}.mypay b{font-size:20px;color:var(--gold-hi);white-space:nowrap}
 #st-ord{margin:8px 0}@media (min-width:1024px){#staff-tab .mdlist>.card+.card{margin-top:16px}}
 .ordlist{list-style:none;margin:10px 0;padding:0}.ordlist li{display:flex;align-items:center;gap:6px;padding:6px 2px;border-top:1px solid var(--line)}
@@ -2016,6 +2017,7 @@ function errMsg(e) {
   if (/need_time/.test(s)) return "\uC2DC\uAC01\uC744 \uC815\uD574 \uC8FC\uC138\uC694.";
   if (/member_only/.test(s)) return "\uD68C\uC6D0 \uACC4\uC815\uB9CC \uD560 \uC218 \uC788\uC5B4\uC694.";
   if (/title_taken|center_titles_center_id_name/.test(s)) return "\uAC19\uC740 \uC774\uB984\uC758 \uC9C1\uCC45\uC774 \uC774\uBBF8 \uC788\uC5B4\uC694.";
+  if (/pay_locked/.test(s)) return "\uAE09\uC5EC\uAC00 \uB2E4\uC2DC \uAC00\uB824\uC84C\uC5B4\uC694. \uAE09\uC5EC \uBE44\uBC00\uBC88\uD638\uB97C \uB123\uC5B4 \uC8FC\uC138\uC694.";
   if (/pay_types_name_idx/.test(s)) return "\uAC19\uC740 \uC774\uB984\uC758 \uADFC\uBB34 \uD615\uD0DC\uAC00 \uC774\uBBF8 \uC788\uC5B4\uC694.";
   if (/pay_type_in_use/.test(s)) return "\uC774 \uADFC\uBB34 \uD615\uD0DC\uC778 \uC9C1\uC6D0\uC774 \uC788\uC5B4\uC694. \uC9C1\uC6D0 \uC815\uBCF4\uC5D0\uC11C \uBA3C\uC800 \uBC14\uAFD4 \uC8FC\uC138\uC694.";
   if (/last_pay_type/.test(s)) return "\uADFC\uBB34 \uD615\uD0DC\uB294 \uD558\uB098 \uC774\uC0C1 \uC788\uC5B4\uC57C \uD574\uC694.";
@@ -5249,6 +5251,7 @@ function useAdminCalls() {
     setErr("");
     await srv.flush();
     const { data, error } = await srv.sb.rpc(fn, args);
+    if (error && /pay_locked/.test(error.message || "")) payClose(srv.sb);
     if (error) setErr(/self_role/.test(error.message || "") ? "\uB0B4 \uACC4\uC815\uC758 \uAD00\uB9AC\uC790 \uC9C1\uCC45\uC740 \uC5EC\uAE30\uC11C \uBC14\uAFC0 \uC218 \uC5C6\uC5B4\uC694." : errMsg(error));
     else await srv.reload();
     setBusy(false);
@@ -5381,6 +5384,104 @@ function PickMembers({ members, who, busy, onAssign, onClose }) {
     return /* @__PURE__ */ React.createElement("li", { key: m.id }, /* @__PURE__ */ React.createElement("label", { className: "check", "data-pick": m.name }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: sel.has(m.id), onChange: () => toggle(m.id) }), /* @__PURE__ */ React.createElement("span", null, m.name), /* @__PURE__ */ React.createElement("small", { className: "muted" }, ids.length ? "\uB2F4\uB2F9 " + staffNames(staff, ids) : "\uB2F4\uB2F9 \uC5C6\uC74C")));
   }))) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, onlyNone ? "\uB2F4\uB2F9 \uC5C6\uB294 \uD68C\uC6D0\uC774 \uC5C6\uC5B4\uC694. \uCCB4\uD06C\uB97C \uD480\uBA74 \uBAA8\uB4E0 \uD68C\uC6D0\uC774 \uBCF4\uC5EC\uC694." : "\uC870\uAC74\uC5D0 \uB9DE\uB294 \uD68C\uC6D0\uC774 \uC5C6\uC5B4\uC694."), /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small", id: "pick-go", disabled: busy || !sel.size, onClick: go }, sel.size ? `${sel.size}\uBA85 ${who} \uAC15\uC0AC\uC5D0\uAC8C \uBC30\uC815` : "\uD68C\uC6D0\uC744 \uCCB4\uD06C\uD558\uC138\uC694"), onClose && /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn ghost small", onClick: onClose }, "\uB2EB\uAE30"), msg && /* @__PURE__ */ React.createElement("span", { className: "small muted", id: "pick-msg" }, msg)));
 }
+const PAY_IDLE = 3 * 6e4, PAY_MAX = 115 * 6e4;
+const payLock = { uid: null, st: null, subs: /* @__PURE__ */ new Set(), gates: 0, last: 0, at: 0 };
+const paySt = (st) => {
+  payLock.st = st;
+  payLock.subs.forEach((f) => f());
+};
+async function payClose(sb) {
+  const was = payLock.st;
+  if (was && was.open) paySt({ ...was, open: false });
+  const uid2 = payLock.uid, { data, error } = await sb.rpc("pay_lock");
+  if (uid2 !== payLock.uid || payLock.st && payLock.st.open) return;
+  if (!error) paySt({ ...data, open: false });
+  else if (!was) paySt("bad");
+}
+const payOpened = () => {
+  payLock.at = payLock.last = Date.now();
+  paySt({ ...payLock.st, set: true, open: true });
+};
+function usePayLock() {
+  const { srv } = useStore(), [, bump] = useState(0), uid2 = srv.user.id;
+  useEffect(() => {
+    const f = () => bump((n) => n + 1);
+    payLock.subs.add(f);
+    if (payLock.uid !== uid2) {
+      payLock.uid = uid2;
+      payLock.st = null;
+      payClose(srv.sb);
+    }
+    return () => {
+      payLock.subs.delete(f);
+    };
+  }, [uid2]);
+  return payLock.uid === uid2 ? payLock.st : null;
+}
+function PayGate({ inline, children }) {
+  const { srv } = useStore(), st = usePayLock(), open = !!(st && st.open);
+  useEffect(() => {
+    if (!open) return;
+    payLock.gates++;
+    const chk = () => {
+      const n = Date.now();
+      if (n - payLock.last > PAY_IDLE || n - payLock.at > PAY_MAX) {
+        payClose(srv.sb);
+        return;
+      }
+    };
+    const hit = () => {
+      chk();
+      payLock.last = Date.now();
+    }, on = ["pointerdown", "pointermove", "keydown", "wheel", "touchmove"], t = setInterval(chk, 5e3);
+    on.forEach((e) => window.addEventListener(e, hit, { passive: true }));
+    document.addEventListener("visibilitychange", chk);
+    return () => {
+      clearInterval(t);
+      on.forEach((e) => window.removeEventListener(e, hit));
+      document.removeEventListener("visibilitychange", chk);
+      payLock.gates--;
+      setTimeout(() => {
+        if (!payLock.gates && payLock.st && payLock.st.open) payClose(srv.sb);
+      }, 1500);
+    };
+  }, [open]);
+  if (open) return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", { className: "paybar" }, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uB2E4\uB978 \uD0ED\uC73C\uB85C \uAC00\uAC70\uB098 3\uBD84 \uB3D9\uC548 \uC4F0\uC9C0 \uC54A\uC73C\uBA74 \uAC00\uB824\uC838\uC694."), /* @__PURE__ */ React.createElement("button", { type: "button", className: "textbtn", id: "pay-hide", onClick: () => payClose(srv.sb) }, "\uC9C0\uAE08 \uAC00\uB9AC\uAE30")), children);
+  const body = !st ? /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uBD88\uB7EC\uC624\uB294 \uC911\u2026") : st === "bad" ? /* @__PURE__ */ React.createElement("p", { className: "small errtxt" }, "\uAE09\uC5EC\uB97C \uC5F4 \uC218 \uC788\uB294\uC9C0 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC5B4\uC694. ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => payClose(srv.sb) }, "\uB2E4\uC2DC \uC2DC\uB3C4")) : /* @__PURE__ */ React.createElement(PayKey, { st });
+  return inline ? /* @__PURE__ */ React.createElement("div", { className: "paykey in" }, body) : /* @__PURE__ */ React.createElement(Card, { title: "\uAE09\uC5EC\uB294 \uAC00\uB824\uC838 \uC788\uC5B4\uC694" }, /* @__PURE__ */ React.createElement("div", { className: "paykey" }, body));
+}
+const PinInput = ({ id, value, onChange, ...rest }) => /* @__PURE__ */ React.createElement("input", { id, type: "text", className: "pwmask", inputMode: "numeric", maxLength: 8, autoComplete: "off", autoCorrect: "off", spellCheck: "false", "data-lpignore": "true", "data-1p-ignore": "", value, onChange: (e) => onChange(e.target.value.replace(/\D/g, "")), ...rest });
+function PayKey({ st }) {
+  const { srv } = useStore();
+  const [chg, setChg] = useState(false), [pin, setPin] = useState(""), [pin2, setPin2] = useState(""), [login, setLogin] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const make = chg || !st.set;
+  const send = async (e) => {
+    e.preventDefault();
+    setErr("");
+    if (make && pin !== pin2) {
+      setErr("\uB450 \uAE09\uC5EC \uBE44\uBC00\uBC88\uD638\uAC00 \uC11C\uB85C \uB2EC\uB77C\uC694.");
+      return;
+    }
+    setBusy(true);
+    const { data, error } = await (make ? srv.sb.rpc("pay_lock_set", { login, pw: pin }) : srv.sb.rpc("pay_unlock", { pw: pin }));
+    setBusy(false);
+    if (!error && data === "ok") {
+      payOpened();
+      return;
+    }
+    if (!make) setPin("");
+    setErr(error ? errMsg(error) : { wrong: make ? "\uB85C\uADF8\uC778 \uBE44\uBC00\uBC88\uD638\uAC00 \uB9DE\uC9C0 \uC54A\uC544\uC694." : "\uAE09\uC5EC \uBE44\uBC00\uBC88\uD638\uAC00 \uB9DE\uC9C0 \uC54A\uC544\uC694.", blocked: "\uB2E4\uC12F \uBC88 \uD2C0\uB824\uC11C 5\uBD84 \uB3D9\uC548 \uC5F4 \uC218 \uC5C6\uC5B4\uC694.", format: "\uAE09\uC5EC \uBE44\uBC00\uBC88\uD638\uB294 \uC22B\uC790 4~8\uC790\uB9AC\uB85C \uC815\uD574 \uC8FC\uC138\uC694.", none: "\uAE09\uC5EC \uBE44\uBC00\uBC88\uD638\uB97C \uBA3C\uC800 \uC815\uD574 \uC8FC\uC138\uC694." }[data] || "\uC5F4\uC9C0 \uBABB\uD588\uC5B4\uC694. \uB2E4\uC2DC \uC2DC\uB3C4\uD574 \uC8FC\uC138\uC694.");
+  };
+  const go = (v) => {
+    setChg(v);
+    setErr("");
+    setPin("");
+    setPin2("");
+    setLogin("");
+  };
+  if (make && !st.login) return /* @__PURE__ */ React.createElement("p", { className: "small", id: "pay-nologin" }, "\uAC04\uD3B8 \uB85C\uADF8\uC778\uB9CC \uC4F0\uB294 \uACC4\uC815\uC774\uC5D0\uC694. \uC624\uB978\uCABD \uC704 \uB0B4 \uBA54\uB274 \u203A \uB9C8\uC774\uD398\uC774\uC9C0\uC5D0\uC11C \uB85C\uADF8\uC778 \uBE44\uBC00\uBC88\uD638\uB97C \uBA3C\uC800 \uB9CC\uB4E4\uBA74 \uAE09\uC5EC \uBE44\uBC00\uBC88\uD638\uB97C \uC815\uD560 \uC218 \uC788\uC5B4\uC694.");
+  return /* @__PURE__ */ React.createElement("form", { className: "form", id: make ? "pay-key-set" : "pay-key", onSubmit: send, noValidate: true, autoComplete: "off" }, /* @__PURE__ */ React.createElement("p", { className: "small muted" }, make ? "\uAE09\uC5EC\uB97C \uBCFC \uB54C \uB123\uC744 \uBE44\uBC00\uBC88\uD638\uB97C \uC815\uD574 \uC8FC\uC138\uC694. \uB0B4 \uACC4\uC815\uC5D0\uB9CC \uC4F0\uC774\uACE0, \uB85C\uADF8\uC778 \uBE44\uBC00\uBC88\uD638\uC640\uB294 \uB530\uB85C\uC608\uC694." : "\uAE09\uC5EC \uBE44\uBC00\uBC88\uD638\uB97C \uB123\uC73C\uBA74 \uBCF4\uC5EC\uC694."), make && /* @__PURE__ */ React.createElement(Field, { label: "\uC9C0\uAE08 \uB85C\uADF8\uC778 \uBE44\uBC00\uBC88\uD638", hint: "\uBCF8\uC778\uC778\uC9C0 \uD655\uC778\uD574\uC694" }, /* @__PURE__ */ React.createElement("input", { id: "pay-login", type: "password", autoComplete: "new-password", value: login, onChange: (e) => setLogin(e.target.value) })), /* @__PURE__ */ React.createElement(Field, { label: make ? "\uC0C8 \uAE09\uC5EC \uBE44\uBC00\uBC88\uD638" : "\uAE09\uC5EC \uBE44\uBC00\uBC88\uD638", hint: make ? "\uC22B\uC790 4~8\uC790\uB9AC" : "" }, /* @__PURE__ */ React.createElement(PinInput, { id: "pay-pin", value: pin, onChange: setPin })), make && /* @__PURE__ */ React.createElement(Field, { label: "\uD55C \uBC88 \uB354 \uC785\uB825" }, /* @__PURE__ */ React.createElement(PinInput, { id: "pay-pin2", value: pin2, onChange: setPin2 })), err && /* @__PURE__ */ React.createElement("p", { className: "small errtxt", id: "pay-key-err", role: "status" }, err), /* @__PURE__ */ React.createElement("div", { className: "row wrap" }, /* @__PURE__ */ React.createElement("button", { className: "btn small", id: "pay-key-ok", disabled: busy || pin.length < 4 || make && (!login || pin2.length < 4) }, make ? "\uC815\uD558\uACE0 \uBCF4\uAE30" : "\uAE09\uC5EC \uBCF4\uAE30"), st.set && /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn small", id: "pay-key-chg", onClick: () => go(!chg) }, chg ? "\uCDE8\uC18C" : "\uBE44\uBC00\uBC88\uD638\uB97C \uC78A\uC5C8\uAC70\uB098 \uBC14\uAFC0\uB798\uC694")));
+}
 const PAY_SIZE = [["1", "\uAC1C\uC778 \uC218\uC5C5 (1:1)"], ["2", "\uB4C0\uC5E3 \uC218\uC5C5 (1:2)"], ["3", "\uD2B8\uB9AC\uD50C \uC218\uC5C5 (1:3)"]];
 const PAY_TAX = [3.3, 3.4];
 const payN = (v) => {
@@ -5435,14 +5536,14 @@ function PayForm({ value: v, onChange, ro }) {
 }
 function useStaffData() {
   const { srv } = useStore();
-  const [data, setData] = useState(null), [bad, setBad] = useState(false), act = useRef(srv.act);
+  const [data, setData] = useState(null), [bad, setBad] = useState(false), act = useRef(srv.act), st = usePayLock(), open = !!(st && st.open);
   act.current = srv.act;
   const load = async () => {
     const c = srv.act;
     setBad(false);
-    const [n, i, t, p, o] = await Promise.all([srv.sb.from("staff_notes").select("*"), ...["staff_info", "pay_types", "staff_pay", "center_perms"].map((x) => srv.sb.from(x).select("*").eq("center_id", c))]);
+    const [n, i, t, p, o, w] = await Promise.all([srv.sb.from("staff_notes").select("*"), ...["staff_info", "pay_types", "staff_pay", "center_perms"].map((x) => srv.sb.from(x).select("*").eq("center_id", c)), srv.sb.rpc("pay_type_names", { c })]);
     if (act.current !== c) return;
-    if (n.error || i.error || t.error || p.error) {
+    if (n.error || i.error || t.error || p.error || w.error) {
       setBad(true);
       return;
     }
@@ -5459,22 +5560,31 @@ function useStaffData() {
     (o.data || []).filter((x) => x.user_id).forEach((x) => {
       notes[x.user_id] = { ...notes[x.user_id], perm: true };
     });
-    setData({ notes, types: t.data.slice().sort((a, b) => a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))) });
+    const cfg = Object.fromEntries(t.data.map((x) => [x.id, x.cfg]));
+    setData({ notes, paid: t.data.length > 0, types: (w.data || []).map((x) => ({ ...x, cfg: cfg[x.id] })).sort((a, b) => a.sort - b.sort || String(a.created_at).localeCompare(String(b.created_at))) });
   };
   useEffect(() => {
     setData(null);
     if (srv.act !== NO_CENTER) load();
   }, [srv.act]);
+  const was = useRef(open);
+  useEffect(() => {
+    if (was.current !== open) {
+      was.current = open;
+      if (srv.act !== NO_CENTER) load();
+    }
+  }, [open]);
   return { data, bad, load };
 }
 const StaffLoading = ({ bad, load }) => bad ? /* @__PURE__ */ React.createElement("p", { className: "small errtxt", id: "st-bad" }, "\uC9C1\uC6D0 \uC815\uBCF4\uB97C \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694. ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: load }, "\uB2E4\uC2DC \uC2DC\uB3C4")) : /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uBD88\uB7EC\uC624\uB294 \uC911\u2026");
-function PaySettings() {
+const PaySettings = () => /* @__PURE__ */ React.createElement(PayGate, null, /* @__PURE__ */ React.createElement(PaySettingsIn, null));
+function PaySettingsIn() {
   const { srv } = useStore();
   const { call, busy, err } = useAdminCalls();
   const { data, bad, load } = useStaffData();
   const ed = may(srv, "wage.edit");
   const [sel, setSel] = useState(null), [nm, setNm] = useState(""), [ord, setOrd] = useState(false), [open, setOpen] = useState(false);
-  if (!data || bad) return /* @__PURE__ */ React.createElement(Card, { title: "\uAE09\uC5EC \uC124\uC815" }, /* @__PURE__ */ React.createElement(StaffLoading, { bad, load }));
+  if (!data || bad || !data.paid) return /* @__PURE__ */ React.createElement(Card, { title: "\uAE09\uC5EC \uC124\uC815" }, /* @__PURE__ */ React.createElement(StaffLoading, { bad, load }));
   const types = data.types, cur = types.find((t) => t.id === sel) || types[0];
   const staffOf = (t) => srv.centerStaff.filter((s) => {
     var _a, _b;
@@ -5514,7 +5624,7 @@ function PayVisible({ notes, call, busy, load }) {
 }
 function MyPayCard() {
   const { srv, db } = useStore();
-  const [rows, setRows] = useState(null);
+  const [rows, setRows] = useState(null), [ask, setAsk] = useState(false), st = usePayLock(), open = !!(st && st.open);
   useEffect(() => {
     let live = true;
     srv.sb.rpc("my_pay").then(({ data, error }) => {
@@ -5523,10 +5633,13 @@ function MyPayCard() {
     return () => {
       live = false;
     };
-  }, [db.schedules, db.packages]);
+  }, [db.schedules, db.packages, open]);
+  useEffect(() => {
+    if (open) setAsk(false);
+  }, [open]);
   if (rows === "bad") return /* @__PURE__ */ React.createElement(Card, { title: "\uC774\uBC88 \uB2EC \uC218\uC5C5" }, /* @__PURE__ */ React.createElement("p", { className: "small errtxt" }, "\uC774\uBC88 \uB2EC \uC218\uC5C5\uC744 \uBD88\uB7EC\uC624\uC9C0 \uBABB\uD588\uC5B4\uC694. \uC0C8\uB85C\uACE0\uCE68\uD574 \uC8FC\uC138\uC694."));
   if (!rows || !rows.length) return null;
-  return rows.map((r) => /* @__PURE__ */ React.createElement(Card, { key: r.center_id, title: `${+todayISO().slice(5, 7)}\uC6D4 \uC218\uC5C5${r.show_pay ? " \xB7 \uAE09\uC5EC" : ""}`, tone: "feature", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, r.center_name) }, /* @__PURE__ */ React.createElement("div", { className: "mypay", "data-mypay": r.center_name }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC218\uC5C5 \uD69F\uC218"), /* @__PURE__ */ React.createElement("b", { "data-k": "count" }, r.lessons, "\uD68C")), r.show_pay && r.gross != null && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC138\uC804"), /* @__PURE__ */ React.createElement("b", { "data-k": "gross" }, won(+r.gross))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC138\uD6C4"), /* @__PURE__ */ React.createElement("b", { "data-k": "net" }, won(+r.net))))), r.show_pay && r.gross == null && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uAD00\uB9AC\uC790\uAC00 \uC544\uC9C1 \uAE09\uC5EC\uB97C \uC815\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694."), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC624\uB298\uAE4C\uC9C0 \uB05D\uB09C \uC218\uC5C5 \uAE30\uC900\uC774\uC5D0\uC694.", r.planned > 0 ? ` \uC774\uBC88 \uB2EC\uC5D0 \uC608\uC815\uB41C \uC218\uC5C5\uC774 ${r.planned}\uD68C \uB354 \uC788\uC5B4\uC694.` : "", r.show_pay && r.gross != null ? " \uC608\uC0C1 \uAE08\uC561\uC774\uB77C \uC2E4\uC81C \uC9C0\uAE09\uC561\uACFC \uB2E4\uB97C \uC218 \uC788\uC5B4\uC694." : "")));
+  return rows.map((r) => /* @__PURE__ */ React.createElement(Card, { key: r.center_id, title: `${+todayISO().slice(5, 7)}\uC6D4 \uC218\uC5C5${r.show_pay ? " \xB7 \uAE09\uC5EC" : ""}`, tone: "feature", right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, r.center_name) }, /* @__PURE__ */ React.createElement("div", { className: "mypay", "data-mypay": r.center_name }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC218\uC5C5 \uD69F\uC218"), /* @__PURE__ */ React.createElement("b", { "data-k": "count" }, r.lessons, "\uD68C")), r.show_pay && !open && /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC138\uC804 \xB7 \uC138\uD6C4"), /* @__PURE__ */ React.createElement("b", { className: "hid", "data-k": "hidden", "aria-label": "\uAC00\uB824\uC9D0" }, "\u25CF\u25CF\u25CF\u25CF")), r.show_pay && open && r.gross != null && /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC138\uC804"), /* @__PURE__ */ React.createElement("b", { "data-k": "gross" }, won(+r.gross))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("span", { className: "small muted" }, "\uC138\uD6C4"), /* @__PURE__ */ React.createElement("b", { "data-k": "net" }, won(+r.net))))), r.show_pay && (open || ask) && /* @__PURE__ */ React.createElement(PayGate, { inline: true }), r.show_pay && !open && !ask && /* @__PURE__ */ React.createElement("button", { type: "button", className: "textbtn", id: "mypay-show", onClick: () => setAsk(true) }, "\uAE08\uC561 \uBCF4\uAE30"), r.show_pay && open && r.gross == null && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uAD00\uB9AC\uC790\uAC00 \uC544\uC9C1 \uAE09\uC5EC\uB97C \uC815\uD558\uC9C0 \uC54A\uC558\uC5B4\uC694."), /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uC624\uB298\uAE4C\uC9C0 \uB05D\uB09C \uC218\uC5C5 \uAE30\uC900\uC774\uC5D0\uC694.", r.planned > 0 ? ` \uC774\uBC88 \uB2EC\uC5D0 \uC608\uC815\uB41C \uC218\uC5C5\uC774 ${r.planned}\uD68C \uB354 \uC788\uC5B4\uC694.` : "", r.show_pay && open && r.gross != null ? " \uC608\uC0C1 \uAE08\uC561\uC774\uB77C \uC2E4\uC81C \uC9C0\uAE09\uC561\uACFC \uB2E4\uB97C \uC218 \uC788\uC5B4\uC694." : "")));
 }
 function PayTypeCard({ t, staff, notes, only, call, busy, load }) {
   const { srv } = useStore();
@@ -5660,7 +5773,7 @@ function StaffTab() {
     var _a;
     return !qq || t.name.replace(/\s/g, "").toLowerCase().includes(qq) || (((_a = N[t.id]) == null ? void 0 : _a.phone) || "").replace(/\D/g, "").includes(qq.replace(/\D/g, "") || "#");
   });
-  const detail = (t) => bad || !data ? /* @__PURE__ */ React.createElement(StaffLoading, { bad, load }) : /* @__PURE__ */ React.createElement(StaffDetail, { key: t.id, t, note: N[t.id] || {}, types: data.types, part, setPart, st: stat(t), call, assignMany, busy, onSaved: load });
+  const detail = (t) => bad || !data ? /* @__PURE__ */ React.createElement(StaffLoading, { bad, load }) : /* @__PURE__ */ React.createElement(StaffDetail, { key: t.id, t, note: N[t.id] || {}, types: data.types, paid: data.paid, part, setPart, st: stat(t), call, assignMany, busy, onSaved: load });
   const hasTrainer = trainers.some((t) => t.role === "trainer");
   const sel = wide ? list.find((t) => t.id === open) || list.find((t) => t.role === "trainer") || list[0] : null;
   const one = !wide && open ? trainers.find((t) => t.id === open) : null;
@@ -5720,7 +5833,7 @@ function WorkHours({ value, onChange }) {
     if (!e.target.checked) setTime(days, first);
   } }), "\uC694\uC77C\uB9C8\uB2E4 \uC2DC\uAC04 \uB2E4\uB974\uAC8C"), !hoursOk(value) && /* @__PURE__ */ React.createElement("p", { className: "small warn", id: "wh-warn" }, "\uC2DC\uC791 \uC2DC\uAC04\uACFC \uC885\uB8CC \uC2DC\uAC04\uC744 \uBAA8\uB450 \uACE8\uB77C \uC8FC\uC138\uC694."));
 }
-function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy, onSaved }) {
+function StaffDetail({ t, note, types, paid, part, setPart, st, call, assignMany, busy, onSaved }) {
   const { srv, db, openMember } = useStore();
   const self = t.id === srv.user.id;
   const edOk = may(srv, "staff.edit"), outOk = may(srv, "staff.out"), wageOk = may(srv, "wage.view"), permOk = may(srv, "perm.edit");
@@ -5755,7 +5868,7 @@ function StaffDetail({ t, note, types, part, setPart, st, call, assignMany, busy
   const [picking, setPicking] = useState(false);
   const find = useListSearch(sortMembers(st.members), "st-mq");
   const setI = (k, v) => setInfo({ ...info, [k]: v });
-  return /* @__PURE__ */ React.createElement("div", { className: "exedit staffedit", onClick: (ev) => ev.stopPropagation() }, locked && /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "st-locked" }, "\uB2E4\uB978 \uAD00\uB9AC\uC790\uC758 \uC815\uBCF4\uB294 \uB9C8\uC2A4\uD130\uB9CC \uACE0\uCE60 \uC218 \uC788\uC5B4\uC694."), !locked && !edOk && /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "st-off" }, offText("\uC9C1\uC6D0 \uC815\uBCF4 \uC218\uC815")), note.perm && /* @__PURE__ */ React.createElement("p", { className: "small", id: "st-perm-own" }, "\uC774 \uC0AC\uB78C\uC740 \uAD8C\uD55C\uC744 \uB530\uB85C \uC124\uC815\uD588\uC5B4\uC694. ", t.role === "trainer" ? "\uC9C1\uCC45 \uC124\uC815" : "\uAD00\uB9AC\uC790 \uC804\uCCB4 \uC124\uC815", "\uBCF4\uB2E4 \uBA3C\uC800 \uB530\uB77C\uC694.", permOk && !locked && /* @__PURE__ */ React.createElement(React.Fragment, null, " ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => openPerm(t.id) }, "\uC124\uC815 \uBCF4\uAE30"))), /* @__PURE__ */ React.createElement("div", { id: "st-part", style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement(Seg, { value: part === "pay" && !wageOk ? "info" : part, options: [["info", "\uADFC\uBB34 \uC815\uBCF4"], ...wageOk ? [["pay", "\uAE09\uC5EC"]] : [], ["profile", "\uD68C\uC6D0\uC6A9 \uD504\uB85C\uD544"]], onChange: setPart, small: true })), /* @__PURE__ */ React.createElement("div", { hidden: part !== "profile" }, /* @__PURE__ */ React.createElement("p", { className: "small muted", style: { margin: "12px 0" } }, "\uAC15\uC0AC\uAC00 \uC9C1\uC811 \uC4F0\uB294 \uD504\uB85C\uD544\uACFC \uAC19\uC740 \uB0B4\uC6A9\uC774\uC5D0\uC694. \uB2F4\uB2F9 \uD68C\uC6D0\uC5D0\uAC8C \uBCF4\uC5EC\uC694."), /* @__PURE__ */ React.createElement(TrainerProfileForm, { tid: t.id, locked: locked || !edOk })), part === "pay" && wageOk && /* @__PURE__ */ React.createElement(StaffPay, { t, note, types, locked, call, busy, onSaved }), /* @__PURE__ */ React.createElement("div", { hidden: part !== "info" && !(part === "pay" && !wageOk) }, /* @__PURE__ */ React.createElement("p", { className: "small muted", style: { marginTop: 12 } }, "\uC774 \uCE78\uC740 \uAD00\uB9AC\uC790\uB9CC \uBD10\uC694. \uAC15\uC0AC\uC640 \uD68C\uC6D0\uC5D0\uAC8C\uB294 \uBCF4\uC774\uC9C0 \uC54A\uC544\uC694."), /* @__PURE__ */ React.createElement("fieldset", { className: "plain", disabled: locked || !edOk }, /* @__PURE__ */ React.createElement("div", { className: "form cols" }, /* @__PURE__ */ React.createElement(Field, { label: "\uC774\uB984" }, /* @__PURE__ */ React.createElement("input", { id: "st-name", value: f.name, onChange: (e) => setF({ ...f, name: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "\uC5F0\uB77D\uCC98" }, /* @__PURE__ */ React.createElement("input", { id: "st-phone", type: "tel", inputMode: "tel", maxLength: 30, placeholder: "010-0000-0000", value: f.phone, onChange: (e) => setF({ ...f, phone: e.target.value }) })), t.role === "trainer" ? /* @__PURE__ */ React.createElement(Field, { label: "\uC9C1\uCC45", hint: permOk ? /* @__PURE__ */ React.createElement(React.Fragment, null, "\uAD8C\uD55C\uC740 \uC9C1\uCC45\uC744 \uB530\uB77C\uC694. ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", id: "st-title-go", onClick: () => {
+  return /* @__PURE__ */ React.createElement("div", { className: "exedit staffedit", onClick: (ev) => ev.stopPropagation() }, locked && /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "st-locked" }, "\uB2E4\uB978 \uAD00\uB9AC\uC790\uC758 \uC815\uBCF4\uB294 \uB9C8\uC2A4\uD130\uB9CC \uACE0\uCE60 \uC218 \uC788\uC5B4\uC694."), !locked && !edOk && /* @__PURE__ */ React.createElement("p", { className: "small muted", id: "st-off" }, offText("\uC9C1\uC6D0 \uC815\uBCF4 \uC218\uC815")), note.perm && /* @__PURE__ */ React.createElement("p", { className: "small", id: "st-perm-own" }, "\uC774 \uC0AC\uB78C\uC740 \uAD8C\uD55C\uC744 \uB530\uB85C \uC124\uC815\uD588\uC5B4\uC694. ", t.role === "trainer" ? "\uC9C1\uCC45 \uC124\uC815" : "\uAD00\uB9AC\uC790 \uC804\uCCB4 \uC124\uC815", "\uBCF4\uB2E4 \uBA3C\uC800 \uB530\uB77C\uC694.", permOk && !locked && /* @__PURE__ */ React.createElement(React.Fragment, null, " ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", onClick: () => openPerm(t.id) }, "\uC124\uC815 \uBCF4\uAE30"))), /* @__PURE__ */ React.createElement("div", { id: "st-part", style: { marginTop: 12 } }, /* @__PURE__ */ React.createElement(Seg, { value: part === "pay" && !wageOk ? "info" : part, options: [["info", "\uADFC\uBB34 \uC815\uBCF4"], ...wageOk ? [["pay", "\uAE09\uC5EC"]] : [], ["profile", "\uD68C\uC6D0\uC6A9 \uD504\uB85C\uD544"]], onChange: setPart, small: true })), /* @__PURE__ */ React.createElement("div", { hidden: part !== "profile" }, /* @__PURE__ */ React.createElement("p", { className: "small muted", style: { margin: "12px 0" } }, "\uAC15\uC0AC\uAC00 \uC9C1\uC811 \uC4F0\uB294 \uD504\uB85C\uD544\uACFC \uAC19\uC740 \uB0B4\uC6A9\uC774\uC5D0\uC694. \uB2F4\uB2F9 \uD68C\uC6D0\uC5D0\uAC8C \uBCF4\uC5EC\uC694."), /* @__PURE__ */ React.createElement(TrainerProfileForm, { tid: t.id, locked: locked || !edOk })), part === "pay" && wageOk && /* @__PURE__ */ React.createElement(PayGate, { inline: true }, paid ? /* @__PURE__ */ React.createElement(StaffPay, { t, note, types, locked, call, busy, onSaved }) : /* @__PURE__ */ React.createElement(StaffLoading, null)), /* @__PURE__ */ React.createElement("div", { hidden: part !== "info" && !(part === "pay" && !wageOk) }, /* @__PURE__ */ React.createElement("p", { className: "small muted", style: { marginTop: 12 } }, "\uC774 \uCE78\uC740 \uAD00\uB9AC\uC790\uB9CC \uBD10\uC694. \uAC15\uC0AC\uC640 \uD68C\uC6D0\uC5D0\uAC8C\uB294 \uBCF4\uC774\uC9C0 \uC54A\uC544\uC694."), /* @__PURE__ */ React.createElement("fieldset", { className: "plain", disabled: locked || !edOk }, /* @__PURE__ */ React.createElement("div", { className: "form cols" }, /* @__PURE__ */ React.createElement(Field, { label: "\uC774\uB984" }, /* @__PURE__ */ React.createElement("input", { id: "st-name", value: f.name, onChange: (e) => setF({ ...f, name: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "\uC5F0\uB77D\uCC98" }, /* @__PURE__ */ React.createElement("input", { id: "st-phone", type: "tel", inputMode: "tel", maxLength: 30, placeholder: "010-0000-0000", value: f.phone, onChange: (e) => setF({ ...f, phone: e.target.value }) })), t.role === "trainer" ? /* @__PURE__ */ React.createElement(Field, { label: "\uC9C1\uCC45", hint: permOk ? /* @__PURE__ */ React.createElement(React.Fragment, null, "\uAD8C\uD55C\uC740 \uC9C1\uCC45\uC744 \uB530\uB77C\uC694. ", /* @__PURE__ */ React.createElement("button", { type: "button", className: "linkbtn", id: "st-title-go", onClick: () => {
     tabCmd("tempt-perm", {});
     goTab("admin");
   } }, "\uC9C1\uCC45 \uCD94\uAC00\xB7\uAD8C\uD55C")) : "" }, /* @__PURE__ */ React.createElement("select", { id: "st-role", value: f.role === "trainer" && f.title ? "t:" + f.title : f.role, onChange: (e) => {
