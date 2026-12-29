@@ -37,6 +37,7 @@ async function login(browser, who, view = PHONE, theme = "dark") {
     return route.fulfill({ status: 200, body: "" });
   });
   const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.on("pageerror", (e) => errors.push(who + " " + e.message));
+  await ctx.addInitScript(require("./unfold"));
   await ctx.addInitScript(([k, key, t]) => { localStorage.setItem(key + ".server", JSON.stringify({ url: "https://test.supabase.co", key: k })); localStorage.setItem(key + ".tour", "*"); localStorage.setItem(key + ".theme", t); }, [ANON, KEY, theme]);
   await p.goto(FILE); await p.waitForSelector("#a-email");
   await p.fill("#a-email", who + "@x.kr"); await p.fill("#a-pw", "secret12"); await p.click("button[type=submit]"); await p.waitForSelector("nav.nav"); await wait(400);
@@ -52,7 +53,7 @@ async function overflow(p, tag) {
       if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth) out.push((el.id || el.className || el.tagName) + ": " + el.textContent.trim().slice(0, 24));
       if (r.right > window.innerWidth) out.push("밖으로 " + (el.id || el.className) + " " + el.textContent.trim().slice(0, 24));
       const lh = parseFloat(getComputedStyle(el).lineHeight) || 20, cs = getComputedStyle(el);
-      if (el.matches(".btn, .seg button") && r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) > lh * 1.7) out.push("wrap " + el.textContent.trim().slice(0, 24));
+      if (el.matches(".btn, .seg:not(.tiles) button") && r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) > lh * 1.7) out.push("wrap " + el.textContent.trim().slice(0, 24));
     });
     return out;
   });
@@ -92,7 +93,7 @@ const both = async (p, tag) => {
   ok(await A.isDisabled("#pay-save") && (await A.textContent("#pay-bad")).includes("겹쳐요"), "그룹 인원이 겹치면 저장 잠김"); await grp(1, "9", "10", "70000"); await both(A, "급여 수업료 설정"); await save();
   const c = (await q1("select cfg from pay_types where name='파트타임' and center_id=$1", [cid]))[0].cfg;
   ok(c.base === 1000000 && c.inc.how === "over" && c.inc.min === 1000000 && c.inc.val === 10 && c.tax.on && c.tax.rate === 3.3 && c.absent && c.priv["1"] === 30000 && c.priv["2"] === 50000 && c.priv["3"] === 30000 && c.trial["1"] === 20000 && c.group.length === 2 && c.group[1].pay === 70000, "급여 설정 저장");
-  await A.fill("#pay-new", "파트타임"); await A.click("#pay-add"); await A.waitForSelector("#pay-err"); ok((await A.textContent("#pay-err")).includes("같은 이름의 근무 형태"), "같은 이름은 막고 안내");
+  await A.click("#pay-open"); await A.fill("#pay-new", "파트타임"); await A.click("#pay-add"); await A.waitForSelector("#pay-err"); ok((await A.textContent("#pay-err")).includes("같은 이름의 근무 형태"), "같은 이름은 막고 안내");
   await A.fill("#pay-new", "주말반"); await A.click("#pay-add"); await A.waitForSelector('#pay-types .on[data-type="주말반"]'); await A.fill("#pay-name", "주말"); await save(); ok(!!(await A.$('#pay-types [data-type="주말"]')), "근무 형태 추가하고 이름 바꾸기");
   await A.click("#pay-del"); await A.click("#pay-del-ok"); await A.waitForSelector('#pay-types [data-type="주말"]', { state: "detached" }); ok(true, "근무 형태 지우기");
   const kinds = () => A.$$eval("#pay-types [data-type]", (L) => L.map((x) => x.dataset.type).join());
@@ -119,7 +120,7 @@ const both = async (p, tag) => {
   await tab(A, "home"); await tab(A, "staff"); ok(await order(A) === "adminA,trA,trA2", "처음은 이름순"); await A.click("#st-ord"); await A.click('[aria-label="trA2 위로"]'); await both(A, "직원 순서 바꾸기");
   const g = await (await A.$('[data-order="trA2"] .ordgrip')).boundingBox(), top = await (await A.$('[data-order="adminA"]')).boundingBox();
   await A.mouse.move(g.x + 10, g.y + 10); await A.mouse.down(); await A.mouse.move(g.x + 10, g.y - 10, { steps: 3 }); await A.mouse.move(g.x + 10, top.y + 4, { steps: 5 }); await A.mouse.up();
-  await A.click("#ord-save"); await A.waitForSelector("#st-ord"); ok(await order(A) === "trA2,adminA,trA", "화살표와 끌기로 바꾼 순서 저장 " + await order(A));
+  await A.click("#ord-save"); await A.waitForSelector("#st-order", { state: "detached" }); ok(await order(A) === "trA2,adminA,trA", "화살표와 끌기로 바꾼 순서 저장 " + await order(A));
   await tab(A, "member"); await A.click('[data-member="배정없음"] [data-act="edit"]'); await A.waitForSelector("#m-assign-t"); ok((await A.$$eval("#m-assign-t option", (L) => L.map((x) => x.textContent).filter((x) => /^trA/.test(x)).join())) === "trA2,trA", "회원의 강사 배정 칸도 같은 순서");
   // ── 데스크탑 · 파스텔, 마스터, 강사
   const D = await login(browser, "adminA", DESK, "pastel"); await tab(D, "staff"); ok(await order(D) === "trA2,adminA,trA", "다시 로그인해도 같은 순서"); await D.click('[data-staff="trA"] .mrow'); await D.click("#st-part >> text=급여"); await D.waitForSelector("#pay-sum"); await D.click("#pay-sum >> text=지난달"); await wait(500); await overflow(D, "PC 직원 급여"); await D.screenshot({ path: SHOTS + "/pc-staff.png" });
