@@ -1258,7 +1258,7 @@ function LinkCard({ m }) {
     : adminC ? "이 센터와 연결이 끊기고 센터 강사 배정과 앞으로의 일정이 모두 풀려요. 회원 기록은 " + (m.linked ? "회원에게" : "다른 담당 강사에게") + " 남아요."
     : cs.length ? "내 담당에서 빠지고 앞으로의 일정이 지워져요. 회원은 센터에 그대로 남아요." : "이 회원과 연결이 끊기고 앞으로의 일정이 지워져요. 회원 기록은 회원에게 남아요.";
   return (
-    <Card title="회원 앱 연결" right={<span className={"pill" + (m.linked ? " ok" : "")}>{m.linked ? "연결됨" : "대기"}</span>}>
+    <Fold sum={(m.linked ? "연결됨" : "연결 대기") + ((m.trainerIds || []).length ? " · 담당 " + staffNames(staff, m.trainerIds) : " · 담당 없음")} title="회원 앱 연결" right={<span className={"pill" + (m.linked ? " ok" : "")}>{m.linked ? "연결됨" : "대기"}</span>}>
       {adminC ? <div className="field" id="m-trainers"><span>담당 강사</span><div className="chips">
         {(m.trainerIds || []).map((id) => <span key={id} className="chip t"><button type="button" className="linkbtn" onClick={() => openStaff(id)}>{staffNames(staff, [id])}</button>{mayAssign && <button className="x" aria-label="배정 해제" disabled={adm.busy} onClick={() => adm.call("unassign_trainer", { mid: m.id, tid: id })}>×</button>}</span>)}
         {!(m.trainerIds || []).length && <span className="muted small">담당 없음</span>}
@@ -1275,7 +1275,7 @@ function LinkCard({ m }) {
       {adminC && !may(srv, "mem.leave", m) ? null : !ask ? <button className="btn ghost small" id="m-leave" onClick={() => setAsk(true)}>{adminC ? "센터에서 내보내기" : cs.length ? "내 담당에서 빼기" : "연결 해제"}</button> :
         <div className="row wrap"><span className="small">{why}</span><button className="btn danger small" id="m-leave-ok" onClick={unlink} disabled={busy}>해제</button><button className="btn ghost small" onClick={() => setAsk(false)}>취소</button></div>}
       {err && <p className="small errtxt">{err}</p>}
-    </Card>
+    </Fold>
   );
 }
 
@@ -1305,12 +1305,10 @@ function useListSearch(list, id, { ph = "회원 이름·전화번호 검색", mi
 // 회원 관리 탭 첫 화면
 function MemberListView({ onPick, onEdit, onAdd, hold }) {
   const { db, srv } = useStore();
-  const cur = db.members.find((m) => m.id === db.activeId);
   const q = useMemberQuota();
   return (
-    <Card title={`회원 목록 · ${db.members.length}명`} right={onAdd && may(srv, "mem.add") && <button className="btn small" aria-label="회원 추가" onClick={onAdd}>+ 회원 추가</button>}>
+    <Card title={`회원 목록 · ${db.members.length}명`} right={onAdd && may(srv, "mem.add") && <AddText aria-label="회원 추가" onClick={onAdd} />}>
       {q && q.plan && <p className={"small" + (q.full ? " warn" : " muted")} id="quota">{q.plan.name} 등급 · <QuotaText q={q} />{q.full ? (STORE_APP ? " · 한도가 다 찼어요." : " · 더 등록하려면" + upgradeHint()) : ""}</p>}
-      <p className="small muted" id="ml-cur">{cur ? <>지금 선택: <b className="gold">{cur.name || "(이름 없음)"}</b> · 홈·운동·영양·분석이 이 회원 기준으로 바뀌어요.</> : "회원을 선택하면 홈·운동·영양·분석이 그 회원 기준으로 바뀌어요."}</p>
       <MemberBrowser onPick={onPick} onEdit={onEdit} hold={hold} />
     </Card>
   );
@@ -1334,14 +1332,11 @@ function useHoldings(on) {
     return out;
   }, [on, db.members, db.packages, db.schedules, srv && srv.act]);
 }
+// 목록 한 줄의 오른쪽: 가장 먼저 끝나는 상품의 남은 세션
 function HoldRow({ h }) {
-  return (
-    <div className="mhold">
-      <div className="mhold-l">{h.live.slice(0, 2).map((p) => <span key={p.id} className="small" data-hold={p.productName || p.total + "회"}><b>{p.productName || p.total + "회 수업"}</b> <span className="nw">남은 <b className="gold">{p.remain}</b>/{p.total}회</span> <span className={"nw" + (p.daysLeft <= SOON_DAYS ? " warnc" : " muted")}>~{mdText(p.expiresOn)}</span></span>)}
-        {h.live.length > 2 && <span className="small muted">외 {h.live.length - 2}개</span>}
-        {h.none && <span className="small muted">{h.lost ? `기한이 지난 세션 ${h.lost}회` : "보유 상품 없음"}</span>}</div>
-    </div>
-  );
+  const p = h.live[0];
+  return <span className="small mhold">{p ? <><b data-hold={p.productName || p.total + "회"}>{p.productName || p.total + "회 수업"}</b><span className={h.soon ? "warnc" : "muted"}>{p.remain}/{p.total}회 남음{h.live.length > 1 ? ` 외 ${h.live.length - 1}개` : ""}{h.soon ? ` · ~${mdText(p.expiresOn)}` : ""}</span></>
+    : <span className="muted">{h.lost ? `기한 지난 ${h.lost}회` : "상품 없음"}</span>}</span>;
 }
 function MemberBrowser({ onPick, onEdit, hold }) {
   const { db, srv, staff } = useStore();
@@ -1355,24 +1350,18 @@ function MemberBrowser({ onPick, onEdit, hold }) {
       <div className="mbrowser">
         {!wide ? <input id="ml-q" className="search" type="search" placeholder="이름 또는 전화번호 검색" value={q} onChange={(e) => setQ(e.target.value)} />
           : q.trim() && <p className="small muted" id="ml-filter">‘{q.trim()}’ 검색 결과 {list.length}명 · <button type="button" className="linkbtn" onClick={() => setQ("")}>전체 보기</button></p>}
-        {hold && <div className="holdsum" id="hold-dash"><p className="small muted">보유 상품</p>
+        {hold && <div className="holdsum" id="hold-dash">
           <div className="kv3 utiles">{Object.keys(HOLD).map((k) => <button key={k} type="button" className={"utile" + (hf === k ? " on" : "")} data-h={k} aria-pressed={hf === k} onClick={() => setHf(hf === k ? "" : k)}><b>{hn(k)}<small>명</small></b><span>{HOLD[k]}</span></button>)}</div>
           {hf && <p className="small muted" id="hold-filter">{HOLD[hf]} 회원만 보는 중{hf === "soon" ? ` (남은 세션 ${SOON_LEFT}회 이하 또는 기한 ${SOON_DAYS}일 이내)` : ""} · <button type="button" className="linkbtn" onClick={() => setHf("")}>전체 보기</button></p>}</div>}
         {list.length === 0 && <p className="small muted center" style={{ marginTop: 16 }}>{q.trim() ? `‘${q}’에 맞는 회원이 없습니다.` : "해당하는 회원이 없습니다."}</p>}
         <ul className="mlist">
           {list.map((m) => (
-            <li key={m.id} className={"mlrow" + (m.id === db.activeId ? " on" : "") + (H[m.id] ? " hold" : "")} data-member={m.name}>
-              <button type="button" className="minfo" onClick={() => onPick(m.id)} aria-label={(m.name || "회원") + " 선택"}>
-                <span className="mname">{m.name || "(이름 없음)"}{m.id === db.activeId && <span className="tag pt selt">선택됨</span>}</span>
-                <span className="muted small ml1">{GOALS[m.goal]?.name || ""}{m.phone ? <> · <span className="nw">{m.phone}</span></> : ""}</span>
-                {staffView && (m.trainerIds || []).length > 0 && <span className="muted small ml1">담당 {staffNames(staff, m.trainerIds)}</span>}
-                {may(srv, "work.view", m) && <span className="muted small ml1">{last[m.id] ? "최근 운동 " + last[m.id].slice(5).replace("-", ".") : "운동 기록 없음"}</span>}
+            <li key={m.id} className={"mlrow" + (m.id === db.activeId ? " on" : "") + ""} data-member={m.name}>
+              <button type="button" className="minfo" data-act="edit" onClick={() => (onEdit || onPick)(m.id)}>
+                <span className="grow"><span className="mname">{m.name || "(이름 없음)"}</span>
+                  <span className="muted small ml1">{[staffView && (m.trainerIds || []).length > 0 && "담당 " + staffNames(staff, m.trainerIds), may(srv, "work.view", m) && last[m.id] && "최근 운동 " + last[m.id].slice(5).replace("-", ".")].filter(Boolean).join(" · ") || GOALS[m.goal]?.name || ""}</span></span>
+                {H[m.id] && <HoldRow h={H[m.id]} />}<i className="chev" aria-hidden="true">›</i>
               </button>
-              <div className="mbtns">
-                <button type="button" className={"btn small" + (m.id === db.activeId ? " ghost" : "")} data-act="select" disabled={m.id === db.activeId} onClick={() => onPick(m.id)}>{m.id === db.activeId ? "선택됨" : "선택"}</button>
-                {onEdit && <button type="button" className="btn ghost small" data-act="edit" onClick={() => onEdit(m.id)}>수정</button>}
-              </div>
-              {H[m.id] && <HoldRow h={H[m.id]} />}
             </li>
           ))}
         </ul>
@@ -1506,6 +1495,17 @@ function Card({ title, right, children, onClick, tone }) {
     <section className={"card" + (onClick ? " tap" : "") + (tone ? " " + tone : "")} onClick={onClick}>
       {(title || right) && <header className="card-h"><h3>{dg(tx(title))}</h3>{right}</header>}
       {children}
+    </section>
+  );
+}
+/* 휴대폰에서는 제목과 한 줄 요약만 보이고 누르면 펼쳐지는 카드. 넓은 화면은 늘 펼침 */
+function Fold({ title, sum, right, tone, children, start = false }) {
+  const wide = useWide(), [open, setOpen] = useState(start);
+  if (wide) return <Card title={title} right={right} tone={tone}>{children}</Card>;
+  return (
+    <section className={"card fold" + (open ? " open" : "")} data-fold={title}>
+      <button type="button" className="foldh" aria-expanded={open} onClick={() => setOpen(!open)}><b>{title}</b><span className="muted small">{sum}</span><i aria-hidden="true">⌄</i></button>
+      <div hidden={!open}>{right && <div className="foldr">{right}</div>}{children}</div>
     </section>
   );
 }
@@ -1655,6 +1655,16 @@ function Seg({ value, options, onChange, small }) {
     </div>
   );
 }
+/* 한 탭 안의 화면을 나누는 큰 탭: 그림 + 이름. 그 아래에서 다시 나눌 때는 Seg */
+function BigTabs({ value, options, onChange }) {
+  return (
+    <div className="seg tiles" role="tablist">
+      {options.map(([v, l]) => <button key={v} type="button" role="tab" aria-selected={value === v} className={value === v ? "on" : ""} onClick={() => onChange(v)}><Ic k={v} />{l}</button>)}
+    </div>
+  );
+}
+/* 카드 제목 옆 글자 단추: 추가+ (열려 있으면 닫기) */
+const AddText = ({ open, onClick, ...rest }) => <button type="button" className="textbtn" aria-expanded={!!open} onClick={onClick} {...rest}>{open ? "닫기" : "추가+"}</button>;
 function Field({ label, children, hint }) {
   return <label className="field"><span>{tx(label)}</span>{children}{hint && <em>{tx(hint)}</em>}</label>;
 }
@@ -1813,10 +1823,10 @@ function MemberTab({ d, onBack }) {
   });
   return (
     <div className="stack">
-      {onBack && <button className="btn ghost small back" id="m-back" onClick={onBack}>‹ 회원 목록</button>}
+      {onBack && <div className="row between"><button className="textbtn" id="m-back" onClick={onBack}>‹ 회원 목록</button><b className="gold">{m.name}</b></div>}
       <div className="pcols mcols"><div className="pcol">
       {!wide && hold}
-      <Card title="회원 정보" right={<span className="muted small">한 번 입력하면 영양·분석에 반영</span>}>
+      <Fold sum={[GOALS[m.goal]?.name, { M: "남", F: "여" }[m.sex], d.age != null && d.age + "세", m.phone].filter(Boolean).join(" · ")} title="회원 정보" right={<span className="muted small">한 번 입력하면 영양·분석에 반영</span>}>
         <fieldset className="plain" disabled={!see("mem.edit")}><div className="form">
           <Field label="이름"><input id="m-name" value={m.name} onChange={(e) => up("name", e.target.value)} /></Field>
           <Field label="성별"><Seg value={m.sex} options={[["M", "남"], ["F", "여"]]} onChange={(v) => up("sex", v)} small /></Field>
@@ -1830,13 +1840,13 @@ function MemberTab({ d, onBack }) {
             : <Field label="메모 (부상·특이사항)" ><textarea id="m-memo" rows="2" value={m.memo || ""} onChange={(e) => up("memo", e.target.value)} /></Field>}
         </div></fieldset>
         {see("mem.edit") ? <SaveBar /> : <p className="small muted" id="m-off">{offText("회원 정보 수정")}</p>}
-      </Card>
+      </Fold>
 
       <LinkCard m={m} />
 
       </div><div className="pcol">
       {wide && hold}
-      {see("body.add") && <Card title="인바디 · 신체 측정 추가">
+      {see("body.add") && <Fold sum={body ? `최근 ${body.weightKg}kg` : "아직 없음"} title="인바디 · 신체 측정 추가">
         <div className="form cols">
           <Field label="측정일"><input id="b-date" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} /></Field>
           <Field label="키 cm"><input id="b-h" type="number" inputMode="decimal" value={form.heightCm} onChange={(e) => setForm({ ...form, heightCm: e.target.value })} /></Field>
@@ -1845,18 +1855,18 @@ function MemberTab({ d, onBack }) {
           <Field label="체지방률 %" hint="있으면 제지방 기반 공식 사용"><input id="b-bf" type="number" inputMode="decimal" value={form.bodyFatPct} onChange={(e) => setForm({ ...form, bodyFatPct: e.target.value })} /></Field>
         </div>
         <button className="btn" onClick={addMeas} disabled={!form.heightCm || !form.weightKg}>측정 기록 저장</button>
-      </Card>}
+      </Fold>}
 
-      {body && <Card title="신체 조성 분석" right={<Cite ids={["ace", "kouri"]} />}>
+      {body && <Fold sum={`BMI ${fmt(body.bmi, 1)} · 제지방 ${fmt(body.lbm, 1)}kg`} title="신체 조성 분석" right={<Cite ids={["ace", "kouri"]} />}>
         <div className="kv3">
           <div><b>{fmt(body.bmi, 1)}</b><span>{tx("BMI")}</span></div>
           <div><b>{fmt(body.lbm, 1)}</b><span>{tx("제지방량 kg")}</span></div>
           <div><b>{fmt(body.ffmiN, 1)}</b><span>{tx("FFMI(보정)")}</span></div>
         </div>
         {body.cls && <p className="small" style={{ marginTop: 10 }}>체지방률 {body.bodyFatPct}% → <b>{m.sex === "M" ? "남성" : "여성"} 기준 「{body.cls}」</b> 범위 (<Term k="ace">ACE</Term>)</p>}
-      </Card>}
+      </Fold>}
 
-      <Card title="측정 이력" right={<span className="muted small">{meas.length}회</span>}>
+      <Fold sum={meas.length ? `${meas.length}회 · 마지막 ${mdText(meas[meas.length - 1].date)}` : "기록 없음"} title="측정 이력" right={<span className="muted small">{meas.length}회</span>}>
         <div className="grid2 tight">
           <div><p className="small muted">체중 kg</p><Spark data={meas.map((x) => ({ v: x.weightKg }))} unit="kg" /></div>
           <div><p className="small muted">체지방 %</p><Spark data={meas.filter((x) => x.bodyFatPct).map((x) => ({ v: x.bodyFatPct }))} unit="%" /></div>
@@ -1871,7 +1881,7 @@ function MemberTab({ d, onBack }) {
           </tr>)}</tbody>
         </table></div>
         {srv && <p className="small muted">{!see("body.del") ? offText("인바디 삭제") : m.mine ? "내가 쓴 기록만 지울 수 있어요." : srv.admin ? "우리 센터에서 쓴 기록은 언제든 지울 수 있어요." : "강사는 쓴 지 3일 안의 기록만 지울 수 있어요."}</p>}
-      </Card>
+      </Fold>
 
       </div></div>
     {canDelete && <div className="danger-zone">
@@ -2624,14 +2634,14 @@ function HeartTab({ d, go }) {
   return (
     <div className="stack">
       <div className="pcols"><div className="pcol">
-      <Card title="심박이 처음이라면" tone="feature">
+      <Fold sum={"3단계 안내"} title="심박이 처음이라면" tone="feature">
         <ol className="list small" id="hr-start">
           <li><b>아무것도 바꾸지 않아도 돼요.</b> 나이만 있으면 아래 설정(권장값)으로 운동 강도 구간이 자동으로 정해져요.</li>
           <li><b>안정시 심박</b>(선택): 아침에 눈뜨자마자 누운 채로 1분 동안 맥박을 세거나, 워치·밴드의 ‘안정시 심박’을 내 정보에 적으면 더 정확해져요.</li>
           <li><b>유산소 기록</b>: 운동이 끝나면 워치·러닝머신 화면의 ‘평균 심박’을 운동 › 유산소에 적어요. 그러면 몇 번째 구간(Zone)에서 운동했는지 자동으로 나눠 줘요. 심박을 모르면 비워도 기록돼요.</li>
         </ol>
-      </Card>
-      <Card title="최대심박수 설정" right={<Cite ids={["tanaka", "gellish", "fox", "karvonen"]} />}>
+      </Fold>
+      <Fold sum={"나이·안정시 심박·계산 공식"} title="최대심박수 설정" right={<Cite ids={["tanaka", "gellish", "fox", "karvonen"]} />}>
         <div className="srcgrid"><Source label="나이" value={ageText(d.age)} sub="회원 정보" onClick={() => go("member")} /><Source label="안정시 심박" value={m.restingHR ? `${m.restingHR} bpm` : "—"} sub="회원 정보" onClick={() => go("member")} /></div>
         <Field label="공식">
           <select id="h-f" value={m.hrFormula} onChange={(e) => up("hrFormula", e.target.value)}>
@@ -2647,7 +2657,7 @@ function HeartTab({ d, go }) {
         </Field>
         <p className="big">{d.hrMax}<small> bpm 최대</small></p>
         <p className="small muted">{tx("220−나이 공식은 40세 이상에서 최대심박을 과소평가하는 경향이 있어 Tanaka 공식을 기본으로 씁니다. 안정시 심박이 있으면 개인차를 반영하는 Karvonen 방식이 더 정확합니다.")}</p>
-      </Card>
+      </Fold>
 
       </div><div className="pcol">
       <Card title="Zone 1–5 가이드">
@@ -2663,7 +2673,7 @@ function HeartTab({ d, go }) {
         ))}
       </Card>
 
-      <Card title="주간 템플릿" right={<Cite ids={tpl.ref} />}>
+      <Fold sum={tpl.name} title="주간 템플릿" right={<Cite ids={tpl.ref} />}>
         <select id="h-t" value={tplKey} onChange={(e) => setTplKey(e.target.value)}>{Object.entries(HR_TEMPLATES).map(([k, t]) => <option key={k} value={k}>{t.name}{k === GOALS[m.goal].hr ? " (목적 기반 추천)" : ""}</option>)}</select>
         <p className="small" style={{ marginTop: 8 }}>{tpl.note}</p>
         <p className="small muted">주 <span className="nw">{tpl.total[0]}–{tpl.total[1]}분</span> · 분포 {tpl.dist.map((p, i) => <React.Fragment key={i}>{i ? " / " : ""}<span className="nw">Z{i + 1} {p}%</span></React.Fragment>)}</p>
@@ -2672,15 +2682,15 @@ function HeartTab({ d, go }) {
           return <li key={i} className={"wrow" + (rest ? " rest" : "")}><b className={i >= 5 ? "we" : ""}>{days[i]}</b>
             <span className="wtxt">{t.split(/(Z\d)/).map((x, j) => (/^Z\d$/.test(x) ? <span key={j} className="zt" style={{ background: ZCOL[+x[1] - 1] }}>{x}</span> : x))}</span></li>;
         })}</ul>
-      </Card>
+      </Fold>
 
-      <Card title="이번 주 실제 존 분포" right={<span className="muted small">운동 일지 유산소 {total}분</span>}>
+      <Fold sum={`유산소 ${total}분`} title="이번 주 실제 존 분포" right={<span className="muted small">운동 일지 유산소 {total}분</span>}>
         {zoneMin.map((min, i) => {
           const goal = (tpl.total[0] * tpl.dist[i]) / 100;
           return <div key={i} className="zrow"><span className="zt" style={{ background: ZCOL[i] }}>Z{i + 1}</span><div className="grow"><Bar pct={goal ? min / goal : min ? 1 : 0} color={ZCOL[i]} /></div><span className="num small zval">{min}/{Math.round(goal)}분</span></div>;
         })}
         <p className="small muted" style={{ marginTop: 8 }}>운동 일지에 평균 심박과 시간을 기록하면 위 존 기준으로 자동 분류됩니다.</p>
-      </Card>
+      </Fold>
     </div></div>
     </div>
   );
@@ -2825,7 +2835,7 @@ function NutritionTab({ d, go }) {
     <div className="stack">
       <div className="pcols"><div className="pcol">
       <MealLog d={d} e={e} />
-      <Card title="계산에 쓰인 데이터">
+      <Fold sum={`${DIET_STYLES[e.style].name} · 활동계수와 목적 고르기`} title="계산에 쓰인 데이터">
         <div className="srcgrid">
           <Source label={body.date ? `체중 · ${body.date.slice(5).replace("-", "/")}` : "체중"} value={`${body.weightKg}kg`} sub={`${sexShort(m.sex)} · ${ageText(d.age)} · ${body.heightCm}cm`} onClick={() => go("member")} />
           <Source label="제지방량" value={body.lbm ? `${fmt(body.lbm, 1)}kg` : "—"} sub={`체지방 ${body.bodyFatPct ?? "—"}%`} onClick={() => go("member")} />
@@ -2843,17 +2853,17 @@ function NutritionTab({ d, go }) {
             {m.activityMode === "manual" && <select id="n-act" value={m.activityManual} onChange={(ev) => up("activityManual", +ev.target.value)}>{ACTIVITY.map((a) => <option key={a.f} value={a.f}>{a.f} · {a.label}</option>)}</select>}
           </div>
         </Field>
-      </Card>
+      </Fold>
 
       </div><div className="pcol">
-      <Card title="에너지" right={<Cite ids={["mifflin", "katch"]} />}>
+      <Fold sum={"기초대사량과 하루 소비 열량"} title="에너지" right={<Cite ids={["mifflin", "katch"]} />}>
         <div className="kv3">
           <div className={e.method === "mifflin" ? "pick" : ""}><b>{fmt(e.mif)}</b><span><Term k="bmr">BMR</Term></span><span><Term k="mifflin">Mifflin</Term></span></div>
           <div className={e.method === "katch" ? "pick" : ""}><b>{fmt(e.km)}</b><span><Term k="bmr">BMR</Term></span><span><Term k="katch">Katch</Term></span></div>
           <div><b>{fmt(e.tdee)}</b><span><Term k="tdee">TDEE</Term></span><span>×{d.actFactor}</span></div>
         </div>
         <p className="small muted" style={{ marginTop: 8 }}>{tx(e.method === "katch" ? "인바디 체지방률이 있어 제지방량 기반 Katch-McArdle 공식을 사용합니다. 근육량이 많거나 적은 회원에게 더 정확합니다." : "체지방률이 없어 성별·나이·키·체중 기반 Mifflin-St Jeor 공식을 사용합니다.")}</p>
-      </Card>
+      </Fold>
 
       <Card title={`목표: ${e.goal.name} · ${DIET_STYLES[e.style].name}`} right={<Cite ids={m.goal === "diet" ? ["helms", "garthe", "redS"] : m.goal === "endurance" || m.goal === "maintain" ? ["jager", "morton"] : ["iraki", "morton"]} />} tone="feature">
         <p className="big">{fmt(e.target)}<small> kcal / 일</small></p>
@@ -2871,7 +2881,7 @@ function NutritionTab({ d, go }) {
         <Field label="하루 끼니 수"><Seg value={meals} options={[[3, "3끼"], [4, "4끼"], [5, "5끼"]]} onChange={(v) => up("meals", v)} small /></Field>
       </Card>
 
-      <Card title="식단 방식별 비율 비교" right={<Cite ids={DIET_STYLES[e.style].ref} />}>
+      <Fold sum={"균형식 · 키토제닉 · 카니보어"} title="식단 방식별 비율 비교" right={<Cite ids={DIET_STYLES[e.style].ref} />}>
         <p className="small muted">같은 목표 열량 {fmt(e.target)}kcal 기준입니다. 눌러서 이 회원의 식단 방식으로 지정할 수 있습니다.</p>
         <div className="dstyles">
           {Object.entries(DIET_STYLES).map(([k, st]) => {
@@ -2888,9 +2898,9 @@ function NutritionTab({ d, go }) {
         <p className="small" style={{ marginTop: 10 }}><b>{DIET_STYLES[e.style].name} 계산 방식</b> · {DIET_STYLES[e.style].how}</p>
         <p className="small muted">추천 식품: {DIET_STYLES[e.style].foods}</p>
         {DIET_STYLES[e.style].cautions && <ul className="list small" style={{ marginTop: 8 }}>{DIET_STYLES[e.style].cautions.map((c, i) => <li key={i}>{tx(c)}</li>)}</ul>}
-      </Card>
+      </Fold>
 
-      <Card title={m.sex === "M" ? "남성 맞춤 체크" : m.sex === "F" ? "여성 맞춤 체크" : "맞춤 체크 (성별을 입력하면 더 정확해요)"}>
+      <Fold sum={"섭취량과 감량 속도 확인"} title={m.sex === "M" ? "남성 맞춤 체크" : m.sex === "F" ? "여성 맞춤 체크" : "맞춤 체크 (성별을 입력하면 더 정확해요)"}>
         <ul className="list">
           {m.sex === "F" && <li>지방 섭취를 체중 kg당 0.8g 이상, 총열량의 30% 수준으로 유지합니다. 지나친 저지방·저열량은 생리 주기와 골 건강에 영향을 줄 수 있습니다.</li>}
           {e.ea != null && <li className={e.ea < 30 ? "warn" : ""}>제지방 kg당 섭취 열량 {fmt(e.ea, 1)}kcal{tx(e.ea < 30 ? " · 운동 소비량을 빼면 에너지 가용성 30kcal/kg 미만 위험 구간입니다. 감량 폭을 줄이세요." : " (운동 소비량 제외 전 값, 30 미만이면 RED-S 위험)")}</li>}
@@ -2899,7 +2909,7 @@ function NutritionTab({ d, go }) {
           {(m.goal === "bulk" || m.goal === "lean") && <li>{m.goal === "bulk" ? "벌크업은 주당 체중의 0.25–0.5% 증가를 목표로 하고, 그 이상은 체지방 증가 비율이 커집니다." : "린매스업은 소폭 잉여(+5%)로 체지방 증가를 최소화하며 근육량을 늘립니다. 체중이 2주 이상 정체되면 100–150kcal 올립니다."}</li>}
           {body.cls && <li>현재 체지방률 「{body.cls}」 범위{(body.cls === "평균" || body.cls === "비만") && m.goal === "bulk" ? " · 벌크업 전에 감량 또는 린매스업을 먼저 고려하세요." : ""}</li>}
         </ul>
-      </Card>
+      </Fold>
     </div></div>
     </div>
   );
@@ -2934,7 +2944,7 @@ function RecoveryTab({ d }) {
       </Card>
 
       </div><div className="pcol">
-      <Card title="최근 7일 부위별 볼륨" right={<Cite ids={["schoenVol", "schoenFreq"]} />}>
+      <Fold sum={"주당 10~20세트 기준"} title="최근 7일 부위별 볼륨" right={<Cite ids={["schoenVol", "schoenFreq"]} />}>
         <p className="small muted">{tx("주당 10세트 이상에서 근비대가 더 컸고, 같은 볼륨이면 주 2회 이상 나눠 하는 편이 유리했습니다. 보조근은 0.5세트로 계산합니다.")}</p>
         <div className="tbl-wrap"><table className="tbl">
           <thead><tr><th>부위</th><th>세트</th><th style={{ width: "40%" }}>10–20세트 기준</th><th>빈도</th></tr></thead>
@@ -2943,9 +2953,9 @@ function RecoveryTab({ d }) {
             return <tr key={k}><td><Term k={"mu_" + k}>{MUSCLES[k].name}</Term></td><td className="num"><b>{fmt(v.sets, 1)}</b></td><td><Bar pct={v.sets / 20} color={st === "ok" ? "var(--ok-fill)" : st === "low" ? "var(--z3)" : "var(--z5)"} /></td><td className={v.days.size < 2 ? "muted" : ""}>{v.days.size}회</td></tr>;
           })}</tbody>
         </table></div>
-      </Card>
+      </Fold>
 
-      <Card title="세트 간 휴식 가이드" right={<Cite ids={["schoenRest", "acsm"]} />}>
+      <Fold sum={"근력 · 근비대 · 근지구력"} title="세트 간 휴식 가이드" right={<Cite ids={["schoenRest", "acsm"]} />}>
         <div className="tbl-wrap"><table className="tbl rest" id="rest-guide">
           <thead><tr><th>목적</th><th>강도</th><th>휴식</th></tr></thead>
           <tbody>
@@ -2956,7 +2966,7 @@ function RecoveryTab({ d }) {
         </table></div>
         <p className="small muted" style={{ marginTop: 8 }}>근력운동을 꾸준히 해 온 젊은 남성 21명을 8주 동안 비교한 연구에서, 세트 사이 3분 휴식이 1분 휴식보다 근력·근비대 모두 더 크게 늘었어요.</p>
         <p className="small muted">여성이나 운동을 막 시작한 사람만 따로 본 연구는 아니지만, ACSM 가이드라인은 성별과 관계없이 무거운 다관절 운동은 2–3분 이상, 초보자의 가벼운 운동이나 단관절 운동은 1–2분 휴식을 권해요. 숨이 고르고 다음 세트를 같은 자세로 할 수 있을 때가 기준이에요.</p>
-      </Card>
+      </Fold>
     </div></div>
     </div>
   );
@@ -4048,7 +4058,7 @@ function PackageCard({ m }) {
   const save = async (p) => { setBusy(true); const plan = edit.startsOn !== p.startsOn || +edit.total !== p.total ? { per_days: perDaysOf(edit) } : {}; const ok = await runSrv(srv, () => srv.sb.from("packages").update({ starts_on: edit.startsOn, expires_on: edit.expiresOn, total: +edit.total, price: toPrice(edit.price), ...plan }).eq("id", p.id)); setBusy(false); if (ok) setEdit(null); };
   const del = async (p) => { setBusy(true); await runSrv(srv, () => srv.sb.from("packages").delete().eq("id", p.id)); setBusy(false); setAsk(null); };
   return (
-    <Card title="보유 상품" right={see("lesson.sell") && <button className="btn small" id="pkg-new" onClick={() => setSell(true)}>+ 상품 추가</button>}>
+    <Card title="보유 상품" right={see("lesson.sell") && <AddText id="pkg-new" aria-label="상품 추가" onClick={() => setSell(true)} />}>
       {list.length ? <div className="kv3" id="pkg-sum">
         <div><b>{sum("remain")}</b><span>남은 세션</span></div>
         <div><b>{sum("future")}</b><span>예정 수업</span></div>
@@ -4110,9 +4120,9 @@ function AssignTab() {
     : src === "self" ? "회원이 만든 자율학습이 없어요. 회원이 마치면 알림이 와요." : "아직 보낸 과제가 없어요.";
   return (
     <div className="stack">
-      {isMem ? (myId && <button className="btn" id="as-self-new" onClick={() => setForm({})}>+ 자율학습 만들기</button>) : may(srv, "asg.add") && <button className="btn" id="as-new" onClick={() => setForm({})}>+ 과제 주기</button>}
       <div id="as-src"><Seg value={src} options={isMem ? [["all", "전체"], ["trainer", "강사 과제"], ["self", "자율학습"]] : [["sent", "보낸 과제"], ["self", "회원 자율학습"]]} onChange={setSrc} /></div>
-      <Card title={isMem ? (src === "self" ? "내 자율학습" : src === "trainer" ? "강사 과제" : "내 과제") : src === "self" ? "회원 자율학습" : "보낸 과제"} right={<Seg value={filter} options={[["all", "전체"], ["todo", isMem ? "할 것" : "미제출"], ["done", "제출"]]} onChange={setFilter} small />}>
+      <Card title={isMem ? (src === "self" ? "내 자율학습" : src === "trainer" ? "강사 과제" : "내 과제") : src === "self" ? "회원 자율학습" : "보낸 과제"} right={isMem ? myId && <AddText id="as-self-new" aria-label="자율학습 만들기" onClick={() => setForm({})} /> : may(srv, "asg.add") && <AddText id="as-new" aria-label="과제 주기" onClick={() => setForm({})} />}>
+        <Seg value={filter} options={[["all", "전체"], ["todo", isMem ? "할 것" : "미제출"], ["done", "제출"]]} onChange={setFilter} small />
         {find.box}
         {find.none || (!list.length && <p className="small muted" id="as-empty">{empty}</p>)}
         <ul className="aslist" id="as-list">{list.map((a) => { const k = asStamp(a), dl = Math.round((new Date(a.dueOn + "T00:00") - new Date(todayISO() + "T00:00")) / 864e5); return (
@@ -4664,7 +4674,7 @@ const openPerm = (id) => { tabCmd("tempt-perm", { open: id }); goTab("admin"); }
 const openStaff = (id, part) => { tabCmd("tempt-staff", { open: id, part }); goTab("staff"); };
 
 /* 강사 가입 코드 (직원 관리 탭) */
-function SignupCode() {
+function SignupCode({ onClose }) {
   const { srv } = useStore();
   const { call, busy, err, setErr } = useAdminCalls();
   const [codes, setCodes] = useState(null);
@@ -4673,7 +4683,7 @@ function SignupCode() {
   const regen = async () => { const c = await call("regen_signup_code", { kind: "trainer", c: srv.act }); if (c) setCodes({ ...codes, trainer_code: c }); };
   if (!on) return null;
   return (
-    <Card title="강사 초대" right={<span className="muted small">가입 코드</span>}>
+    <Card title={"강사 초대 · " + (srv.centerNames[srv.act] || "센터")} right={onClose && <button type="button" className="textbtn sub" onClick={onClose}>닫기</button>}>
       {codes ? <div className="codes">
         <div><span className="muted small">강사 가입 코드</span><b id="trainer-code">{codes.trainer_code}</b><button className="btn ghost small" disabled={busy} onClick={regen}>새로 발급</button></div>
       </div> : <p className="small muted">불러오는 중…</p>}
@@ -4689,26 +4699,27 @@ const PickCenter = ({ what }) => <Card title="센터를 골라 주세요"><p cla
 function ProductCats({ cats, count, run, busy }) {
   const { srv } = useStore();
   const ed = may(srv, "prod.edit"), rm = may(srv, "prod.del");
-  const [nm, setNm] = useState(""), [on, setOn] = useState(null);
+  const [nm, setNm] = useState(""), [on, setOn] = useState(null), [open, setOpen] = useState(false);
   const t = () => srv.sb.from("product_categories"), sel = on && cats.find((c) => c.id === on.id);
-  const add = async () => { if (nm.trim() && await run(() => t().insert({ id: "k" + uid(), center_id: srv.act, name: nm.trim() }))) setNm(""); };
+  const add = async () => { if (nm.trim() && await run(() => t().insert({ id: "k" + uid(), center_id: srv.act, name: nm.trim() }))) { setNm(""); setOpen(false); } };
   const rename = async () => { if (on.name.trim() && await run(() => t().update({ name: on.name.trim() }).eq("id", on.id))) setOn(null); };
   return (
-    <Card title="종목 카테고리" right={<span className="muted small">{cats.length}개</span>}>
+    <Card title="종목" right={may(srv, "prod.add") && <AddText id="cat-open" open={open} onClick={() => setOpen(!open)} />}>
+      {!cats.length && !open && <p className="small muted">아직 종목이 없어요.</p>}
       {cats.length > 0 && <div className="chips" id="cat-list">{cats.map((c) => <button key={c.id} type="button" data-cat={c.name} className={"chip tog" + (sel && on.id === c.id ? " on" : "")} disabled={!ed && !rm} aria-pressed={!!sel && on.id === c.id} onClick={() => setOn(sel && on.id === c.id ? null : { id: c.id, name: c.name })}>{c.name} · {count(c.id)}개</button>)}</div>}
       {sel && <div className="pkgform" id="cat-edit">
         <Field label="종목 이름"><input id="cat-name" value={on.name} maxLength={20} disabled={!ed} onChange={(e) => setOn({ ...on, name: e.target.value })} /></Field>
         {on.ask ? <div className="row wrap"><span className="small">‘{sel.name}’ 종목을 지워요.{count(sel.id) ? ` 상품 ${count(sel.id)}개는 ‘종목 없음’으로 남아요.` : ""}</span><button className="btn danger small" id="cat-del-ok" disabled={busy} onClick={async () => { if (await run(() => t().delete().eq("id", on.id))) setOn(null); }}>삭제</button><button className="btn ghost small" onClick={() => setOn({ ...on, ask: false })}>취소</button></div>
           : <div className="row">{ed && <button className="btn small" id="cat-save" disabled={busy || !on.name.trim() || on.name.trim() === sel.name} onClick={rename}>이름 저장</button>}{rm && <button className="btn ghost small" id="cat-del" onClick={() => setOn({ ...on, ask: true })}>종목 삭제</button>}</div>}
       </div>}
-      {may(srv, "prod.add") && <div className="addbar flat"><input id="cat-new" placeholder="새 종목 (예: 1:1 PT, 필라테스)" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="cat-add" disabled={busy || !nm.trim()} onClick={add}>추가</button></div>}
+      {open && <div className="addbar flat"><input id="cat-new" autoFocus placeholder="새 종목 (예: 1:1 PT, 필라테스)" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="cat-add" disabled={busy || !nm.trim()} onClick={add}>저장</button></div>}
     </Card>
   );
 }
 function ProductAdmin() {
   const { db, srv } = useStore();
   const ed = may(srv, "prod.edit");
-  const [f, setF] = useState(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(null);
+  const [f, setF] = useState(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(null), [open, setOpen] = useState(null);
   const list = (db.products || []).filter((p) => p.centerId === srv.act), cats = (db.prodCats || []).filter((c) => c.centerId === srv.act);
   const groups = prodGroups(db, list, [srv.act]).filter((g) => g.items.length);
   const used = (id) => (db.packages || []).filter((x) => x.productId === id).length;
@@ -4736,19 +4747,20 @@ function ProductAdmin() {
   </div>;
   const row = (p) => <li key={p.id} data-product={p.name} className={p.active ? "" : "used"}>
     {f && f.id === p.id ? form : <>
-      <span><b>{p.name}{!p.active && <span className="pill ml1">판매 중지</span>}</b>
-        <span className="small muted ml1">{prodLine(p)}{used(p.id) ? ` · 판매 ${used(p.id)}건` : ""}{p.note ? " · " + p.note : ""}</span></span>
-      {ask === p.id ? <span className="row wrap"><span className="small">상품을 지워요. 이미 판매한 회원의 상품은 남아요.</span><button className="btn danger small" disabled={busy} onClick={async () => { await run(() => srv.sb.from("products").delete().eq("id", p.id)); setAsk(null); }}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
-        : <span className="row nowrap">{ed && <><button className="btn ghost small" disabled={busy} onClick={() => setF({ ...p, price: p.price == null ? "" : p.price })}>수정</button><button className="btn ghost small" disabled={busy} onClick={() => run(() => srv.sb.from("products").update({ active: !p.active }).eq("id", p.id))}>{p.active ? "판매 중지" : "다시 판매"}</button></>}{may(srv, "prod.del") && <button className="x" aria-label="상품 삭제" onClick={() => setAsk(p.id)}>×</button>}</span>}
+      <button type="button" className="mrow prow" aria-expanded={open === p.id} onClick={() => { setAsk(null); setOpen(open === p.id ? null : p.id); }}>
+        <span className="mname">{p.name}{!p.active && <> <span className="pill">판매 중지</span></>}</span><span className="mlast"><b className="gold">{p.price == null ? "가격 미정" : won(shareSum(p) != null ? shareSum(p) : p.price)}</b><i className="chev" aria-hidden="true">⌄</i></span>
+        <span className="muted small">{p.total}회 · 기한 {p.days}일{p.share ? " · " + shareText(p) : ""}{used(p.id) ? ` · 판매 ${used(p.id)}건` : ""}</span></button>
+      {open === p.id && <div className="prowx">{(p.share || p.note) && <p className="small muted">{[prodLine(p), p.note].filter(Boolean).join(" · ")}</p>}
+        {ask === p.id ? <span className="row wrap"><span className="small">상품을 지워요. 이미 판매한 회원의 상품은 남아요.</span><button className="btn danger small" disabled={busy} onClick={async () => { await run(() => srv.sb.from("products").delete().eq("id", p.id)); setAsk(null); }}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
+        : <span className="row nowrap textbtns">{ed && <><button className="textbtn" disabled={busy} onClick={() => setF({ ...p, price: p.price == null ? "" : p.price })}>수정</button><button className="textbtn sub" disabled={busy} onClick={() => run(() => srv.sb.from("products").update({ active: !p.active }).eq("id", p.id))}>{p.active ? "판매 중지" : "다시 판매"}</button></>}{may(srv, "prod.del") && <button className="textbtn sub" aria-label="상품 삭제" onClick={() => setAsk(p.id)}>삭제</button>}</span>}</div>}
     </>}
   </li>;
   return (
     <>
       <ProductCats cats={cats} count={(id) => list.filter((p) => p.cat === id).length} run={run} busy={busy} />
-      <Card title={`상품 · ${list.length}개`} right={may(srv, "prod.add") && <button className="btn small" id="prod-new" onClick={() => { setAsk(null); setF({ name: "", cat: (cats[0] || {}).id || "", total: 10, days: 10 * DAYS_PER, price: "", note: "", share: "", shareN: "" }); }}>+ 상품 추가</button>}>
-        <p className="small muted">여기서 만든 상품은 ‘레슨 상품’에서 판매해요. 상품을 고쳐도 이미 판매한 회원의 상품은 바뀌지 않아요.</p>
+      <Card title={`상품 · ${list.length}개`} right={may(srv, "prod.add") && <AddText id="prod-new" open={f && !f.id} onClick={() => { setAsk(null); setF(f && !f.id ? null : { name: "", cat: (cats[0] || {}).id || "", total: 10, days: 10 * DAYS_PER, price: "", note: "", share: "", shareN: "" }); }} />}>
         {f && !f.id && form}
-        {groups.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}><h4>{g.name}</h4><ul className="clist">{g.items.map(row)}</ul></div>)}
+        {groups.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}><h4>{g.name}</h4><ul className="mlist">{g.items.map(row)}</ul></div>)}
         {!list.length && !f && <p className="small muted">아직 상품이 없어요. 종목을 먼저 만들고 상품을 추가해 보세요.</p>}
       </Card>
     </>
@@ -4902,18 +4914,17 @@ function PaySettings() {
   const { call, busy, err } = useAdminCalls();
   const { data, bad, load } = useStaffData();
   const ed = may(srv, "wage.edit");
-  const [sel, setSel] = useState(null), [nm, setNm] = useState(""), [ord, setOrd] = useState(false);
+  const [sel, setSel] = useState(null), [nm, setNm] = useState(""), [ord, setOrd] = useState(false), [open, setOpen] = useState(false);
   if (!data || bad) return <Card title="급여 설정"><StaffLoading bad={bad} load={load} /></Card>;
   const types = data.types, cur = types.find((t) => t.id === sel) || types[0];
   const staffOf = (t) => srv.centerStaff.filter((s) => data.notes[s.id]?.info?.work === t.name);
-  const add = async () => { const id = nm.trim() && await call("save_pay_type", { c: srv.act, pid: null, nm: nm.trim(), conf: {}, all_staff: false }); if (id) { await load(); setNm(""); setSel(id); } };
+  const add = async () => { const id = nm.trim() && await call("save_pay_type", { c: srv.act, pid: null, nm: nm.trim(), conf: {}, all_staff: false }); if (id) { await load(); setNm(""); setOpen(false); setSel(id); } };
   return (
     <div className="mdsplit">
-      <div className="mdlist stack"><Card title="근무 형태" right={<span className="muted small">{srv.centerNames[srv.act]}</span>}>
+      <div className="mdlist stack"><Card title="근무 형태" right={ed && <span className="row nowrap textbtns">{types.length > 1 && !open && <button type="button" className="textbtn sub" id="pay-ord" onClick={() => setOrd(!ord)}>{ord ? "닫기" : "순서"}</button>}{!ord && <AddText id="pay-open" open={open} onClick={() => setOpen(!open)} />}</span>}>
+        {open && !ord && <div className="addbar flat"><input id="pay-new" autoFocus aria-label="새 근무 형태" placeholder="새 근무 형태" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="pay-add" disabled={busy || !nm.trim()} onClick={add}>저장</button></div>}
         {ord ? <OrderList id="pay-order" list={types} note="직원 정보의 근무 형태 고르는 칸도 같은 순서로 보여요." busy={busy} onSave={async (ids) => { if (await call("save_pay_type_order", { c: srv.act, ids })) { await load(); setOrd(false); alertMsg("근무 형태 순서를 저장했어요."); } }} onClose={() => setOrd(false)} /> : <>
-        <div className="paytypes" id="pay-types">{types.map((t) => <button key={t.id} type="button" data-type={t.name} className={t === cur ? "on" : ""} aria-pressed={t === cur} onClick={() => setSel(t.id)}><span>{t.name}</span><small className="muted">{staffOf(t).length}명</small></button>)}</div>
-        {ed && <div className="addbar flat"><input id="pay-new" aria-label="새 근무 형태" placeholder="새 근무 형태" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="pay-add" disabled={busy || !nm.trim()} onClick={add}>추가</button></div>}
-        {ed && types.length > 1 && <button type="button" className="btn ghost small" id="pay-ord" onClick={() => setOrd(true)}>순서 바꾸기</button>}</>}
+        <div className="paytypes" id="pay-types">{types.map((t) => <button key={t.id} type="button" data-type={t.name} className={t === cur ? "on" : ""} aria-pressed={t === cur} onClick={() => setSel(t.id)}><span>{t.name}</span><small className="muted">{staffOf(t).length}명</small></button>)}</div></>}
         {err && <p className="small errtxt" id="pay-err">{err}</p>}
       </Card>
       <PayVisible notes={data.notes} call={call} busy={busy} load={load} /></div>
@@ -4923,15 +4934,15 @@ function PaySettings() {
 }
 /* 강사별로 급여를 본인에게 보일지. 끄면 이번 달 수업 횟수만, 켜면 세전·세후까지 */
 function PayVisible({ notes, call, busy, load }) {
-  const { srv } = useStore();
+  const { srv } = useStore(), wide = useWide();
   const ed = may(srv, "wage.edit") || may(srv, "perm.edit"), L = srv.centerStaff.filter((s) => s.role === "trainer"), on = L.filter((s) => notes[s.id]?.show).length;
   const set = async (tid, vis) => { if (await call("save_pay_visible", { c: srv.act, tid, vis })) await load(); };
   if (!L.length) return null;
-  return <Card title="강사에게 급여 보이기" right={<span className="muted small">{on}/{L.length}명 켬</span>}>
+  return <Fold title="강사에게 급여 보이기" sum={`${on}/${L.length}명 켬`} right={wide && <span className="muted small">{on}/{L.length}명 켬</span>}>
       <p className="small muted">켜면 강사 본인이 이번 달 세전·세후 급여와 수업 횟수를 봐요. 끄면 수업 횟수만 보여요.</p>
       <div className="payshow" id="pay-show">{L.map((s) => <label key={s.id} className="swrow" data-show={s.name}><span>{s.name}</span><input type="checkbox" role="switch" className="switch" checked={!!notes[s.id]?.show} disabled={busy || !ed} onChange={(e) => set(s.id, e.target.checked)} /></label>)}</div>
       {ed && L.length > 1 && <div className="row"><button type="button" className="btn ghost small" id="pay-show-all" disabled={busy || on === L.length} onClick={() => set(null, true)}>모두 켜기</button><button type="button" className="btn ghost small" id="pay-show-none" disabled={busy || !on} onClick={() => set(null, false)}>모두 끄기</button></div>}
-  </Card>;
+  </Fold>;
 }
 /* 강사 본인: 이번 달 수업 횟수, 관리자가 켜면 세전·세후까지. 무엇을 보낼지는 서버(my_pay)가 정함 */
 function MyPayCard() {
@@ -5063,7 +5074,7 @@ function StaffTab() {
   const { call, assignMany, busy, err } = useAdminCalls();
   const wide = useWide(), trainers = srv.centerStaff, center = srv.act !== NO_CENTER;
   const { data, bad, load } = useStaffData();
-  const [q, setQ] = useState(""), [open, setOpen] = useState(null), [ord, setOrd] = useState(false), [part, setPart] = useState("info");
+  const [q, setQ] = useState(""), [open, setOpen] = useState(null), [ord, setOrd] = useState(false), [part, setPart] = useState("info"), [inv, setInv] = useState(false);
   useTabCmd("tempt-staff", (x) => { if (x.open) { setQ(""); setOrd(false); setOpen(x.open); setPart(x.part || "info"); } });
   useEffect(() => { setOrd(false); setOpen((id) => (trainers.some((t) => t.id === id) ? id : null)); }, [srv.act]);
   if (!center) return <PickCenter what="강사를 볼" />;
@@ -5082,27 +5093,27 @@ function StaffTab() {
   const hasTrainer = trainers.some((t) => t.role === "trainer");
   // 넓은 화면은 늘 한 명을 옆에 펼쳐 둠
   const sel = wide ? list.find((t) => t.id === open) || list.find((t) => t.role === "trainer") || list[0] : null;
+  const one = !wide && open ? trainers.find((t) => t.id === open) : null;
+  useBack(() => setOpen(null), !!one);
   const listCard = (
-    <Card title="직원" right={<span className="muted small">{srv.centerNames[srv.act]} · {trainers.length}명</span>}>
+    <Card title={`직원 · ${trainers.length}명`} right={<span className="row nowrap textbtns">{trainers.length > 1 && may(srv, "staff.edit") && <button type="button" className="textbtn sub" id="st-ord" onClick={() => { setQ(""); setInv(false); setOrd(!ord); }}>{ord ? "닫기" : "순서"}</button>}{!ord && hasTrainer && may(srv, "staff.code") && <AddText id="st-add" open={inv} onClick={() => setInv(!inv)} />}</span>}>
       {ord ? <OrderList id="st-order" list={trainers.map((t) => ({ ...t, sub: t.title || ROLE_NAME[t.role] }))} note="일정의 강사별보기와 강사 고르는 칸도 같은 순서로 보여요." busy={busy} onSave={async (ids) => { if (await call("save_staff_order", { c: srv.act, ids })) { setOrd(false); alertMsg("직원 순서를 저장했어요."); } }} onClose={() => setOrd(false)} /> : <>
       <input id="st-q" className="search" type="search" placeholder="직원 이름·연락처 검색" value={q} onChange={(e) => setQ(e.target.value)} />
-      {trainers.length > 1 && may(srv, "staff.edit") && <button type="button" className="btn ghost small" id="st-ord" onClick={() => { setQ(""); setOrd(true); }}>순서 바꾸기</button>}
-      {!hasTrainer && <p className="small muted" id="st-none">아직 이 센터에 들어온 강사가 없어요. {may(srv, "staff.code") ? "아래 강사 가입 코드를 보내 주세요." : "강사 가입 코드는 마스터에게 물어보세요."}</p>}
+      {!hasTrainer && <p className="small muted" id="st-none">아직 이 센터에 들어온 강사가 없어요. {may(srv, "staff.code") ? "위 강사 가입 코드를 보내 주세요." : "강사 가입 코드는 마스터에게 물어보세요."}</p>}
       {list.length === 0 && <p className="small muted center">조건에 맞는 직원이 없습니다.</p>}
       <ul className="mlist">{list.map((t) => { const st = stat(t), i = N[t.id]?.info || {}, isOpen = wide ? sel === t : open === t.id; return (
         <li key={t.id} className={"exrow" + (isOpen ? " open" : "")} data-staff={t.name}>
           <button className="mrow" onClick={() => setOpen(isOpen && !wide ? null : t.id)} aria-expanded={isOpen}>
             <span className="mname">{t.name}</span>
-            <span className="muted small mlast">{t.title || ROLE_NAME[t.role]}{t.id === srv.user.id ? " · 나" : ""}</span>
+            <span className="muted small mlast">{t.title || ROLE_NAME[t.role]}{t.id === srv.user.id ? " · 나" : ""}<i className="chev" aria-hidden="true">›</i></span>
             <span className="muted small">담당 {st.members.length}명 · 이번 달 수업 {st.month}회{[...(i.cats || []).map((k) => (CATS.find(([c]) => c === k) || [])[1]), i.work, N[t.id]?.phone].filter(Boolean).map((x) => ` · ${x}`).join("")}{N[t.id]?.perm && <i className="tag pt own">권한 따로 설정</i>}{N[t.id]?.pay && <i className="tag pt own">급여 따로 설정</i>}</span>
           </button>
-          {isOpen && !wide && detail(t)}
         </li>); })}</ul></>}
     </Card>
   );
   return (
     <>
-      {wide ? <div className="mdsplit"><div className="mdlist stack">{listCard}<SignupCode /></div>{sel && <Card title={sel.name} right={<span className="muted small">{sel.title || ROLE_NAME[sel.role]}</span>}>{detail(sel)}</Card>}</div> : <>{listCard}<SignupCode /></>}
+      {wide ? <div className="mdsplit"><div className="mdlist stack">{(inv || !hasTrainer) && <SignupCode onClose={hasTrainer ? () => setInv(false) : null} />}{listCard}</div>{sel && <Card title={sel.name} right={<span className="muted small">{sel.title || ROLE_NAME[sel.role]}</span>}>{detail(sel)}</Card>}</div> : one ? <><div><button type="button" className="textbtn" id="st-back" onClick={() => setOpen(null)}>‹ 직원 목록</button></div><div data-staff={one.name} className="open"><Card title={one.name} right={<span className="muted small mlast">{one.title || ROLE_NAME[one.role]}</span>}>{detail(one)}</Card></div></> : <>{(inv || !hasTrainer) && <SignupCode onClose={hasTrainer ? () => setInv(false) : null} />}{listCard}</>}
       {err && <p className="small errtxt" id="adm-err">{err}</p>}
     </>
   );
@@ -5604,6 +5615,10 @@ const ICONS = {
   nutrition: "M12 21c-4 0-7-3-7-7 0-3 2-6 7-7 5 1 7 4 7 7 0 4-3 7-7 7zM12 7c0-2 1-4 3-4",
   admin: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6zM9 12l2 2 4-4",
   products: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+  lesson: "M4 8a2 2 0 0 0 0 4v0a2 2 0 0 1 0 4v3h16v-3a2 2 0 0 1 0-4v0a2 2 0 0 0 0-4V5H4zM14 5v14",
+  prodmake: "M12 4H5v15h15v-7M10 14l1-4 8-8 3 3-8 8z",
+  usage: "M12 3a9 9 0 1 0 9 9h-9zM16 3.5A9 9 0 0 1 20.500 8H16z",
+  pay: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM7 9l2.500 7L12 9.500l2.500 6.500L17 9M6.500 12.500h11",
   search: "M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM15.3 15.3L21 21",
   addmember: "M10 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2.5 20.5a7.5 7.5 0 0 1 11.5-6.3M18 14v7M14.5 17.5h7",
   refresh: "M20 12a8 8 0 1 1-2.4-5.7M20 3v4.5h-4.5",
@@ -5897,7 +5912,7 @@ function App() {
   const navOn = subOk(cur) ? PARENT[cur] : cur;
   navNow.current = { tab: cur, mview, ana };
   useEffect(() => { setMq(""); setFind(false); }, [navOn]);
-  const subSeg = (parent) => parent === "member" && role === "member" || segOf(parent).filter(([k]) => tabOk(k)).length < 2 ? null : <Seg value={cur} options={segOf(parent).filter(([k]) => tabOk(k))} onChange={(k) => go(k, "list")} />;
+  const subSeg = (parent) => parent === "member" && role === "member" || segOf(parent).filter(([k]) => tabOk(k)).length < 2 ? null : <BigTabs value={cur} options={segOf(parent).filter(([k]) => tabOk(k))} onChange={(k) => go(k, "list")} />;
   const bellNotes = notes.filter((n) => n.kind !== "chat" && n.kind !== "consult"); // 문의·채팅은 없앴으므로 예전 알림도 숨김
   const unread = bellNotes.filter((n) => !n.read).length;
   useBillingReturn(srv, alertMsg);
@@ -5949,8 +5964,8 @@ function App() {
     }
     if (!d) {
       if (role === "member") return <div className="stack" id={cur === "member" ? "sub-member" : undefined}>{cur === "home" && <TodayCard go={go} />}{cur === "member" && subSeg("member")}<MemberStart /></div>;
-      if (navOn === "member") return <div className="stack" id="sub-member">{subSeg("member")}<Card title="회원이 없습니다" right={addOk && <button className="btn small" aria-label="회원 추가" onClick={() => setAdding(true)}>+ 회원 추가</button>}><p className="muted">{addOk ? "+ 회원 추가 버튼으로 회원을 등록하세요." : offText("회원 추가")}{srv && addOk ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
-      return <div className="stack">{srv && cur === "home" && <TodayCard go={go} />}<Card title="회원이 없습니다" right={addOk && <button className="btn small" aria-label="회원 추가" onClick={() => setAdding(true)}>+ 회원 추가</button>}><p className="muted">{addOk ? "+ 회원 추가 버튼으로 회원을 등록하세요." : offText("회원 추가")}{role === "trainer" && addOk ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
+      if (navOn === "member") return <div className="stack" id="sub-member">{subSeg("member")}<Card title="회원이 없습니다" right={addOk && <AddText aria-label="회원 추가" onClick={() => setAdding(true)} />}><p className="muted">{addOk ? "‘추가+’를 눌러 회원을 등록하세요." : offText("회원 추가")}{srv && addOk ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
+      return <div className="stack">{srv && cur === "home" && <TodayCard go={go} />}<Card title="회원이 없습니다" right={addOk && <AddText aria-label="회원 추가" onClick={() => setAdding(true)} />}><p className="muted">{addOk ? "‘추가+’를 눌러 회원을 등록하세요." : offText("회원 추가")}{role === "trainer" && addOk ? " 등록하면 초대 코드가 생기고, 회원이 그 코드를 넣으면 앱에서 연결돼요." : ""}</p></Card></div>;
     }
     const multi = role !== "member" || db.members.length > 1;
     const curBar = multi ? <div className="curbar" id="cur-member"><span><b>{d.m.name || "(이름 없음)"}</b> 회원 기록</span><button className="linkbtn small" onClick={() => go("member", "list")}>회원 바꾸기</button></div> : null;
@@ -6003,9 +6018,9 @@ function App() {
         {toast && <div className="toast" role="status">{toast}</div>}
         {srv && billingOn() && !STORE_APP && !locked && profile.billing && profile.billing.fail_count > 0 && <div className="notice bad" id="bill-fail">구독 결제가 안 됐어요. {subState(profile.sub_until).on ? `${mdDot(profile.sub_until)}까지 카드를 바꾸지 않으면 강사 기능이 잠겨요.` : ""} <button className="linkbtn" onClick={() => setAcct(true)}>카드 바꾸기</button></div>}
         <main className="main">{body()}
-          <p className="foot">이 앱의 수치는 공인 공식에 따른 추정치이며 의료적 진단을 대신하지 않습니다. <button className="linkbtn" id="foot-refs" onClick={() => setRefs({ ids: null })}>{srv && srv.master ? "근거·데이터 구조 보기" : "근거 문헌 보기"}</button>{mode === "local" && <> <button className="linkbtn" onClick={() => { setDB(sampleDB()); }}>샘플 데이터 다시 불러오기</button></>}</p>
-          <p className="foot" id="foot-legal"><LegalLinks keys={STORE_APP ? ["terms", "privacy"] : null} /></p>
-          <BizInfo />
+          {(cur === "home" || RECORD_TABS.some(([k]) => k === cur) || locked) && <p className="foot">이 앱의 수치는 공인 공식에 따른 추정치이며 의료적 진단을 대신하지 않습니다. <button className="linkbtn" id="foot-refs" onClick={() => setRefs({ ids: null })}>{srv && srv.master ? "근거·데이터 구조 보기" : "근거 문헌 보기"}</button>{mode === "local" && <> <button className="linkbtn" onClick={() => { setDB(sampleDB()); }}>샘플 데이터 다시 불러오기</button></>}</p>}
+          {(cur === "home" || locked) && <><p className="foot" id="foot-legal"><LegalLinks keys={STORE_APP ? ["terms", "privacy"] : null} /></p>
+          <BizInfo /></>}
         </main>
         {hasNav && <nav className={"nav n" + tabs.length} style={{ gridTemplateColumns: `repeat(${tabs.length},1fr)` }}>
           {tabs.map(([k, l]) => <button key={k} data-tab={k} className={navOn === k ? "on" : ""} onClick={() => go(k, "list")} aria-current={navOn === k ? "page" : undefined}>

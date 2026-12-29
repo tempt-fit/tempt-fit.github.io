@@ -40,6 +40,7 @@ async function open(browser, who, view, theme) {
     return route.fulfill({ status: 200, body: "" });
   });
   const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(who + " " + e.message));
+  await ctx.addInitScript(require("./unfold"));
   await ctx.addInitScript(([k, key, t]) => { localStorage.setItem(key + ".server", JSON.stringify({ url: "https://test.supabase.co", key: k })); localStorage.setItem(key + ".tour", "*"); if (t && !localStorage.getItem(key + ".theme")) localStorage.setItem(key + ".theme", t); }, [ANON, KEY, theme]);
   await p.goto(FILE); await p.waitForSelector("#a-email");
   p.login = async () => { await p.fill("#a-email", who + "@x.kr"); await p.fill("#a-pw", "secret12"); await p.click("button[type=submit]"); await p.waitForSelector("nav.nav"); await wait(400); };

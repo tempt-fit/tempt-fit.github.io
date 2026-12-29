@@ -37,6 +37,7 @@ async function login(browser, who, view = PHONE, theme = "dark") {
     return route.fulfill({ status: 200, body: "" });
   });
   const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.on("pageerror", (e) => errors.push(who + " " + e.message));
+  await ctx.addInitScript(require("./unfold"));
   await ctx.addInitScript(([k, key, t]) => { localStorage.setItem(key + ".server", JSON.stringify({ url: "https://test.supabase.co", key: k })); localStorage.setItem(key + ".tour", "*"); localStorage.setItem(key + ".theme", t); }, [ANON, KEY, theme]);
   await p.goto(FILE); await p.waitForSelector("#a-email");
   await p.fill("#a-email", who + "@x.kr"); await p.fill("#a-pw", "secret12"); await p.click("button[type=submit]"); await p.waitForSelector("nav.nav"); await wait(400);
@@ -54,7 +55,7 @@ async function overflow(p, tag) {
       if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth) out.push((el.id || el.className || el.tagName) + ": " + el.textContent.trim().slice(0, 24));
       if (r.right > window.innerWidth) out.push("밖으로 " + (el.id || el.className) + " " + el.textContent.trim().slice(0, 24));
       const lh = parseFloat(getComputedStyle(el).lineHeight) || 20, cs = getComputedStyle(el);
-      if (el.matches(".btn, .seg button, nav span") && r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) > lh * 1.7) out.push("wrap " + el.textContent.trim().slice(0, 24));
+      if (el.matches(".btn, .seg:not(.tiles) button, nav span") && r.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) > lh * 1.7) out.push("wrap " + el.textContent.trim().slice(0, 24));
     });
     return out;
   });
@@ -137,7 +138,7 @@ const off = (...ks) => Object.fromEntries(ks.map((k) => [k, false]));
   await tab(p, "staff"); ok((await p.textContent('[data-staff="trA"] .mlast')).includes("팀장") && !(await has(p, "[data-staff] .own")), "직원 목록에 직책"); await p.click('[data-staff="trA"] .mrow'); await p.waitForSelector("#st-role"); const rl = () => p.$eval("#st-role", (e) => e.selectedOptions[0].textContent); ok(await rl() === "팀장" && !(await has(p, "#st-title")) && !(await p.textContent(".main")).includes("역할"), "직원 정보에는 직책 칸 하나"); await both(p, "직원 정보 직책");
   await p.selectOption("#st-role", { label: "수석 강사" }); await p.click("#st-save"); await p.waitForSelector("#st-msg"); ok((await q1("select t.name n from center_staff s join center_titles t on t.id=s.title_id where s.user_id=$1", [ID.trA]))[0].n === "수석 강사", "직원 정보에서 직책 바꾸기");
   await p.selectOption("#st-role", "trainer"); await p.click("#st-save"); await p.waitForFunction(() => document.querySelector('[data-staff="trA"] .mlast').textContent.trim() === "강사"); ok(true, "다시 강사로"); await p.selectOption("#st-role", { label: "팀장" }); await p.click("#st-save"); await p.waitForFunction(() => document.querySelector('[data-staff="trA"] .mlast').textContent.includes("팀장") && document.querySelector("#st-msg"));
-  await p.click('[data-staff="adminA"] .mrow'); await wait(200); ok(!(await has(p, "#st-role")) && (await p.textContent('[data-staff="adminA"] .mlast')).includes("관리자"), "관리자는 직책 칸이 없음"); t = await login(b, "trA"); t2 = await login(b, "trA2"); await tab(t, "member"); await tab(t2, "member"); ok(!(await segs(t, "#sub-member")).includes("분석") && (await segs(t2, "#sub-member")).includes("분석"), "팀장만 분석이 안 보임"); await t.context().close(); await t2.context().close();
+  await p.click("#st-back"); await p.click('[data-staff="adminA"] .mrow'); await wait(200); ok(!(await has(p, "#st-role")) && (await p.textContent('[data-staff="adminA"] .mlast')).includes("관리자"), "관리자는 직책 칸이 없음"); t = await login(b, "trA"); t2 = await login(b, "trA2"); await tab(t, "member"); await tab(t2, "member"); ok(!(await segs(t, "#sub-member")).includes("분석") && (await segs(t2, "#sub-member")).includes("분석"), "팀장만 분석이 안 보임"); await t.context().close(); await t2.context().close();
   await tab(p, "admin"); await p.waitForSelector("#perm-rows"); await row(p, "강사"); ok(!(await has(p, '#perm-people [data-who="trA"]')) && await has(p, '#perm-people [data-who="trA2"]'), "강사에는 직책을 따로 정하지 않은 사람만"); await row(p, "팀장"); await man(p, "trA"); ok(!(await p.isChecked('[data-perm="stats.view"] input')) && (await p.textContent("#perm-now")).includes("팀장"), "사람별: 직책 설정을 따름"); await flip(p, "stats.view"); await both(p, "사람별 직책");
   t = await login(b, "trA"); await tab(t, "member"); ok((await segs(t, "#sub-member")).includes("분석"), "따로 설정한 사람은 직책보다 자기 설정"); await t.context().close();
   await tab(p, "staff"); await p.waitForSelector('[data-staff="trA"] .own'); ok((await p.textContent('[data-staff="trA"] .own')) === "권한 따로 설정" && !(await has(p, '[data-staff="trA2"] .own')), "직원 목록에 따로 설정 표시"); await both(p, "직원 표시"); if (!(await has(p, "#st-perm-own button"))) await p.click('[data-staff="trA"] .mrow'); await p.click("#st-perm-own button"); await p.waitForSelector('#perm-people [data-who="trA"].on'); ok(true, "직원 정보에서 권한으로 이동");

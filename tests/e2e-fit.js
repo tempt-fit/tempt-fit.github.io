@@ -47,6 +47,7 @@ async function open(browser, tag, opts = PHONE) {
   const ctx = await browser.newContext(opts); await setup(ctx);
   const p = await ctx.newPage(); PAGES.push([tag, p]); p.on("pageerror", (e) => errors.push(tag + " " + e.message));
   p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(tag + " console " + m.text()); });
+  await ctx.addInitScript(require("./unfold"));
   await ctx.addInitScript((k) => { localStorage.setItem("crackgym.guide.v1.server", JSON.stringify({ url: "https://test.supabase.co", key: k })); if (!sessionStorage.getItem("cg-tour")) localStorage.setItem("crackgym.guide.v1.tour", "*"); }, ANON);
   await p.goto(FILE);
   await p.waitForSelector("text=로그인 없이 이 기기에서만 쓰기");
@@ -92,7 +93,7 @@ async function overflowCheck(p, tag) {
       const r = el.getBoundingClientRect(); if (!r.width) return;
       const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.5;
       const pad = parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).paddingBottom) + parseFloat(getComputedStyle(el).borderTopWidth) * 2;
-      if (r.height - pad > lh * 1.6) out.push("wrap " + (el.id || el.className) + ": " + el.textContent.trim().slice(0, 30));
+      if (!el.closest(".tiles") && r.height - pad > lh * 1.6) out.push("wrap " + (el.id || el.className) + ": " + el.textContent.trim().slice(0, 30));
     });
     return out;
   });
@@ -140,7 +141,7 @@ async function overflowCheck(p, tag) {
   ok(await T.evaluate(() => Object.keys(MUSCLES).every((k) => TERMS["mu_" + k] && (BODY.f[k] || BODY.b[k]))), "부위마다 설명과 신체도 그림이 있음 (전완·내전근 포함)");
 
   // 회원 등록 → 초대 코드
-  await T.click("text=+ 회원 추가"); await T.fill("#new-name", "박회원"); await T.press("#new-name", "Enter");
+  await T.click('button[aria-label="회원 추가"]'); await T.fill("#new-name", "박회원"); await T.press("#new-name", "Enter");
   await T.waitForSelector("#invite-code", { timeout: 8000 }).catch(async (e) => { await shot(T, "dbg"); console.log(await T.textContent("main"), (await q1("select * from members"))); throw e; });
   const code = (await T.textContent("#invite-code")).trim();
   ok(/^[A-Z0-9]{6}$/.test(code) && (await q1("select invite_code from members where name='박회원'"))[0].invite_code === code, "회원 등록 → 6자리 초대 코드");
