@@ -1,6 +1,6 @@
 // Supabase Edge Function: food-share (Crack GYM과 회원 음식 공유)
-// 앱 → 이 함수(회원 확인) → Crack GYM 서버의 food-link. 음식 목록은 Crack GYM 서버 한 곳에만 있음.
-// 배포: Supabase 대시보드 › Edge Functions › food-share (core.js와 함께), "Verify JWT" 끔(로그인한 회원인지 아래에서 직접 확인)
+// 앱 → 이 함수(로그인 확인) → Crack GYM 서버의 food-link. 음식 목록은 Crack GYM 서버 한 곳에만 있음.
+// 배포: Supabase 대시보드 › Edge Functions › food-share (core.js와 함께), "Verify JWT" 끔(로그인했는지 아래에서 직접 확인)
 // 비밀 값: Edge Functions › Secrets 에 FOOD_LINK_KEY = Crack GYM 서버의 FOOD_LINK_KEY와 같은 값
 // 끄기: FOOD_LINK_KEY를 지우면 공유 음식만 안 보이고 앱은 그대로 동작
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";

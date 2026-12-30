@@ -87,7 +87,7 @@ const own = async (p, name, v) => { await search(p, name); await p.click("#food-
     await A.click('#food-form .seg button:has-text("식당")'); await A.fill("#fd-source", "한솥"); await A.fill("#fd-per", "400"); await A.fill("#fd-eat", "200"); await A.fill("#fd-sodium", "870");
     await A.locator("#food-form").scrollIntoViewIfNeeded(); await A.locator("#food-form").screenshot({ path: SHOTS + "/share.png" });
     await A.click("#food-add"); await A.waitForSelector("#food-msg"); await wait(1200);
-    ok((await A.textContent("#food-msg")).includes("올렸어요"), "올렸다는 안내");
+    ok((await A.textContent("#food-msg")).includes("등록했어요"), "올렸다는 안내");
     const am = (await pool.query("select * from meals where name = '두부 덮밥 (한솥)'")).rows; ok(am.length === 1 && +am[0].kcal === 205 && am[0].unit === "200g", "내 식단에는 먹은 양(반)만큼 205kcal, 출처까지 적힘");
     const s = sent.find((x) => x.action === "add");
     ok(s && Object.keys(s).sort().join() === "action,carb,fat,kcal,kind,name,protein,satfat,sodium,source,sugar,unit,who" && s.kcal === 410 && s.unit === "400g" && /^[0-9a-f]{64}$/.test(s.who), "공유: 음식 값과 익명 번호만 보냄");
@@ -102,7 +102,7 @@ const own = async (p, name, v) => { await search(p, name); await p.click("#food-
     await crackAs("authenticated", cu, "select add_shared_food('두부 샐러드', 'brand', '풀무원', '1팩 150g', 180, 9, 14, 8, 3, 1.2, 310)");
     const B = await member(browser, "이템프", "b@test.kr", 320);
     ok((await search(B, "두부 샐")).includes("두부 샐러드 풀무원"), "Crack GYM 회원이 올린 음식도 바로 나옴");
-    const h = await search(B, "두부"); ok(h.includes("두부 덮밥 한솥") && h.includes("회원 등록 · 1명 사용"), "다른 TEMPT PT 회원 검색에도 출처와 함께 나옴");
+    const h = await search(B, "두부"); ok(h.includes("두부 덮밥 한솥") && h.includes("아카이브 · 1명 사용"), "다른 TEMPT PT 회원 검색에도 출처와 함께 나옴");
     await B.locator("#food-hits").screenshot({ path: SHOTS + "/search.png" });
     await B.click('.food-hit:has-text("두부 덮밥")');
     ok((await B.inputValue("#fd-kcal")) === "410" && (await B.textContent("#fd-shared")).includes("나트륨 870mg"), "고르면 성분표가 보이고 값이 채워짐");
@@ -117,7 +117,7 @@ const own = async (p, name, v) => { await search(p, name); await p.click("#food-
     // 내가 올린 음식 고치기: 올리기만, 지우기
     await A.fill("#food-q", ""); await A.click("#food-new"); await wait(500); await A.fill("#fd-name", "단백질 쿠키"); await A.fill("#fd-source", "랩노쉬"); await A.fill("#fd-per", "60"); for (const [k, x] of [["kcal", 240], ["carb", 25], ["protein", 15], ["fat", 9]]) await A.fill("#fd-" + k, String(x));
     await A.check("#fd-share"); await A.click("#food-uponly"); await A.waitForSelector("#food-msg"); await wait(800);
-    ok((await pool.query("select 1 from meals where name like '단백질 쿠키%'")).rowCount === 0 && (await search(A, "랩노쉬")).includes("내가 올림"), "올리기만: 식단에는 안 적고 음식만 올라감");
+    ok((await pool.query("select 1 from meals where name like '단백질 쿠키%'")).rowCount === 0 && (await search(A, "랩노쉬")).includes("내가 등록"), "올리기만: 식단에는 안 적고 음식만 올라감");
     await A.click('.food-hit:has-text("단백질 쿠키")'); await A.click("#fd-remove"); await wait(800);
     ok(!(await search(B, "랩노쉬")).includes("단백질 쿠키"), "내가 올린 음식 지우기 → 다른 회원 검색에서도 빠짐");
     // Crack GYM 서버가 멈춤 / 대답 없음 / 키가 다름
@@ -127,7 +127,7 @@ const own = async (p, name, v) => { await search(p, name); await p.click("#food-
       food.fetchFn = fn; food.timeout = 500;
       const t = await search(B, "두부");
       await wait(300);
-      ok(!t.includes("회원 등록") && t.includes("두부") && !!(await B.$('[data-meal="두부 덮밥 (한솥)"]')), `Crack GYM 서버 ${n}: 공유 음식만 빠지고 기본 검색과 적은 식단은 그대로`);
+      ok(!t.includes("아카이브 ·") && t.includes("두부") && !!(await B.$('[data-meal="두부 덮밥 (한솥)"]')), `Crack GYM 서버 ${n}: 공유 음식만 빠지고 기본 검색과 적은 식단은 그대로`);
     }
     await own(B, "혼자 먹는 죽", v); ok(!(await B.$("#fd-share")), "끊긴 동안 공유 칸 숨김");
     await B.click("#food-add"); await wait(1500);
@@ -136,8 +136,40 @@ const own = async (p, name, v) => { await search(p, name); await p.click("#food-
     // 권한: 강사·로그인 안 한 사람
     food.fetchFn = link; const n0 = sent.length;
     const tr = (await pool.query("insert into auth.users(raw_user_meta_data) values ('{\"role\":\"trainer\",\"display_name\":\"강사\"}') returning id")).rows[0].id;
-    ok((await food.call({ action: "search", q: "두부" }, tr))[0] === 403 && (await food.call({ action: "search", q: "두부" }, null))[0] === 401 && sent.length === n0, "강사와 로그인 안 한 사람은 막히고 Crack GYM까지 가지 않음");
-    ok((await food.call({ action: "members" }, uid))[0] === 400 && sent.length === n0, "음식 외 요청은 보내지 않음");
+    ok((await food.call({ action: "search", q: "두부" }, null))[0] === 401 && sent.length === n0, "로그인 안 한 사람은 막히고 Crack GYM까지 가지 않음");
+    ok((await food.call({ action: "search", q: "두부" }, tr))[0] === 200, "강사도 검색됨");
+    ok((await food.call({ action: "members" }, uid))[0] === 400 && sent.length === n0 + 1, "음식 외 요청은 보내지 않음");
+
+    // 뉴트리션 아카이브 탭: 강사가 등록 → 회원이 찾아 식단에 담기
+    const P = await open(browser, "강사", 320);
+    await P.click(".authwrap .seg >> text=가입"); await P.click('.authwrap .seg button:has-text("강사")');
+    await P.fill("#a-name", "박강사"); await P.fill("#a-email", "t@test.kr"); await P.fill("#a-pw", "secret12"); await P.click("button[type=submit]");
+    for (let i = 0; i < 40 && !(await pool.query("update profiles set sub_until = current_date + 30 where display_name = '박강사'")).rowCount; i++) await wait(300);
+    await wait(1500); await P.reload();
+    await P.waitForSelector("nav.nav"); await P.click("nav [data-tab=archive]"); await P.waitForSelector("#arc-hits");
+    ok((await P.textContent("#arc-hits")).includes("두부 덮밥") && !(await P.textContent("#archive-tab")).includes("템프"), "강사: 아카이브 탭에서 많이 쓰는 음식이 보이고, 누구인지는 안 보임");
+    ok(await P.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("nav.nav button span")].every((e) => e.scrollWidth <= e.parentElement.clientWidth + 1)), "강사 320px: 메뉴와 화면이 넘치지 않음");
+    await P.click("#arc-add"); ok(await P.isDisabled("#arc-save"), "필요한 것을 적기 전에는 등록 못 함");
+    await P.fill("#fd-name", "그릭요거트"); await P.fill("#fd-source", "그릭데이"); await P.fill("#fd-kcal", "97"); await P.fill("#fd-carb", "4"); await P.fill("#fd-protein", "9"); await P.fill("#fd-fat", "5");
+    await P.locator("#archive-tab").screenshot({ path: SHOTS + "/arc-form.png" });
+    await P.click("#arc-save"); await P.waitForSelector("#food-msg"); await wait(900);
+    ok((await P.textContent("#food-msg")).includes("등록했어요"), "강사가 음식 등록");
+    await P.click('#archive-tab .seg button:has-text("내가 등록")'); await wait(700); ok((await P.textContent("#arc-hits")).includes("그릭요거트") && (await P.$$("#arc-hits .food-hit")).length === 1, "내가 등록: 내 것만");
+    await P.click(".food-hit"); ok(!!(await P.waitForSelector("#fd-remove")) && !(await P.$("#arc-eat")), "강사: 지우기는 되고 식단에 담기는 없음");
+    ok(!JSON.stringify(sent).includes("박강사") && sent.filter((x) => x.action === "mine").every((x) => Object.keys(x).sort().join() === "action,who"), "강사 이름은 안 보내고, 내가 등록 보기는 익명 번호만 보냄");
+    await P.setViewportSize({ width: 1280, height: 800 }); await wait(400); ok((await P.textContent("nav [data-tab=archive]")).includes("뉴트리션 아카이브") && await P.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "넓은 화면: 메뉴에 온 이름, 넘치지 않음");
+    await P.screenshot({ path: SHOTS + "/arc-wide.png" });
+    await B.click("nav [data-tab=archive]"); await B.waitForSelector("#arc-q"); await B.fill("#arc-q", "그릭데이"); await wait(900);
+    ok((await B.textContent("#arc-hits")).includes("그릭요거트 그릭데이"), "회원: 강사가 등록한 음식을 브랜드로 찾음");
+    ok(await B.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("nav.nav button span")].every((e) => e.scrollWidth <= e.parentElement.clientWidth + 1)), "회원 320px: 메뉴 8칸이 넘치지 않음");
+    await B.click(".food-hit"); await B.waitForSelector("#fd-report"); await B.screenshot({ path: SHOTS + "/arc-member-320.png" });
+    await B.click("#arc-eat"); await B.waitForSelector("#food-form"); ok((await B.inputValue("#fd-kcal")) === "97", "내 식단에 담기 → 영양 탭에 바로 채워짐");
+    await B.click("#food-add"); await wait(1200); ok((await pool.query("select 1 from meals where name = '그릭요거트 (그릭데이)'")).rowCount === 1, "식단에 저장");
+    await B.click("nav [data-tab=home]"); await B.click("nav [data-tab=nutrition]"); await wait(300); ok(!(await B.$("#food-form")), "담기는 한 번만");
+    await B.click("#meal-arc"); await B.waitForSelector("#arc-q"); await B.fill("#arc-q", "없는음식이름"); await wait(900); ok(!!(await B.$("#arc-none")), "없으면 없다고 알리고 등록 버튼");
+    await B.click("#arc-new"); ok((await B.inputValue("#fd-name")) === "없는음식이름", "찾던 이름으로 바로 등록 시작");
+    await B.click("#arc-add"); await B.fill("#arc-q", "현미"); await wait(900); ok((await B.textContent("#arc-hits")).includes("현미밥"), "앱 기본 음식도 함께 찾음");
+    food.fetchFn = async () => { throw new Error("down"); }; await B.fill("#arc-q", "두부"); await B.waitForSelector("#arc-down"); ok(true, "연결이 끊기면 안내와 다시 시도"); food.fetchFn = link;
 
     // 계정 삭제 → 익명 번호 정리
     const who = s.who, left = async () => +(await crack.query("select (select count(*) from shared_food_ext_uses where ext_id = $1) + (select count(*) from shared_foods where created_ext = $1) n", ["tempt:" + who])).rows[0].n;

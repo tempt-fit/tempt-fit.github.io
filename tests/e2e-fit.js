@@ -126,7 +126,7 @@ async function overflowCheck(p, tag) {
   await q1("update profiles set sub_until = current_date + 30, plan = 'basic' where id=$1", [tid]); // 이미 열려 있던 개인 강사
   await T.click("#lock-check"); await T.waitForSelector("nav.nav");
   ok(!(await T.$("#trainer-lock")), "구독되면 잠금이 풀림");
-  ok((await T.$$eval("nav button span", (s) => s.map((x) => x.textContent))).join() === "홈,일정,회원 관리,강사", "강사 탭: 홈·일정(캘린더·과제)·회원 관리(운동·영양·분석 포함)·강사");
+  ok((await T.$$eval("nav button span", (s) => s.map((x) => x.textContent))).join() === "홈,일정,회원 관리,아카이브,강사", "강사 탭: 홈·일정(캘린더·과제)·회원 관리(운동·영양·분석 포함)·강사");
   ok(await T.textContent(".wm") === "TEMPTPILATES & PT", "머리글 이름 TEMPT PILATES & PT");
   ok((await T.title()) === "TEMPT PT", "문서 제목 TEMPT PT");
   ok(!(await T.content()).includes("선생님"), "화면에 '선생님' 표현 없음");
@@ -250,7 +250,7 @@ async function overflowCheck(p, tag) {
   const M = await open(browser, "member");
   await signup(M, "회원", "박회원", "m1@test.kr");
   await M.waitForSelector("#claim-code");
-  ok((await M.$$eval("nav button span", (s) => s.map((x) => x.textContent))).join() === "홈,일정,강사,운동,영양,분석,내 정보", "회원 탭: 홈·일정(캘린더·과제)·강사·운동·영양·분석·내 정보");
+  ok((await M.$$eval("nav button span", (s) => s.map((x) => x.textContent))).join() === "홈,일정,강사,운동,영양,아카이브,분석,내 정보", "회원 탭: 홈·일정(캘린더·과제)·강사·운동·영양·분석·내 정보");
   await shot(M, "m-start");
   await M.fill("#claim-code", code); await M.click("#claim-go"); await wait(1200);
   const muid = (await q1("select id from profiles where display_name='박회원'"))[0].id;
@@ -264,8 +264,8 @@ async function overflowCheck(p, tag) {
   ok((await M.textContent("#tour")).includes("둘러볼까요"), "첫 로그인: 사용법 둘러볼지 물어봄");
   await M.click("#tour-yes"); await M.waitForSelector("#tour-next");
   const seen = [];
-  for (let i = 0; i < 7; i++) { seen.push(await M.$eval("nav button.on", (b) => b.dataset.tab)); await M.click("#tour-next"); await wait(150); }
-  ok(seen.join() === "home,schedule,trainers,workout,nutrition,stats,member", "둘러보기: 탭을 하나씩 열며 설명 " + seen.join());
+  for (let i = 0; i < 8; i++) { seen.push(await M.$eval("nav button.on", (b) => b.dataset.tab)); await M.click("#tour-next"); await wait(150); }
+  ok(seen.join() === "home,schedule,trainers,workout,nutrition,archive,stats,member", "둘러보기: 탭을 하나씩 열며 설명 " + seen.join());
   ok((await M.textContent("#tour-guide")).includes("회원용 안내서") && (await M.textContent("#tour-guide")).includes("용어집"), "마지막: 안내서·용어집 위치 안내");
   await shot(M, "m-tour-guide");
   await M.click("#tour-done"); await reopen(M); await M.waitForSelector("nav.nav"); await wait(400);
