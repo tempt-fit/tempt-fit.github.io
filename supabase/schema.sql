@@ -1513,6 +1513,37 @@ end $$;
 drop trigger if exists packages_product on public.packages;
 create trigger packages_product before insert or update on public.packages for each row execute function public.package_product();
 
+-- 이 강사가 센터 c에서 이 회원의 수업을 하는지: 회원이 다니는 센터의 직원이거나 그 센터에서 배정된 담당
+create or replace function public.teach_in(mid text, tid uuid, c uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select c is not null and exists (select 1 from public.center_members m where m.center_id = c and m.member_id = mid)
+    and (exists (select 1 from public.center_staff s where s.center_id = c and s.user_id = tid)
+      or exists (select 1 from public.member_trainers t where t.member_id = mid and t.trainer_id = tid and t.center_id = c));
+$$;
+-- 패키지의 센터: 같은 센터 강사라면 누가 수업해도 이 패키지에서 세션이 빠짐. 비어 있으면(센터 없는 개인 강사) 판 강사의 수업에서만.
+-- 판매 실적(매출·인센티브)은 그대로 trainer_id 강사의 것
+create or replace function public.package_center(mid text, tid uuid, pid text) returns uuid
+language sql stable security definer set search_path = public as $$
+  select coalesce((select g.center_id from public.products g where g.id = pid),
+    (select t.center_id from public.member_trainers t where t.member_id = mid and t.trainer_id = tid and public.teach_in(mid, tid, t.center_id)),
+    (select s.center_id from public.center_staff s where s.user_id = tid and public.teach_in(mid, tid, s.center_id) order by (s.role = 'admin') desc, s.created_at limit 1));
+$$;
+do $$ begin
+  if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'packages' and column_name = 'center_id') then
+    alter table public.packages add column center_id uuid references public.centers(id) on delete set null;
+    update public.packages set center_id = public.package_center(member_id, trainer_id, product_id);
+  end if;
+end $$;
+create or replace function public.package_center_stamp() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then new.center_id := public.package_center(new.member_id, new.trainer_id, new.product_id);
+  elsif new.center_id is not null then new.center_id := old.center_id; end if;  -- 센터가 지워질 때 비는 것만 허용
+  return new;
+end $$;
+drop trigger if exists packages_center on public.packages;
+create trigger packages_center before insert or update on public.packages for each row execute function public.package_center_stamp();
+
 -- 예전 결제 내역: 다른 프로그램(스튜디오메이트)에서 옮겨 온 기록. 앱에서는 보기만 하고(쓰기 권한 없음) 매출·급여·보유 상품 계산에 쓰지 않음.
 -- 회원을 맡은 직원 중 레슨 상품 '보기' 권한이 켜진 사람만 봄
 create table if not exists public.past_payments (
@@ -1554,30 +1585,51 @@ create table if not exists public.schedules (
 create index if not exists schedules_trainer_idx on public.schedules(trainer_id, starts_at);
 create index if not exists schedules_member_idx on public.schedules(member_id, starts_at);
 
--- 수업은 그 강사·회원의 패키지에 자동으로 붙음: 기한 안이고 자리가 남은 가장 오래된 패키지, 없으면 가장 최근 패키지
+alter table public.schedules add column if not exists booked_by uuid references public.profiles(id) on delete set null;   -- 일정을 잡은 사람 (다른 담당 강사 수업으로 잡아 준 사람도 고치고 지울 수 있게)
+
+-- 이 강사의 수업에서 이 패키지의 세션을 쓸 수 있는지: 판 강사 본인이거나 같은 센터에서 이 회원을 맡는 강사
+create or replace function public.pkg_fits(p public.packages, tid uuid, mid text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p.member_id = mid and (p.trainer_id = tid or public.teach_in(mid, tid, p.center_id));
+$$;
+create or replace function public.pkg_room(p public.packages, at timestamptz, skip text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select (at at time zone 'Asia/Seoul')::date <= p.expires_on
+    and p.total > (select count(*) from public.schedules s where s.package_id = p.id and s.kind = 'lesson' and s.status <> 'canceled' and s.id is distinct from skip);
+$$;
+-- 수업은 그 회원의 패키지에 자동으로 붙음: 기한 안이고 자리가 남은 것 중 그 강사가 판 것 먼저, 그다음 가장 오래된 것. 없으면 가장 최근 패키지
 create or replace function public.pick_package(tid uuid, mid text, at timestamptz, skip text default null) returns text
 language sql stable security definer set search_path = public as $$
-  select coalesce(
-    (select p.id from public.packages p where p.trainer_id = tid and p.member_id = mid and (at at time zone 'Asia/Seoul')::date <= p.expires_on
-       and p.total > (select count(*) from public.schedules s where s.package_id = p.id and s.kind = 'lesson' and s.status <> 'canceled' and s.id is distinct from skip)
-     order by p.starts_on, p.created_at limit 1),
-    (select p.id from public.packages p where p.trainer_id = tid and p.member_id = mid order by p.created_at desc limit 1));
+  select p.id from public.packages p where p.member_id = mid and public.pkg_fits(p, tid, mid)
+  order by public.pkg_room(p, at, skip) desc, (p.trainer_id = tid) desc,
+    case when public.pkg_room(p, at, skip) then p.starts_on end, case when public.pkg_room(p, at, skip) then p.created_at end, p.created_at desc limit 1;
 $$;
+-- 다른 강사의 수업으로 잡아도 되는지: 내가 직원인 센터에서 그 회원에게 배정된 담당 강사
+create or replace function public.can_book_for(mid text, tid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.member_trainers t where t.member_id = mid and t.trainer_id = tid and public.staff_access(mid, t.center_id));
+$$;
+-- 서버 안에서만 쓰는 함수: 앱에서 직접 부르지 못하게
+revoke all on function public.teach_in(text, uuid, uuid), public.package_center(text, uuid, text), public.pkg_fits(public.packages, uuid, text),
+  public.pkg_room(public.packages, timestamptz, text), public.can_book_for(text, uuid) from public, anon, authenticated;
 create or replace function public.schedule_stamp() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
   if tg_op = 'INSERT' then
-    if auth.uid() is not null and not public.is_master() then new.trainer_id := auth.uid(); end if;
-    new.created_at := now();
+    if auth.uid() is not null and not public.is_master() and new.trainer_id is distinct from auth.uid() and not public.can_book_for(new.member_id, new.trainer_id) then raise exception 'bad_trainer'; end if;
+    new.booked_by := auth.uid(); new.created_at := now();
   else
     new.trainer_id := old.trainer_id; new.created_at := old.created_at;
+    if new.booked_by is not null then new.booked_by := old.booked_by; end if;  -- 계정이 지워질 때 비는 것만 허용
     if coalesce(current_setting('app.admin', true), '') <> '1' then new.member_id := old.member_id; end if;
     -- 노쇼는 수업 시작 시각이 지난 뒤에만
     if new.status = 'noshow' and old.status <> 'noshow' and new.starts_at > now() then raise exception 'noshow_future'; end if;
     -- 지난 수업은 취소 대신 삭제(취소 요청 승인은 예외)
     if new.status = 'canceled' and old.status <> 'canceled' and old.starts_at <= now() and coalesce(current_setting('app.admin', true), '') <> '1' then raise exception 'past_cancel'; end if;
   end if;
-  if new.kind = 'lesson' and (new.package_id is null or (tg_op = 'UPDATE' and new.starts_at <> old.starts_at and new.package_id = old.package_id)) then
+  -- 시각을 옮기면 쓰던 패키지를 그대로 쓰고, 새 날짜에 못 쓰게 됐을 때만 다시 고름
+  if new.kind = 'lesson' and (new.package_id is null or (tg_op = 'UPDATE' and new.starts_at <> old.starts_at and new.package_id = old.package_id
+      and not exists (select 1 from public.packages p where p.id = new.package_id and public.pkg_room(p, new.starts_at, new.id)))) then
     new.package_id := public.pick_package(new.trainer_id, new.member_id, new.starts_at, new.id);
   end if;
   if new.kind = 'bonus' then new.package_id := null; end if;
@@ -1784,21 +1836,22 @@ create trigger schedules_notify after insert or update or delete on public.sched
 -- 여러 날짜를 한꺼번에 잡기: 한 번에 저장하고 알림은 한 개만
 create or replace function public.bulk_schedule(rows jsonb) returns int
 language plpgsql security definer set search_path = public as $$
-declare x jsonb; n int := 0; mid text;
+declare x jsonb; n int := 0; mid text; tid uuid;
 begin
   if not public.is_active_trainer() then raise exception 'not_allowed'; end if;
   perform set_config('app.bulk', '1', true);
   for x in select * from jsonb_array_elements(rows) loop
     mid := x->>'member_id';
     if not (public.is_member_staff(mid) and public.member_perm(mid, 'cal.add') or public.is_master()) then raise exception 'not_allowed'; end if;
+    tid := coalesce((x->>'trainer_id')::uuid, auth.uid());  -- 수업할 강사 (schedule_stamp가 담당인지 확인)
     insert into public.schedules (id, trainer_id, member_id, kind, starts_at, minutes, note)
-      values (x->>'id', auth.uid(), mid, coalesce(x->>'kind', 'lesson'), (x->>'starts_at')::timestamptz, coalesce((x->>'minutes')::int, 50), coalesce(x->>'note', ''));
+      values (x->>'id', tid, mid, coalesce(x->>'kind', 'lesson'), (x->>'starts_at')::timestamptz, coalesce((x->>'minutes')::int, 50), coalesce(x->>'note', ''));
     n := n + 1;
   end loop;
   perform set_config('app.bulk', '', true);
   if n > 0 then
-    perform public.notify_member(mid, 'schedule', '새 일정 ' || n || '개', public.tname(auth.uid()) || ' 강사가 일정을 한꺼번에 잡았어요.', null);
-    perform public.notify_schedule_staff(mid, auth.uid(), '새 일정 ' || n || '개', '한꺼번에 등록', null);
+    perform public.notify_member(mid, 'schedule', '새 일정 ' || n || '개', public.tname(tid) || ' 강사 수업을 한꺼번에 잡았어요.', null);
+    perform public.notify_schedule_staff(mid, tid, '새 일정 ' || n || '개', '한꺼번에 등록', null);
   end if;
   return n;
 end $$;
@@ -2016,6 +2069,11 @@ do $$ declare t text; begin
     execute format('create policy %1$s_delete on public.%1$s for delete to authenticated using (public.is_master() or (trainer_id = auth.uid() and public.is_member_staff(member_id)))', t);
   end loop;
 end $$;
+-- 일정은 수업할 강사 본인과, 그 일정을 대신 잡아 준 사람이 고치고 지움
+drop policy if exists schedules_booker_update on public.schedules;
+create policy schedules_booker_update on public.schedules for update to authenticated using (booked_by = auth.uid() and public.is_active_trainer() and public.is_member_staff(member_id)) with check (public.is_member_staff(member_id));
+drop policy if exists schedules_booker_delete on public.schedules;
+create policy schedules_booker_delete on public.schedules for delete to authenticated using (booked_by = auth.uid() and public.is_active_trainer() and public.is_member_staff(member_id));
 drop policy if exists packages_admin_update on public.packages;
 create policy packages_admin_update on public.packages for update to authenticated using (public.can_manage_package(member_id, trainer_id)) with check (public.can_manage_package(member_id, trainer_id));
 drop policy if exists packages_admin_delete on public.packages;

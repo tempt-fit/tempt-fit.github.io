@@ -342,6 +342,30 @@ check("읽음은 내 알림만", sql(f"select count(*) filter (where user_id='{U
 no("직원 알림 함수는 앱에서 못 부름", "adminA", f"select notify_schedule_staff('m1','{U['trA']}','x','y',null)", "permission denied")
 sql("delete from schedules where id like 'rq%'"); sql("delete from requests where member_id='m1'"); fresh()
 
+print("6-2. 수업할 강사 고르기 · 누가 해도 같은 수강권에서 차감")
+sql(f"""insert into members(id, name) values ('sp','나눔'); insert into center_members(center_id, member_id) values ('{A}','sp'), ('{B}','sp');
+insert into member_trainers(member_id, trainer_id, center_id) values ('sp','{U['trA']}','{A}'), ('sp','{U['trA2']}','{A}'), ('sp','{U['trB']}','{B}')""")
+pkg = lambda i, t, n, st="current_date": f"insert into packages(id, trainer_id, member_id, total, starts_on, expires_on) values ('{i}','{U[t]}','sp',{n},{st},current_date + 60)"
+sch = lambda i, t=None, at=t1: f"insert into schedules(id, member_id, starts_at{', trainer_id' if t else ''}) values ('{i}','sp',{at}{','+repr(U[t]) if t else ''}) returning package_id"
+row = lambda i: sql(f"select p.id || '|' || (select k from (values {','.join(f"('{v}'::uuid,'{k}')" for k, v in U.items())}) x(u, k) where u = s.trainer_id) || '|' || coalesce((select k from (values {','.join(f"('{v}'::uuid,'{k}')" for k, v in U.items())}) x(u, k) where u = s.booked_by), '') from schedules s left join packages p on p.id = s.package_id where s.id = '{i}'")
+sql(pkg("sk1", "trA", 2)); check("수강권에 센터가 적힘", sql("select center_id from packages where id='sk1'"), A)
+fresh(); ok("담당 강사가 다른 담당 강사 수업으로 잡기", "trA", sch("sc1", "trA2"), keep=True); check("고른 강사 수업, 같은 수강권에서 차감, 잡은 사람 남음", row("sc1"), "sk1|trA2|trA")
+check("고른 강사에게 알림", NT("trA2").count("새 수업 일정"), 1); check("잡은 본인에게는 안 감", NT("trA"), "")
+check("관리자도 담당 강사를 골라 잡음", ok("관리자", "adminA", sch("sc2", "trA2")), "sk1")
+no("담당이 아닌 강사 수업으로는 못 잡음", "trA", sch("sc3", "adminA"), "bad_trainer"); no("다른 센터 강사 수업으로는 못 잡음", "trA", sch("sc3", "trB"), "bad_trainer"); no("담당 아닌 회원은 못 잡음", "trA2", sch("sc3").replace("'sp'", "'m2'"))
+ok("다른 센터 강사 수업", "trB", sch("sc4"), keep=True); check("다른 센터 강사 수업은 이 수강권에서 안 빠짐", sql("select package_id is null from schedules where id='sc4'"), "t")
+sql(pkg("sk2", "trA2", 5, "current_date + 1"))
+check("자기가 판 수강권 먼저", ok("trA2 수업", "trA2", sch("sc5")), "sk2"); check("판 것이 없거나 다 차면 같은 센터 수강권", ok("trA 수업 2개", "trA", sch("sc6"), sch("sc7", None, t2)), "sk1\nsk2")
+ok("잡아 준 사람이 시각 바꾸기", "trA", f"update schedules set starts_at={t2} where id='sc1'", keep=True); check("시각을 옮겨도 강사·수강권 그대로", row("sc1") + sql(f"select starts_at = {t2} from schedules where id='sc1'"), "sk1|trA2|trAt")
+no("담당 관리자도 남이 잡은 다른 강사 일정은 못 고침", "adminA", "update schedules set note='x' where id='sc1' returning id"); no("강사 바꿔치기·잡은 사람 바꿔치기 안 됨", "trB", f"update schedules set booked_by='{U['trB']}' where id='sc1' returning id")
+ok("바꿔치기 시도", "trA2", f"update schedules set booked_by='{U['adminA']}', trainer_id='{U['trA']}' where id='sc1'", keep=True); check("바꿔치기해도 그대로", row("sc1"), "sk1|trA2|trA")
+ok("한꺼번에 등록도 강사 고르기", "trA", f"select bulk_schedule(jsonb_build_array(jsonb_build_object('id','sc8','member_id','sp','trainer_id','{U['trA2']}','starts_at',{t1})))", keep=True); check("한꺼번에: 고른 강사 수업", row("sc8"), "sk2|trA2|trA")
+no("한꺼번에: 담당 아닌 강사는 안 됨", "trA", f"select bulk_schedule(jsonb_build_array(jsonb_build_object('id','sc9','member_id','sp','trainer_id','{U['trB']}','starts_at',{t1})))", "bad_trainer")
+check("잡아 준 사람이 지우기", as_("trA", "delete from schedules where id='sc8' returning id")[0], "sc8")
+no("안쪽 함수는 앱에서 못 부름", "trA", f"select can_book_for('sp','{U['trA2']}')", "permission denied")
+check("schema.sql을 다시 실행해도 그대로", (run("supabase/schema.sql"), row("sc1"), sql("select center_id from packages where id='sk1'")), ("", "sk1|trA2|trA", A))
+sql("delete from members where id='sp'"); fresh()
+
 print("7. 마스터")
 check("모든 회원", ids("master", "members"), "m1,m2,m3,solo")
 check("고른 센터로 회원 등록", ok("등록", "master", f"insert into members(id, trainer_id, name, data) values ('q1','{U['master']}','새','{{\"_center\":\"{B}\"}}')", "select center_id from center_members where member_id='q1'"), B)
