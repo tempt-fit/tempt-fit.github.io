@@ -479,6 +479,10 @@ check("양식이 없으면 계약서 없음", sql("select bool_or(contract_on) f
 form = lambda w, body="제1조 환급", act="true", c=A: as_(w, f"""select save_contract_form('{c}', '{{"name":"템트","x":"y"}}', '{body}', {act})""", keep=True)[1]
 check("양식: 강사·다른 센터 관리자·회원은 못 씀", ["not_allowed" in form(w) for w in ("trA", "adminB", "mem")], [True] * 3); check("빈칸이 남으면 저장 안 됨", "contract_blank" in form("adminA", "수업 [ ]시간 전"), True)
 check("양식 저장", form("adminA") + sql("select info->>'name' || (info ? 'x')::text from contract_forms"), "템트false"); check("양식은 센터 직원만 읽음", "".join(as_(w, "select count(*) from contract_forms")[0] for w in ("trA", "adminB", "mem")), "100")
+rl = lambda r: as_("adminA", f"""select save_contract_form('{A}', '{{"name":"템트"}}', '제1조 환급', true, '{r}')""", keep=True)[1]; tm = lambda n, note="": sql(f"select contract_terms(rules, {n}, '{note}')->'terms' from contract_forms")
+check("기준이 없으면 계약서에 안 나옴", sql("select contract_terms(rules, 10, null) from contract_forms"), "{}"); check("기준: 잘못된 값은 거절", ["contract_rules" in rl(r) for r in ('{"cancelPct":101}', '{"cancelPct":"x"}', '{"hold":[["a",1]]}', '{"hold":[[0,1]]}', '{"hold":[5]}')], [True] * 5)
+check("기준: 절반(소수점 버림), 20회 7일, 30회 14일", rl('{"cancelPct":"50","hold":[["30","14"],["20","7"]],"x":1}') + sql("select rules from contract_forms") + "".join(f"{tm(n)}" for n in (1, 11, 19, 20, 29, 30)), '{"hold": [[20, 7], [30, 14]], "cancelPct": 50}' + "".join('{"hold": %d, "cancel": %d}' % x for x in ((0, 0), (0, 5), (0, 9), (7, 10), (7, 14), (14, 15))))
+check("옮긴 수강권은 처음 횟수로 계산", tm(3, "스튜디오메이트 Private Lesson 33회 · 전체 33회 중 3회 남음 (12/30 기준)"), '{"of": 33, "hold": 14, "cancel": 16}'); check("기준을 안 보내면 그대로 (예전 화면)", form("adminA") + sql("select rules->>'cancelPct' from contract_forms"), "50"); rl("{}")
 setp("admin", {"prod.edit": False}); check("상품 수정을 끈 관리자는 양식을 못 고침", "not_allowed" in form("adminA"), True); setp("admin", None)
 sell = lambda i, price: as_("trA", f"insert into packages(id, member_id, total, starts_on, expires_on, price) values ('{i}','m1',10,'2026-12-01','2027-03-01',{price})", keep=True)[1]
 asks = lambda: sql("select count(*) from notifications where kind='contract' and title='계약서 서명'")

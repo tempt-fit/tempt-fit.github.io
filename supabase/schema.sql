@@ -3488,14 +3488,44 @@ revoke all on public.contract_forms from anon, authenticated;
 grant select on public.contract_forms to authenticated;
 drop policy if exists contract_forms_select on public.contract_forms;
 create policy contract_forms_select on public.contract_forms for select to authenticated using (public.is_center_staff(center_id));
-create or replace function public.save_contract_form(c uuid, inf jsonb, txt text, act boolean) returns void
+-- 횟수에 따라 달라지는 기준. {"cancelPct": 50, "hold": [[20, 7], [30, 14]]} = 취소·변경은 전체 횟수의 50%(소수점 버림), 홀딩은 20회부터 7일·30회부터 14일. 빈 값이면 계약서 표에 안 나옴
+alter table public.contract_forms add column if not exists rules jsonb not null default '{}'::jsonb;
+create or replace function public.clean_rules(r jsonb) returns jsonb
+language plpgsql immutable set search_path = public as $$
+declare o jsonb := '{}'; h jsonb;
+begin
+  if r is null or jsonb_typeof(r) <> 'object' then return o; end if;
+  if r->>'cancelPct' is not null then
+    if (r->>'cancelPct') !~ '^\d{1,3}$' or (r->>'cancelPct')::int > 100 then raise exception 'contract_rules'; end if;
+    o := o || jsonb_build_object('cancelPct', (r->>'cancelPct')::int);
+  end if;
+  if jsonb_typeof(r->'hold') = 'array' and jsonb_array_length(r->'hold') > 0 then
+    if jsonb_array_length(r->'hold') > 10 then raise exception 'contract_rules'; end if;
+    for h in select * from jsonb_array_elements(r->'hold') loop
+      if jsonb_typeof(h) <> 'array' or coalesce(h->>0, '') !~ '^[1-9]\d{0,2}$' or coalesce(h->>1, '') !~ '^\d{1,3}$' then raise exception 'contract_rules'; end if;
+    end loop;
+    o := o || jsonb_build_object('hold', (select jsonb_agg(jsonb_build_array((x->>0)::int, (x->>1)::int) order by (x->>0)::int) from jsonb_array_elements(r->'hold') x));
+  end if;
+  return o;
+end $$;
+-- 상품 횟수에 기준을 대입한 값. 스튜디오메이트에서 옮긴 수강권은 total이 남은 횟수라, 메모에 적힌 처음 횟수(전체 N회)로 계산하고 그 횟수를 of로 같이 줌
+create or replace function public.contract_terms(r jsonb, total int, note text) returns jsonb
+language sql immutable set search_path = public as $$
+  select case when r = '{}'::jsonb then r else jsonb_build_object('terms', jsonb_strip_nulls(jsonb_build_object(
+    'cancel', case when r ? 'cancelPct' then n * (r->>'cancelPct')::int / 100 end,
+    'hold', case when r ? 'hold' then coalesce((select (x->>1)::int from jsonb_array_elements(r->'hold') x where (x->>0)::int <= n order by (x->>0)::int desc limit 1), 0) end,
+    'of', case when n <> total then n end))) end
+  from (select coalesce(substring(note from '^스튜디오메이트 .* · 전체 (\d{1,4})회 중 \d+회 남음')::int, total) n) t;
+$$;
+drop function if exists public.save_contract_form(uuid, jsonb, text, boolean);
+create or replace function public.save_contract_form(c uuid, inf jsonb, txt text, act boolean, rul jsonb default null) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_center_admin(c) or not public.my_perm(c, 'prod.edit') then raise exception 'not_allowed'; end if;
   if length(trim(coalesce(txt, ''))) = 0 or length(txt) > 20000 or txt ~ '\[\s*\]' then raise exception 'contract_blank'; end if;
-  insert into public.contract_forms (center_id, info, body, active, updated_by)
-    values (c, (select coalesce(jsonb_object_agg(k, left(trim(coalesce(inf->>k, '')), 120)), '{}') from unnest(array['name', 'owner', 'bizNo', 'addr', 'tel']) k), txt, coalesce(act, true), auth.uid())
-    on conflict (center_id) do update set info = excluded.info, body = excluded.body, active = excluded.active, updated_at = now(), updated_by = excluded.updated_by;
+  insert into public.contract_forms (center_id, info, body, active, updated_by, rules)
+    values (c, (select coalesce(jsonb_object_agg(k, left(trim(coalesce(inf->>k, '')), 120)), '{}') from unnest(array['name', 'owner', 'bizNo', 'addr', 'tel']) k), txt, coalesce(act, true), auth.uid(), public.clean_rules(rul))
+    on conflict (center_id) do update set info = excluded.info, body = excluded.body, active = excluded.active, updated_at = now(), updated_by = excluded.updated_by, rules = case when rul is null then contract_forms.rules else excluded.rules end;
 end $$;
 
 -- 이 상품에 계약서를 받는지. 양식을 쓰는 센터에서 새로 판 상품은 자동으로 켜지고, 그 전에 판 것은 직원이 '서명 요청'으로 켬
@@ -3542,7 +3572,7 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object('center', f.info || jsonb_build_object('center', c.name), 'body', f.body,
     'member', jsonb_build_object('name', m.name, 'phone', coalesce(m.data->>'phone', '')),
     'product', jsonb_build_object('name', coalesce(nullif(p.product_name, ''), p.total || '회 수업'), 'total', p.total, 'startsOn', p.starts_on, 'expiresOn', p.expires_on, 'price', p.price,
-      'share', coalesce(g.share, ''), 'shareN', g.share_count), 'soldOn', (p.created_at at time zone 'Asia/Seoul')::date)
+      'share', coalesce(g.share, ''), 'shareN', g.share_count), 'soldOn', (p.created_at at time zone 'Asia/Seoul')::date) || public.contract_terms(f.rules, p.total, (select x.note from public.package_notes x where x.package_id = p.id))
   from public.packages p join public.contract_forms f on f.center_id = p.center_id join public.centers c on c.id = p.center_id join public.members m on m.id = p.member_id left join public.products g on g.id = p.product_id
   where p.id = pid;
 $$;
@@ -3601,10 +3631,10 @@ begin
   if p.price is not null then perform public.ask_sign(p); end if;
 end $$;
 do $$ declare f text; begin
-  foreach f in array array['package_note_move()', 'package_contract()', 'package_ask_sign()', 'ask_sign(public.packages)', 'contract_doc(text)'] loop
+  foreach f in array array['package_note_move()', 'package_contract()', 'package_ask_sign()', 'ask_sign(public.packages)', 'contract_doc(text)', 'clean_rules(jsonb)', 'contract_terms(jsonb, int, text)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['save_contract_form(uuid, jsonb, text, boolean)', 'get_contract(text)', 'sign_contract(text, text, text)', 'void_contract(uuid)'] loop
+  foreach f in array array['save_contract_form(uuid, jsonb, text, boolean, jsonb)', 'get_contract(text)', 'sign_contract(text, text, text)', 'void_contract(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;

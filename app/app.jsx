@@ -1394,6 +1394,7 @@ function errMsg(e) {
   if (/contract_signed/.test(s)) return "이미 서명한 계약서예요.";
   if (/contract_no_price/.test(s)) return "센터가 결제 금액을 적은 뒤에 서명할 수 있어요.";
   if (/no_contract_form/.test(s)) return "센터에 계약서 양식이 없어요. 상품 관리 › 상품 생성에서 먼저 만들어 주세요.";
+  if (/contract_rules/.test(s)) return "취소·변경은 0~100%, 홀딩은 수업 횟수와 일수를 숫자로 적어 주세요.";
   if (/contract_blank/.test(s)) return "계약 내용의 [ ] 빈칸을 모두 채워 주세요.";
   if (/bad_signature/.test(s)) return "서명을 읽지 못했어요. 다시 써 주세요.";
   if (/member_limit/.test(s)) return "구독 등급의 회원 수 한도를 넘었어요." + upgradeHint();
@@ -4600,17 +4601,23 @@ const CONTRACT_DRAFT = `제1조 (계약 내용)
 제8조 (그 밖의 사항)
 이 계약서에 없는 내용은 관계 법령과 공정거래위원회 표준약관에 따릅니다.`;
 
+/* 계약 내용 글. ==이렇게== 감싼 곳은 강조색으로, 조 제목은 굵게 보여 줌 */
+const hasMark = (t) => /==[^=]+==/.test(t || "");
+const ContractText = ({ text }) => <div className="ctext">{String(text || "").split("\n").map((l, i) => {
+  const parts = l.split(/==([^=]+)==/).map((x, j) => (j % 2 ? <mark key={j}>{x}</mark> : x)), sub = /^\s+/.test(l);
+  return <div key={i} className={!l.trim() ? "gap" : /^(제\d+조|\d+\. [^.]{1,20}$)/.test(l) ? "h" : sub ? "sub" : undefined}>{parts}</div>;
+})}</div>;
 function ContractDoc({ doc }) {
-  const c = doc.center || {}, m = doc.member || {}, p = doc.product || {};
+  const c = doc.center || {}, m = doc.member || {}, p = doc.product || {}, t = doc.terms || {}, of = t.of ? <> (처음 등록한 {t.of}회 기준)</> : null;
   const row = (k, v) => (v ? <tr><th>{k}</th><td>{v}</td></tr> : null);
   return (
     <div className="cdoc" id="k-doc">
       <table><tbody>
         {row("상품", p.name)}{row("수업 수", p.total + "회")}{row("기간", `${dotDate(p.startsOn)} ~ ${dotDate(p.expiresOn)}`)}
-        {row(p.share === "lesson" ? "결제 금액 (1인)" : "결제 금액", p.price == null ? "아직 정하지 않음" : won(p.price))}{row("공유", shareText(p))}{row("판매일", dotDate(doc.soldOn))}
+        {row(p.share === "lesson" ? "결제 금액 (1인)" : "결제 금액", p.price == null ? "아직 정하지 않음" : won(p.price))}{t.cancel != null && row("취소·변경", <><mark>{t.cancel ? `최대 ${t.cancel}회` : "없음"}</mark>{of}</>)}{t.hold != null && row("홀딩", <><mark>{t.hold ? `최대 ${t.hold}일` : "없음"}</mark>{of}</>)}{row("공유", shareText(p))}{row("판매일", dotDate(doc.soldOn))}
         {row("회원", [m.name, m.phone].filter(Boolean).join(" · "))}{row("센터", c.center)}{CONTRACT_INFO.map(([k, l]) => <React.Fragment key={k}>{row(l, c[k])}</React.Fragment>)}
       </tbody></table>
-      <div className="ctext">{doc.body}</div>
+      <ContractText text={doc.body} />
     </div>
   );
 }
@@ -4669,7 +4676,7 @@ function ContractSheet({ p, k, mine, onVoid, onClose }) {
           : v.doc.product.price == null ? <p className="small warn" id="k-noprice">{mine ? "센터가 결제 금액을 적으면 서명할 수 있어요." : "판매 가격을 적어야 회원이 서명할 수 있어요. 보유 상품의 ‘수정’에서 적어 주세요."}</p>
           : !mine ? <p className="small muted" id="k-wait">아직 회원이 서명하지 않았어요. 회원 앱의 내 정보에서 서명해요.</p>
           : <div className="signbox">
-            <label className="check"><input type="checkbox" id="k-agree" checked={agree} onChange={(e) => setAgree(e.target.checked)} /><span>계약 내용을 모두 확인했고 동의해요</span></label>
+            <label className="check"><input type="checkbox" id="k-agree" checked={agree} onChange={(e) => setAgree(e.target.checked)} /><span>{hasMark(v.doc.body) ? "색으로 강조된 부분을 포함해 " : ""}계약 내용을 모두 확인했고 동의해요</span></label>
             <SignPad key={n} onChange={setSig} />
             <button className="btn wide" id="k-sign" disabled={busy || !agree || !sig} onClick={sign}>{busy ? "잠시만요…" : "서명하기"}</button>
           </div>}
@@ -4692,13 +4699,22 @@ function OldContracts({ mid, onOpen }) {
   if (!old.length) return null;
   return <div id="k-old"><p className="small muted">지난 계약서</p>{old.map((k) => <button key={k.id} type="button" className="textbtn sub oldk" onClick={() => onOpen({ k })}>{k.title} · {dotDate(iso(new Date(k.signedAt)))} 서명</button>)}</div>;
 }
-/* 상품 관리 › 상품 생성: 계약서 양식 */
+/* 상품 관리 › 상품 생성: 계약서 양식. rules는 상품 횟수마다 달라지는 기준이고, 회원 계약서의 표에 계산해서 보여 줌 */
+const cleanRules = (r) => { const o = {}, hold = (r.hold || []).filter(([a, b]) => a !== "" || b !== ""); if (r.cancelPct != null && r.cancelPct !== "") o.cancelPct = r.cancelPct; if (hold.length) o.hold = hold; return o; };
 function ContractForm() {
   const { srv } = useStore();
-  const [f, setF] = useState(null), [edit, setEdit] = useState(false), [busy, setBusy] = useState(false), [n, setN] = useState(0), ed = may(srv, "prod.edit");
-  useEffect(() => { let live = true; srv.sb.from("contract_forms").select("*").eq("center_id", srv.act).then(({ data, error }) => { if (!live) return; if (error) { setF({ bad: errMsg(error) }); return; } const r = (data || [])[0]; setF(r ? { saved: true, info: r.info || {}, body: r.body, active: r.active } : { info: {}, body: CONTRACT_DRAFT, active: true }); }); return () => { live = false; }; }, [n]);
+  const [f, setF] = useState(null), [edit, setEdit] = useState(false), [busy, setBusy] = useState(false), [n, setN] = useState(0), [pre, setPre] = useState(false), area = useRef(null), ed = may(srv, "prod.edit");
+  useEffect(() => { let live = true; srv.sb.from("contract_forms").select("*").eq("center_id", srv.act).then(({ data, error }) => { if (!live) return; if (error) { setF({ bad: errMsg(error) }); return; } const r = (data || [])[0]; setF(r ? { saved: true, info: r.info || {}, body: r.body, active: r.active, rules: r.rules || {} } : { info: {}, body: CONTRACT_DRAFT, active: true, rules: {} }); }); return () => { live = false; }; }, [n]);
   const blanks = f && f.body ? (f.body.match(/\[\s*\]/g) || []).length : 0;
-  const save = async (x) => { setBusy(true); const ok = await runSrv(srv, () => srv.sb.rpc("save_contract_form", { c: srv.act, inf: x.info, txt: x.body, act: x.active })); setBusy(false); if (ok !== null) { alertMsg("계약서 양식을 저장했어요."); setEdit(false); setN(n + 1); } };
+  const save = async (x) => { setBusy(true); const ok = await runSrv(srv, () => srv.sb.rpc("save_contract_form", { c: srv.act, inf: x.info, txt: x.body, act: x.active, rul: cleanRules(x.rules) })); setBusy(false); if (ok !== null) { alertMsg("계약서 양식을 저장했어요."); setEdit(false); setN(n + 1); } };
+  // 고른 글을 강조하거나, 이미 강조된 글이면 풀기. 여러 줄을 고르면 줄마다 따로
+  const mark = () => {
+    const el = area.current, a = el.selectionStart, b = el.selectionEnd, t = f.body.slice(a, b); if (!t.trim()) { alertMsg("강조할 글을 먼저 골라 주세요."); return; }
+    const out = t.includes("==") ? t.replace(/==/g, "") : t.split("\n").map((l) => l.replace(/^(\s*)(.*?\S)(\s*)$/, "$1==$2==$3")).join("\n");
+    setF({ ...f, body: f.body.slice(0, a) + out + f.body.slice(b) });
+  };
+  const rule = (x) => setF({ ...f, rules: { ...f.rules, ...x } }), holds = f && f.rules && f.rules.hold && f.rules.hold.length ? f.rules.hold : [["", ""]];
+  const setHold = (i, j) => (e) => rule({ hold: holds.map((h, k) => (k === i ? h.map((y, l) => (l === j ? e.target.value.replace(/\D/g, "") : y)) : h)) });
   if (!f) return null;
   return (
     <Fold title="계약서 양식" sum={!f.saved ? "아직 없음" : f.active ? "사용 중" : "사용 안 함"}>
@@ -4708,7 +4724,14 @@ function ContractForm() {
       </> : <div className="form" id="cf-form">
         <p className="small muted">상품 이름, 수업 수, 기간, 결제 금액, 회원 이름은 계약서 맨 위에 자동으로 들어가요.</p>
         <div className="form cols">{CONTRACT_INFO.map(([k, l]) => <Field key={k} label={l}><input id={"cf-" + k} maxLength={120} value={f.info[k] || ""} onChange={(e) => setF({ ...f, info: { ...f.info, [k]: e.target.value } })} /></Field>)}</div>
-        <Field label="계약 내용"><textarea id="cf-body" rows="18" maxLength={20000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></Field>
+        <div className="field"><span>횟수마다 다른 기준 (계약서 표에 상품에 맞게 계산해서 보여요)</span>
+          <div className="cfrule"><span>취소·변경은 전체 횟수의</span><input id="cf-cancel" inputMode="numeric" maxLength={3} aria-label="취소·변경 비율" value={f.rules.cancelPct ?? ""} onChange={(e) => rule({ cancelPct: e.target.value.replace(/\D/g, "") })} /><span>%까지</span></div>
+          {holds.map((h, i) => <div className="cfrule" key={i}><span>홀딩은</span><input data-hold={i + "-n"} inputMode="numeric" maxLength={3} aria-label="홀딩 기준 횟수" value={h[0]} onChange={setHold(i, 0)} /><span>회부터</span><input data-hold={i + "-d"} inputMode="numeric" maxLength={3} aria-label="홀딩 일수" value={h[1]} onChange={setHold(i, 1)} /><span>일</span></div>)}
+          {holds.length < 10 && <button type="button" className="textbtn sub" id="cf-hold-add" onClick={() => rule({ hold: [...holds, ["", ""]] })}>홀딩 기준 추가</button>}</div>
+        <div className="field"><label htmlFor="cf-body">계약 내용</label>
+          <span className="row nowrap textbtns">{!pre && <button type="button" className="textbtn" id="cf-mark" onMouseDown={(e) => e.preventDefault()} onClick={mark}>고른 글 강조</button>}<button type="button" className="textbtn sub" id="cf-pre" onClick={() => setPre(!pre)}>{pre ? "글 고치기" : "회원 화면으로 보기"}</button></span>
+          {pre ? <div className="cdoc" id="cf-preview"><ContractText text={f.body} /></div> : <textarea ref={area} id="cf-body" rows="18" maxLength={20000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} />}
+          {!pre && <span className="small muted">==이렇게== 두 등호로 감싼 글은 회원 계약서에서 색으로 강조돼요.</span>}</div>
         {!f.saved && <p className="small muted">초안은 예시예요. 센터 규정에 맞게 고치고, 쓰기 전에 전문가에게 확인받는 것을 권해요.</p>}
         {blanks > 0 && <p className="small warn" id="cf-blank">[ ] 빈칸 {blanks}곳을 채워 주세요.</p>}
         <div className="row"><button className="btn" id="cf-save" disabled={busy || blanks > 0 || !f.body.trim() || !(f.info.name || "").trim()} onClick={() => save({ ...f, active: true })}>저장하고 사용</button><button className="btn ghost small" onClick={() => { setEdit(false); setN(n + 1); }}>취소</button></div>
