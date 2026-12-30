@@ -34,5 +34,12 @@ async function login(b, who, wide) {
   await p.click('[data-staff="trA"] .mrow'); await p.waitForSelector("#st-back"); ok((await p.$$("[data-staff]")).length === 1, "직원을 누르면 그 직원만"); await p.click("#st-back"); ok((await p.$$("[data-staff]")).length === 3, "직원 목록으로 돌아감");
   const m = await login(b, "mem"); await m.tab("member"); ok((await m.$$(".foldh")).length >= 3 && !(await m.$("#biz-info")), "회원 내 정보: 접힌 카드"); await m.tab("nutrition"); ok(await m.isVisible("text=의료적 진단을 대신하지"), "수치가 있는 화면에는 의료 안내가 남음");
   const w = await login(b, "adminA", true); await w.tab("member"); ok(!(await w.$(".foldh")) && await w.isVisible("#m-name"), "넓은 화면은 접지 않음");
+  // 예전 결제 내역 (server.py가 회원 m1에 2건 넣어 둠: 100만 원, 환불 40만 원)
+  const q = await login(b, "adminA"); await q.tab("member"); await q.click('.mlrow[data-member="회원"] .minfo'); await q.waitForSelector('[data-fold="예전 결제 내역"]');
+  ok(/2건 · 600,000원/.test(await q.textContent('[data-fold="예전 결제 내역"] .foldh')), "예전 결제: 요약에 건수와 환불 뺀 합계"); await q.click('[data-fold="예전 결제 내역"] .foldh');
+  ok(/2026\.02\.01.*현금.*-400,000원/s.test(await q.textContent("#pp-list li")) && (await q.textContent("#pp-list li .pill")) === "환불", "예전 결제: 최근 것부터, 환불 표시"); if (process.env.SHOT) await q.screenshot({ path: process.env.SHOT + "/phone.png", fullPage: true });
+  await q.click("#m-back"); await q.click('.mlrow[data-member="배정없음"] .minfo'); await q.waitForSelector("#m-back"); await wait(500); ok(!(await q.$('[data-fold="예전 결제 내역"]')), "예전 결제가 없으면 카드 없음");
+  const mq = await login(b, "mem"); await mq.tab("member"); await wait(500); ok(!(await mq.$('[data-fold="예전 결제 내역"]')), "회원 화면에는 없음");
+  if (process.env.SHOT) { await w.click('.mlrow[data-member="회원"] .minfo').catch(() => {}); await wait(700); await w.screenshot({ path: process.env.SHOT + "/desktop.png" }); }
   ok(!errors.length, "오류 없음 " + errors.join()); console.log(`\n${passed} passed`); await b.close(); await pool.end();
 })().catch((e) => { console.error(e.message, errors); process.exit(1); });

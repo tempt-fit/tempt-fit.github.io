@@ -426,4 +426,12 @@ who("adminA", f"select delete_title('{A}','{tl}')"); check("직책을 지우면 
 sql("delete from center_titles")
 sql("delete from requests where id='00000000-0000-0000-0000-000000009001'")
 
+# 예전 결제 내역: 회원을 맡은 직원만 보고, 앱에서는 아무도 못 씀. 회원이 연결해 기록을 합치면 같이 옮겨짐
+sql("insert into past_payments(id, member_id, paid_at, title, kind, amount, method) values ('y1','m1','2026-01-05 10:00+09','30회','발급',1000000,'카드'),('y2','m1','2026-02-01 10:00+09','30회','환불',-400000,'현금')")
+check("예전 결제: 맡은 강사·센터 관리자·마스터만 봄", "/".join(ids(w, "past_payments") for w in ["trA", "adminA", "master", "trA2", "mem", "indie"]), "y1,y2/y1,y2/y1,y2///")
+setp("trainer", {"lesson.view": False}); check("예전 결제: 레슨 상품 보기를 끄면 안 보임", ids("trA", "past_payments"), ""); setp("trainer", None)
+for w in ["trA", "adminA", "master", "mem"]:
+    no("예전 결제: " + w + "도 앱에서 못 씀", w, "insert into past_payments(id, member_id, paid_at) values ('y3','m1',now())", "permission denied"); no("예전 결제: " + w + "도 못 지움", w, "delete from past_payments where id='y1'", "permission denied")
+check("예전 결제: 기록을 합칠 때도 옮김", sql("select count(*) from pg_proc where proname='claim_member' and prosrc like '%past_payments set member_id = own%'"), "1")
+
 print("\n모두 통과" if not bad else f"\n실패 {bad}개"); sys.exit(bool(bad))

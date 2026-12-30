@@ -2225,7 +2225,7 @@ function MemberTab({ d, onBack }) {
   const { m, meas, body } = d;
   const role = srv?.profile.role;
   // 보유 상품: 휴대폰은 맨 위, 넓은 화면은 오른쪽 열 맨 위 (왼쪽은 회원 정보)
-  const wide = useWide(), hold = srv && role === "trainer" && !m.mine && <div className="holdcard"><PackageCard m={m} /></div>;
+  const wide = useWide(), hold = srv && role === "trainer" && !m.mine && <div className="holdcard"><PackageCard m={m} />{may(srv, "lesson.view", m) && <PastPayCard m={m} />}</div>;
   // 서버 규칙과 같게: 마스터, 아무와도 연결 없는 회원 본인, 앱 연결 전인 회원을 혼자 맡은 강사(센터 없는 회원) 또는 관리자(내 센터만 다니는 회원)
   const tids = m.trainerIds || [], cs = m.centers || [];
   const inMine = (id) => id === srv.user.id || srv.centerStaff.some((s) => s.id === id);
@@ -4549,6 +4549,30 @@ function PackageCard({ m }) {
       </div>
       {sell && <SellSheet member={m} onClose={() => setSell(false)} />}
     </Card>
+  );
+}
+
+/* 회원 정보 › 예전 결제 내역: 스튜디오메이트에서 옮겨 온 기록 (보기만, 매출·보유 상품 계산에는 안 씀). 없으면 카드를 내지 않음 */
+function PastPayCard({ m }) {
+  const { srv } = useStore();
+  const [rows, setRows] = useState([]), [all, setAll] = useState(false);
+  useEffect(() => {
+    let alive = true; setRows([]); setAll(false);
+    srv.sb.from("past_payments").select("*").eq("member_id", m.id).order("paid_at", { ascending: false }).then(({ data, error }) => { if (alive && !error) setRows(data || []); });
+    return () => { alive = false; };
+  }, [m.id]);
+  if (!rows.length) return null;
+  const sum = rows.reduce((a, r) => a + +r.amount, 0), due = rows.reduce((a, r) => a + +r.unpaid, 0);
+  return (
+    <Fold title="예전 결제 내역" sum={`${rows.length}건 · ${won(sum)}`} right={<span className="muted small">스튜디오메이트에서 옮김</span>}>
+      <p className="small" id="pp-sum">모두 {rows.length}건 · <b className="gold">{won(sum)}</b>{due > 0 && <span className="warnc"> · 미수금 {won(due)}</span>}</p>
+      <ul className="clist" id="pp-list">{(all ? rows : rows.slice(0, 5)).map((r) => <li key={r.id}>
+        <span><b>{r.title || "상품"}</b>{r.kind && r.kind !== "발급" && <span className="pill ml1">{r.kind}</span>}
+          <span className="small muted pkg-dates">{iso(new Date(r.paid_at)).replace(/-/g, ".")}{r.method ? " · " + r.method : ""}{+r.unpaid > 0 ? " · 미수금 " + won(+r.unpaid) : ""}</span></span>
+        <b className="nowrap">{won(+r.amount)}</b>
+      </li>)}</ul>
+      {rows.length > 5 && <button className="linkbtn small" id="pp-more" onClick={() => setAll(!all)}>{all ? "접기" : `${rows.length - 5}건 더 보기`}</button>}
+    </Fold>
   );
 }
 

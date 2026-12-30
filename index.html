@@ -592,7 +592,7 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .lesson-price{font-weight:700;color:var(--gold-hi)}
 .pkglist li>.pkgform{width:100%;border:0;padding:0;margin:0}.pkg-dates{display:block;margin-top:2px}
 .pkgform{border:1px solid var(--gold-lo);border-radius:6px;padding:12px;margin:10px 0}
-.pkglist{margin-top:10px}.pkglist .pill{margin-left:6px}
+.pkglist{margin-top:10px}.holdcard>.card+.card{margin-top:12px}.pkglist .pill{margin-left:6px}
 .warnc{color:var(--warn-fg)!important}
 /* 과제 · 도장 */
 .aslist{list-style:none;margin:0;padding:0}
@@ -3306,7 +3306,7 @@ function MemberTab({ d, onBack }) {
   const { update, srv } = useStore();
   const { m, meas, body } = d;
   const role = srv == null ? void 0 : srv.profile.role;
-  const wide = useWide(), hold = srv && role === "trainer" && !m.mine && /* @__PURE__ */ React.createElement("div", { className: "holdcard" }, /* @__PURE__ */ React.createElement(PackageCard, { m }));
+  const wide = useWide(), hold = srv && role === "trainer" && !m.mine && /* @__PURE__ */ React.createElement("div", { className: "holdcard" }, /* @__PURE__ */ React.createElement(PackageCard, { m }), may(srv, "lesson.view", m) && /* @__PURE__ */ React.createElement(PastPayCard, { m }));
   const tids = m.trainerIds || [], cs = m.centers || [];
   const inMine = (id) => id === srv.user.id || srv.centerStaff.some((s) => s.id === id);
   const see = (k) => may(srv, k, m), canDelete = see("mem.del") && (!srv || srv.master || (m.mine ? !tids.length && !cs.length : !m.linked && (cs.length ? srv.admin && cs.every((c) => c === srv.act) && tids.every(inMine) : tids.every((id) => id === srv.user.id))));
@@ -5214,6 +5214,24 @@ function PackageCard({ m }) {
     setAsk(null);
     setEdit({ id: p.id, total: p.total, startsOn: p.startsOn, expiresOn: p.expiresOn, price: p.price == null ? "" : p.price });
   } }, p.expired ? "\uAE30\uD55C \uC5F0\uC7A5" : "\uC218\uC815"), see("lesson.del") && /* @__PURE__ */ React.createElement("button", { className: "x", "aria-label": "\uC0AD\uC81C", onClick: () => setAsk(p.id) }, "\xD7")))))), late > 0 && /* @__PURE__ */ React.createElement("p", { className: "small warn", id: "pkg-expired" }, "\uC885\uB8CC\uC77C\uC774 \uC9C0\uB0AC\uB294\uB370 \uC138\uC158\uC774 ", late, "\uD68C \uB0A8\uC544 \uC788\uC5B4\uC694. \uAE30\uD55C\uC744 \uC5F0\uC7A5\uD560\uC9C0 \uC815\uD574 \uC8FC\uC138\uC694."), loose > 0 && /* @__PURE__ */ React.createElement("p", { className: "small muted" }, "\uD310\uB9E4\uD55C \uC0C1\uD488 \uBC16\uC5D0\uC11C \uC7A1\uC740 \uC218\uC5C5\uC774 ", loose, "\uD68C \uC788\uC5B4\uC694."), /* @__PURE__ */ React.createElement("div", { className: "row wrap" }, see("cal.add") && /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "m-bulk", onClick: () => window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "schedule", cal: { bulk: { memberId: m.id } } } })) }, "\uC77C\uC815 \uC7A1\uAE30 (\uC5EC\uB7EC \uB0A0)"), see("asg.add") && /* @__PURE__ */ React.createElement("button", { className: "btn ghost small", id: "m-assign", onClick: () => window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "assign", assign: { memberId: m.id } } })) }, "\uACFC\uC81C \uC8FC\uAE30")), sell && /* @__PURE__ */ React.createElement(SellSheet, { member: m, onClose: () => setSell(false) }));
+}
+function PastPayCard({ m }) {
+  const { srv } = useStore();
+  const [rows, setRows] = useState([]), [all, setAll] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setRows([]);
+    setAll(false);
+    srv.sb.from("past_payments").select("*").eq("member_id", m.id).order("paid_at", { ascending: false }).then(({ data, error }) => {
+      if (alive && !error) setRows(data || []);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [m.id]);
+  if (!rows.length) return null;
+  const sum = rows.reduce((a, r) => a + +r.amount, 0), due = rows.reduce((a, r) => a + +r.unpaid, 0);
+  return /* @__PURE__ */ React.createElement(Fold, { title: "\uC608\uC804 \uACB0\uC81C \uB0B4\uC5ED", sum: `${rows.length}\uAC74 \xB7 ${won(sum)}`, right: /* @__PURE__ */ React.createElement("span", { className: "muted small" }, "\uC2A4\uD29C\uB514\uC624\uBA54\uC774\uD2B8\uC5D0\uC11C \uC62E\uAE40") }, /* @__PURE__ */ React.createElement("p", { className: "small", id: "pp-sum" }, "\uBAA8\uB450 ", rows.length, "\uAC74 \xB7 ", /* @__PURE__ */ React.createElement("b", { className: "gold" }, won(sum)), due > 0 && /* @__PURE__ */ React.createElement("span", { className: "warnc" }, " \xB7 \uBBF8\uC218\uAE08 ", won(due))), /* @__PURE__ */ React.createElement("ul", { className: "clist", id: "pp-list" }, (all ? rows : rows.slice(0, 5)).map((r) => /* @__PURE__ */ React.createElement("li", { key: r.id }, /* @__PURE__ */ React.createElement("span", null, /* @__PURE__ */ React.createElement("b", null, r.title || "\uC0C1\uD488"), r.kind && r.kind !== "\uBC1C\uAE09" && /* @__PURE__ */ React.createElement("span", { className: "pill ml1" }, r.kind), /* @__PURE__ */ React.createElement("span", { className: "small muted pkg-dates" }, iso(new Date(r.paid_at)).replace(/-/g, "."), r.method ? " \xB7 " + r.method : "", +r.unpaid > 0 ? " \xB7 \uBBF8\uC218\uAE08 " + won(+r.unpaid) : "")), /* @__PURE__ */ React.createElement("b", { className: "nowrap" }, won(+r.amount))))), rows.length > 5 && /* @__PURE__ */ React.createElement("button", { className: "linkbtn small", id: "pp-more", onClick: () => setAll(!all) }, all ? "\uC811\uAE30" : `${rows.length - 5}\uAC74 \uB354 \uBCF4\uAE30`));
 }
 const AsWho = ({ a, isMem, db }) => {
   var _a;

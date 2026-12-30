@@ -507,6 +507,7 @@ begin
   update public.measurements set member_id = own where member_id = rec.id;
   update public.meals set member_id = own where member_id = rec.id;
   update public.packages set member_id = own where member_id = rec.id;
+  update public.past_payments set member_id = own where member_id = rec.id;
   update public.schedules set member_id = own where member_id = rec.id;
   update public.requests set member_id = own where member_id = rec.id;
   update public.assignments set member_id = own where member_id = rec.id;
@@ -1512,6 +1513,26 @@ end $$;
 drop trigger if exists packages_product on public.packages;
 create trigger packages_product before insert or update on public.packages for each row execute function public.package_product();
 
+-- 예전 결제 내역: 다른 프로그램(스튜디오메이트)에서 옮겨 온 기록. 앱에서는 보기만 하고(쓰기 권한 없음) 매출·급여·보유 상품 계산에 쓰지 않음.
+-- 회원을 맡은 직원 중 레슨 상품 '보기' 권한이 켜진 사람만 봄
+create table if not exists public.past_payments (
+  id text primary key,
+  member_id text not null references public.members(id) on delete cascade,
+  paid_at timestamptz not null,
+  title text not null default '',
+  kind text not null default '',      -- 발급·환불 등 원래 프로그램의 구분
+  price bigint,                       -- 판매가
+  amount bigint not null default 0,   -- 결제 금액
+  unpaid bigint not null default 0,   -- 미수금
+  method text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists past_payments_member_idx on public.past_payments(member_id, paid_at);
+alter table public.past_payments enable row level security;
+drop policy if exists past_payments_select on public.past_payments;
+create policy past_payments_select on public.past_payments for select to authenticated
+  using ((public.is_master() or public.is_member_staff(member_id)) and public.member_perm(member_id, 'lesson.view'));
+
 -- ───────── 6. 일정 (수업 · 보강). 과제는 7절 ─────────
 -- 상태: planned(예정·시간 지나면 완료) / noshow(노쇼) / canceled(취소)
 -- 세션 소진 = 수업(lesson) 중 취소되지 않았고 끝나는 시각이 지난 것의 수. 삭제하거나 취소하면 자동으로 돌아옴.
@@ -1884,6 +1905,7 @@ end $$;
 -- ───────── 10. 접근 규칙 (Row Level Security) ─────────
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on all tables in schema public to authenticated;
+revoke insert, update, delete on public.past_payments from authenticated, anon;   -- 옮겨 온 결제 내역은 보기만
 grant usage, select on all sequences in schema public to authenticated;
 revoke all on all tables in schema public from anon;
 -- 센터·직원·배정은 아래 함수로만 바뀜
