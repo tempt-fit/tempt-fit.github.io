@@ -1,4 +1,4 @@
-// 수업할 강사 고르기 e2e: 담당 강사 중에서 골라 잡기 · 누가 수업해도 같은 상품에서 차감 · 여러 날 잡기 · 잡아 준 사람이 고치기
+// 수업할 강사 고르기 e2e: 관리자가 담당 강사 중에서 골라 잡기 · 누가 수업해도 같은 상품에서 차감 · 여러 날 잡기 · 잡아 준 사람이 고치기
 // 실행: PGPASSWORD=pg python3 tests/server.py 뒤에 createdb -T tempt_test tempt_teacher, 그다음 TZ=Asia/Seoul node tests/e2e-teacher.js [스크린샷 폴더]
 const { chromium } = require("playwright"), fs = require("fs"), path = require("path");
 process.env.E2E_DB = process.env.E2E_DB || "tempt_teacher";
@@ -32,27 +32,29 @@ const chips = (p, r = "#teacher") => p.$$eval(r + " .chip", (L) => L.map((x) => 
   await q("delete from schedules where member_id='m1'"); await q("delete from packages where member_id='m1'");
   await q("insert into member_trainers(member_id, trainer_id, center_id) values ('m1',$1,$2) on conflict do nothing", [ID.trA2, A]);
   await q("insert into packages(id, trainer_id, member_id, total, starts_on, expires_on) values ('tt',$1,'m1',10,current_date,current_date + 90)", [ID.trA2]);
-  const b = await chromium.launch(), T = await login(b, "trA");
-  // 강사 A가 강사 A2 수업으로 잡기. 상품은 A2가 판 것
+  const b = await chromium.launch(), T = await login(b, "adminA"), TR = await login(b, "trA");
+  // 강사는 자기 수업만
+  await TR.tab("schedule"); await TR.click("#cal-add"); await TR.click('#qa-members [data-m="회원"]'); ok(!(await TR.$("#teacher")) && /남은 세션 10/.test(await TR.textContent("#pkg-line")), "강사: 고르는 칸 없이 자기 수업, 같은 센터에서 산 상품의 남은 세션이 보임");
+  await TR.fill("#qa-date", day(3)); await TR.selectOption("#qa-time", "10:30"); await TR.click("#qa-go"); await TR.waitForSelector("#quick-add", { state: "detached" }); await wait(300); { const r = (await q("select trainer_id, package_id from schedules"))[0]; ok(r.trainer_id === ID.trA && r.package_id === "tt", "강사: 다른 강사가 판 상품에서 차감"); }
+  // 관리자가 강사 A2 수업으로 잡기. 상품은 A2가 판 것
   await T.tab("schedule"); await T.click("#cal-add"); await T.click('#qa-members [data-m="회원"]');
-  ok(await chips(T) === "trA (나)*,trA2", "담당 강사 두 명이 보이고 처음엔 나 " + await chips(T));
+  ok(await chips(T) === "trA*,trA2,adminA (나)", "관리자: 담당 강사가 먼저, 본인도 고를 수 있음 " + await chips(T));
   ok(/남은 세션 10/.test(await T.textContent("#pkg-line")), "내가 팔지 않은 상품도 같은 센터라 남은 세션이 보임"); ok(await fits(T), "가로로 안 넘침");
   await T.fill("#qa-date", day(3)); await T.selectOption("#qa-time", "10:00"); await T.click(`#teacher [data-t="${ID.trA2}"]`); await shot(T, "pick"); await T.click("#qa-go"); await T.waitForSelector("#quick-add", { state: "detached" }); await wait(300);
-  const s = (await q("select * from schedules where member_id='m1'"))[0]; ok(s.trainer_id === ID.trA2 && s.booked_by === ID.trA && s.package_id === "tt", "고른 강사 수업으로 저장, 같은 상품에서 차감");
-  // 같은 시각을 또 고르면 그 강사 기준으로 겹침 안내
-  await T.click("#cal-add"); await T.click('#qa-members [data-m="회원"]'); await T.fill("#qa-date", day(3)); await T.selectOption("#qa-time", "10:30"); ok(!(await T.$("#qa-clash")), "나는 그 시각에 비어 있음"); await T.click(`#teacher [data-t="${ID.trA2}"]`); ok(!!(await T.$("#qa-clash")), "고른 강사의 일정과 겹치면 알려 줌");
-  await T.click(`#teacher [data-t="${ID.trA}"]`); await T.click("#qa-go"); await T.waitForSelector("#quick-add", { state: "detached" }); await wait(300);
+  const s = (await q("select * from schedules where member_id='m1' and trainer_id=$1", [ID.trA2]))[0]; ok(s && s.booked_by === ID.adminA && s.package_id === "tt", "고른 강사 수업으로 저장, 같은 상품에서 차감");
+  // 겹침 안내는 고른 강사 기준
+  await T.click("#cal-add"); await T.click('#qa-members [data-m="회원"]'); await T.click(`#teacher [data-t="${ID.adminA}"]`); await T.fill("#qa-date", day(3)); await T.selectOption("#qa-time", "10:30"); ok(!(await T.$("#qa-clash")), "나는 그 시각에 비어 있음"); await T.click(`#teacher [data-t="${ID.trA2}"]`); ok(!!(await T.$("#qa-clash")), "고른 강사의 일정과 겹치면 알려 줌"); await T.keyboard.press("Escape"); await wait(200);
   ok((await q("select count(*)::int n from schedules where package_id='tt'"))[0].n === 2, "두 강사 수업이 모두 한 상품에서 차감");
   // 자세히 · 여러 날도 고른 강사를 이어받음
-  await T.click("#cal-add"); await T.click('#qa-members [data-m="회원"]'); await T.click(`#teacher [data-t="${ID.trA2}"]`); await T.click("#qa-more"); await T.waitForSelector("#sch-sheet"); ok(await chips(T) === "trA (나),trA2*", "자세히 창도 고른 강사 그대로"); await T.fill("#sch-date", day(4)); await T.click("#sch-save"); await T.waitForSelector("#sch-sheet", { state: "detached" }); await wait(300);
-  await T.click("#cal-add"); await T.click('#qa-members [data-m="회원"]'); await T.click(`#teacher [data-t="${ID.trA2}"]`); await T.click("#qa-bulk"); await T.waitForSelector("#bulk"); ok(await chips(T) === "trA (나),trA2*", "여러 날 잡기도 고른 강사 그대로"); await shot(T, "bulk");
+  await T.click("#cal-add"); await T.click('#qa-members [data-m="회원"]'); await T.click(`#teacher [data-t="${ID.trA2}"]`); await T.click("#qa-more"); await T.waitForSelector("#sch-sheet"); ok(await chips(T) === "trA,trA2*,adminA (나)", "자세히 창도 고른 강사 그대로"); await T.fill("#sch-date", day(4)); await T.click("#sch-save"); await T.waitForSelector("#sch-sheet", { state: "detached" }); await wait(300);
+  await T.click("#cal-add"); await T.click('#qa-members [data-m="회원"]'); await T.click(`#teacher [data-t="${ID.trA2}"]`); await T.click("#qa-bulk"); await T.waitForSelector("#bulk"); ok(await chips(T) === "trA,trA2*,adminA (나)", "여러 날 잡기도 고른 강사 그대로"); await shot(T, "bulk");
   await T.click('button[aria-label="다음 달"]'); await T.click('button[aria-label="다음 달"]'); const cells = await T.$$eval("#bulk-cal [data-date]", (L) => L.map((x) => x.dataset.date)); const dd = cells[14]; await T.click(`#bulk-cal [data-date="${dd}"]`); await T.click('#bulk-times [data-t="19:00"]'); await T.click("#bulk-go"); await T.waitForSelector("#bulk", { state: "detached" }); await wait(300);
-  ok((await q("select count(*)::int n from schedules where trainer_id=$1 and booked_by=$2 and package_id='tt'", [ID.trA2, ID.trA]))[0].n === 3, "모두 고른 강사 수업, 한 상품에서 차감");
+  ok((await q("select count(*)::int n from schedules where trainer_id=$1 and booked_by=$2 and package_id='tt'", [ID.trA2, ID.adminA]))[0].n === 3, "모두 고른 강사 수업, 한 상품에서 차감");
   // 회원 정보: 상품 하나로 합계, 내가 판 것이 아니면 고치기 버튼 없음
-  await T.tab("member"); await T.click('.mlrow[data-member="회원"] .minfo'); await T.waitForSelector("#pkg-sum"); const kv = await T.$$eval("#pkg-sum b", (L) => L.map((x) => x.textContent).join()); ok(kv === "10,4,6", "강사 A 화면: 남은 10 · 예정 4 · 더 잡을 수 있는 6 " + kv);
-  ok(/판매 trA2 강사/.test(await T.textContent("#pkg-list")) && !(await T.$('[data-act="pkg-edit"]')), "다른 강사가 판 상품은 보기만");
+  await TR.reload(); await TR.waitForSelector("nav.nav"); await wait(400); await TR.tab("member"); await TR.click('.mlrow[data-member="회원"] .minfo'); await TR.waitForSelector("#pkg-sum"); const kv = await TR.$$eval("#pkg-sum b", (L) => L.map((x) => x.textContent).join()); ok(kv === "10,4,6", "강사 A 화면: 남은 10 · 예정 4 · 더 잡을 수 있는 6 " + kv);
+  ok(/판매 trA2 강사/.test(await TR.textContent("#pkg-list")) && !(await TR.$('[data-act="pkg-edit"]')), "다른 강사가 판 상품은 보기만");
   const A1 = await login(b, "adminA"); await A1.tab("member"); await A1.click('.mlrow[data-member="회원"] .minfo'); await A1.waitForSelector("#pkg-sum"); ok(await A1.$$eval("#pkg-sum b", (L) => L.map((x) => x.textContent).join()) === kv && (await A1.$$("#pkg-list li")).length === 1 && !!(await A1.$('[data-act="pkg-edit"]')), "관리자 화면도 같은 숫자, 고칠 수 있음");
-  await A1.tab("schedule"); await A1.click("#cal-add"); await A1.click('#qa-members [data-m="회원"]'); ok(await chips(A1) === "trA*,trA2,adminA (나)", "담당이 아닌 관리자는 담당 강사가 먼저 골라져 있음 " + await chips(A1)); await A1.click('#qa-members [data-m="배정없음"]'); ok(!(await A1.$("#teacher")), "담당 강사가 없는 회원은 고를 것 없이 나");
+  await A1.tab("schedule"); await A1.click("#cal-add"); await A1.click('#qa-members [data-m="배정없음"]'); ok(!(await A1.$("#teacher")), "담당 강사가 없는 회원은 고를 것 없이 나");
   const M = await login(b, "mem"); await M.tab("trainers"); const t = await M.textContent("#tr-list"); ok((t.match(/남은 세션 10회/g) || []).length === 2, "회원: 같은 센터 강사 둘 다 같은 남은 세션, 다른 센터 강사는 따로 " + t);
   ok(!errors.length, "화면 오류 없음 " + errors.join()); console.log(passed + " passed"); await b.close(); await pool.end();
 })().catch((e) => { console.error(e.message, errors); process.exit(1); });

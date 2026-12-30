@@ -1604,10 +1604,10 @@ language sql stable security definer set search_path = public as $$
   order by public.pkg_room(p, at, skip) desc, (p.trainer_id = tid) desc,
     case when public.pkg_room(p, at, skip) then p.starts_on end, case when public.pkg_room(p, at, skip) then p.created_at end, p.created_at desc limit 1;
 $$;
--- 다른 강사의 수업으로 잡아도 되는지: 내가 직원인 센터에서 그 회원에게 배정된 담당 강사
+-- 다른 강사의 수업으로 잡아도 되는지: 내가 관리자인 센터에서 그 회원에게 배정된 담당 강사. 강사는 자기 수업만 잡음
 create or replace function public.can_book_for(mid text, tid uuid) returns boolean
 language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.member_trainers t where t.member_id = mid and t.trainer_id = tid and public.staff_access(mid, t.center_id));
+  select exists (select 1 from public.member_trainers t where t.member_id = mid and t.trainer_id = tid and public.is_center_admin(t.center_id) and public.staff_access(mid, t.center_id));
 $$;
 -- 서버 안에서만 쓰는 함수: 앱에서 직접 부르지 못하게
 revoke all on function public.teach_in(text, uuid, uuid), public.package_center(text, uuid, text), public.pkg_fits(public.packages, uuid, text),

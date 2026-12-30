@@ -4064,10 +4064,10 @@ function MonthGrid({ ym, sch, asg, onDay, pick, picked }) {
   );
 }
 
-/* 수업할 강사: 이 회원의 담당 강사 중에서 고름 (서버 can_book_for와 같은 규칙). 내가 담당이면 처음엔 나, 아니면 첫 담당 강사 */
+/* 수업할 강사: 관리자가 이 회원의 담당 강사 중에서 고름 (서버 can_book_for와 같은 규칙). 강사는 늘 자기 수업. 내가 담당이면 처음엔 나, 아니면 첫 담당 강사 */
 function teachersOf(srv, m) {
   const me = srv.user.id, linked = m ? m.trainerIds || [] : [];
-  const ts = (m ? m.links || [] : []).filter((l) => l.t !== me && l.c && srv.myCenters.some((c) => c.id === l.c)).map((l) => l.t);
+  const ts = (m ? m.links || [] : []).filter((l) => l.t !== me && l.c && srv.myCenters.some((c) => c.role === "admin" && c.id === l.c)).map((l) => l.t);
   const at = (id) => { const i = srv.centerStaff.findIndex((s) => s.id === id); return i < 0 ? 1e9 : i; };
   return linked.includes(me) || !ts.length ? [me, ...ts.sort((a, b) => at(a) - at(b))] : [...ts.sort((a, b) => at(a) - at(b)), me];
 }

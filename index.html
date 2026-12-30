@@ -4876,7 +4876,7 @@ function MonthGrid({ ym, sch, asg, onDay, pick, picked }) {
 }
 function teachersOf(srv, m) {
   const me = srv.user.id, linked = m ? m.trainerIds || [] : [];
-  const ts = (m ? m.links || [] : []).filter((l) => l.t !== me && l.c && srv.myCenters.some((c) => c.id === l.c)).map((l) => l.t);
+  const ts = (m ? m.links || [] : []).filter((l) => l.t !== me && l.c && srv.myCenters.some((c) => c.role === "admin" && c.id === l.c)).map((l) => l.t);
   const at = (id) => {
     const i = srv.centerStaff.findIndex((s) => s.id === id);
     return i < 0 ? 1e9 : i;
