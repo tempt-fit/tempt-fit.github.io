@@ -1375,6 +1375,7 @@ function errMsg(e) {
   if (/name_required/.test(s)) return "이름을 입력하세요.";
   if (/bad_role/.test(s)) return "회원인지 강사인지 골라 주세요.";
   if (/bad_trainer/.test(s)) return "이 회원의 담당 강사가 아니에요. 수업할 강사를 다시 골라 주세요.";
+  if (/bad_package/.test(s)) return "이 수업에 쓸 수 없는 수강권이에요. 수강권을 다시 골라 주세요.";
   if (/not_allowed/.test(s)) return "이 작업을 할 권한이 없어요.";
   if (/noshow_future/.test(s)) return "노쇼는 수업 시작 시간이 지난 뒤에 체크할 수 있어요.";
   if (/past_cancel/.test(s)) return "이미 지난 일정은 취소할 수 없어요. 지우려면 삭제를 누르세요.";
@@ -3845,7 +3846,7 @@ function ScheduleTab() {
   const range = view === "day" ? [date, date] : view === "week" ? [mondayOf(date), addDays(mondayOf(date), 6)] : [date.slice(0, 8) + "01", iso(new Date(+date.slice(0, 4), +date.slice(5, 7), 0))];
   const shift = (n) => setDate(view === "day" ? addDays(date, n) : view === "week" ? addDays(date, 7 * n) : iso(new Date(+date.slice(0, 4), +date.slice(5, 7) - 1 + n, 1)));
   const tap = (d, t) => setQuick({ date: d, time: t });
-  if (bulk) return <BulkSchedule memberId={bulk.memberId} trainerId={bulk.trainerId} onClose={() => setBulk(null)} />;
+  if (bulk) return <BulkSchedule memberId={bulk.memberId} trainerId={bulk.trainerId} packageId={bulk.packageId} onClose={() => setBulk(null)} />;
   const isMem = role === "member";
   const c = countIn(all.sch, all.asg, range[0], range[1]);
   const someOff = trainers.some((t) => off.includes(t.id)), noT = trainers.length > 0 && trainers.every((t) => off.includes(t.id));
@@ -3895,7 +3896,7 @@ function ScheduleTab() {
       {canAdd && <button type="button" className="calfab" id="cal-add" aria-label={isMem ? "수업 일정 요청하기" : "일정 추가"} onClick={plus}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>}
       {open && <ScheduleSheet id={open.id} draft={open.draft} onClose={() => setOpen(null)} />}
       {drop && <DropSheet {...drop} onClose={() => setDrop(null)} />}
-      {quick && (isMem ? <RequestBook date={quick.date} time={quick.time} onClose={() => setQuick(null)} /> : <QuickAdd date={quick.date} time={quick.time} free={quick.free} onClose={() => setQuick(null)} onMore={(dft) => { setQuick(null); setOpen({ draft: dft }); }} onBulk={(memberId, trainerId) => { setQuick(null); setBulk({ memberId, trainerId }); }} />)}
+      {quick && (isMem ? <RequestBook date={quick.date} time={quick.time} onClose={() => setQuick(null)} /> : <QuickAdd date={quick.date} time={quick.time} free={quick.free} onClose={() => setQuick(null)} onMore={(dft) => { setQuick(null); setOpen({ draft: dft }); }} onBulk={(memberId, trainerId, packageId) => { setQuick(null); setBulk({ memberId, trainerId, packageId }); }} />)}
     </div>
   );
 }
@@ -4081,17 +4082,32 @@ function useTeacher(mid, init) {
   return { tid, box, name: tid === srv.user.id ? "" : staffNames(srv.centerStaff, [tid]) + " 강사 " };
 }
 
+/* 이 수업에 쓸 수강권: 이 강사가 쓸 수 있는 것 중 가장 최근에 등록한 것이 맨 앞이고 처음에 골라져 있음. 다 썼거나 기한이 지난 것은 빼되, 모두 그러면 가장 최근 것 하나만.
+   cur: 고치는 일정이 지금 쓰는 수강권 (늘 보이고 처음에 골라져 있음) */
+const pkgName = (p) => p.productName || (/회 남음 \(.*기준\)/.test(p.note) ? p.note.split(" · ")[0].replace(/^스튜디오메이트 /, "") : "") || p.total + "회 수업";
+function usePkgPick(st, date, init, cur) {
+  const [pick, setPick] = useState(init || "");
+  const all = st ? [...st.list].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.startsOn.localeCompare(a.startsOn)) : [];
+  const can = all.filter((p) => p.id === cur || (p.canBook > 0 && p.expiresOn >= date)), list = can.length ? can : all.slice(0, 1);
+  const p = list.find((x) => x.id === pick) || list.find((x) => x.id === cur) || list[0] || null;
+  const box = list.length > 0 && <div className="field"><span>수강권</span>
+    <div className="pkpick" id="pkg-pick" role="radiogroup" aria-label="수강권">{list.map((x) => <button key={x.id} type="button" role="radio" aria-checked={x === p} className={"pkopt" + (x === p ? " on" : "")} data-pkg={x.id} onClick={() => setPick(x.id)}>
+      <b>{pkgName(x)}</b><span className="small muted">더 잡을 수 있는 수 {Math.max(0, x.canBook)}회 · {mdText(x.startsOn)} ~ {mdText(x.expiresOn)}</span></button>)}</div>
+  </div>;
+  return { p, id: p ? p.id : null, box, st: p ? { ...p, list: [p], expired: p.expiresOn < date } : st };
+}
+
 /* 빈 칸 터치·+ 버튼(free: 날짜와 시각도 고름): 회원 고르고 바로 잡기 (정시·30분), 자세히는 상세 화면에서 10분 단위, 여러 날은 월간 일괄 잡기로 */
 function QuickAdd({ date: date0, time, free, onClose, onMore, onBulk }) {
   const { db, srv } = useStore();
   const members = sortMembers(db.members.filter((m) => isMyMember(srv, m) && may(srv, "cal.add", m)));
   const [mid, setMid] = useState(members.length === 1 ? members[0].id : ""), [kind, setKind] = useState("lesson"), [date, setDate] = useState(date0), [t, setT] = useState(time), [busy, setBusy] = useState(false);
   const find = useListSearch(members, "qa-q"), shown = find.shown;
-  const who = useTeacher(mid), st = mid ? pairStats(db, who.tid, mid) : null;
+  const who = useTeacher(mid), st0 = mid ? pairStats(db, who.tid, mid) : null, pk = usePkgPick(st0, date), st = pk.st;
   const clash = mid ? clashOf(db, who.tid, atOf(date, t), DEF_MIN) : [];
   const go = async () => {
     setBusy(true);
-    const ok = await runSrv(srv, () => srv.sb.from("schedules").insert({ id: "s" + uid(), member_id: mid, trainer_id: who.tid, kind, starts_at: atOf(date, t).toISOString(), minutes: DEF_MIN }));
+    const ok = await runSrv(srv, () => srv.sb.from("schedules").insert({ id: "s" + uid(), member_id: mid, trainer_id: who.tid, kind, starts_at: atOf(date, t).toISOString(), minutes: DEF_MIN, ...(kind === "lesson" ? { package_id: pk.id } : {}) }));
     setBusy(false); if (ok) { alertMsg(`${memberName(db, mid)} 회원 ${who.name}${SCH_KIND[kind]}을 ${mdText(date)} ${t}에 잡았어요.`); onClose(); }
   };
   return (
@@ -4108,12 +4124,13 @@ function QuickAdd({ date: date0, time, free, onClose, onMore, onBulk }) {
       </div>
       {who.box}
       {clash.length > 0 && <p className="small warn" id="qa-clash">같은 시간에 {clash.map((x) => memberName(db, x.memberId)).join(", ")} 회원 일정이 있어요.</p>}
+      {kind === "lesson" && pk.box}
       {st && kind === "lesson" && <PkgLine st={st} />}
       <p className="small muted">수업 길이는 {DEF_MIN}분이에요. 10분 단위로 바꾸려면 ‘자세히’를 누르세요.</p>
       <div className="row wrap">
         <button className="btn" id="qa-go" disabled={!mid || busy} onClick={go}>{busy ? "잠시만요…" : "잡기"}</button>
-        <button className="btn ghost small" id="qa-more" disabled={!mid} onClick={() => onMore({ memberId: mid, trainerId: who.tid, kind, date, time: t, minutes: DEF_MIN })}>자세히</button>
-        <button className="btn ghost small" id="qa-bulk" disabled={!mid} onClick={() => onBulk(mid, who.tid)}>여러 날 한꺼번에 잡기</button>
+        <button className="btn ghost small" id="qa-more" disabled={!mid} onClick={() => onMore({ memberId: mid, trainerId: who.tid, packageId: pk.id, kind, date, time: t, minutes: DEF_MIN })}>자세히</button>
+        <button className="btn ghost small" id="qa-bulk" disabled={!mid} onClick={() => onBulk(mid, who.tid, pk.id)}>여러 날 한꺼번에 잡기</button>
       </div>
     </Modal>
   );
@@ -4136,11 +4153,12 @@ function DropSheet({ s, date, time, onClose }) {
   const clash = clashOf(db, s.trainerId, at, s.minutes);
   const names = (L) => L.map((x) => memberName(db, x.memberId)).join(", ");
   const other = clash.filter((x) => x.id !== s.id);
+  const pk0 = s.kind === "lesson" && s.packageId ? (db.packages || []).filter((p) => p.id === s.packageId).map((p) => pkgStats(db, p))[0] : null, keep = pk0 && pk0.canBook > 0 && pk0.expiresOn >= d; // 복사도 같은 수강권에서 (자리가 있을 때)
   const run = async (copy) => {
     setBusy(true);
     const row = { starts_at: at.toISOString() };
     const ok = await runSrv(srv, () => (copy
-      ? srv.sb.from("schedules").insert({ id: "s" + uid(), member_id: s.memberId, kind: s.kind, minutes: s.minutes, note: s.note || "", plan: s.plan || [], trainer_id: s.trainerId, ...row })
+      ? srv.sb.from("schedules").insert({ id: "s" + uid(), member_id: s.memberId, kind: s.kind, minutes: s.minutes, note: s.note || "", plan: s.plan || [], trainer_id: s.trainerId, ...(keep ? { package_id: s.packageId } : {}), ...row })
       : srv.sb.from("schedules").update({ ...row, ...(s.status === "noshow" && at > new Date() ? { status: "planned" } : {}) }).eq("id", s.id)));
     setBusy(false); if (ok) { alertMsg(`${who} ${kind}을 ${mdText(d)} ${t}${copy ? "에 복사했어요." : "으로 옮겼어요."}`); onClose(); }
   };
@@ -4186,6 +4204,7 @@ function ScheduleSheet({ id, draft, onClose }) {
     : { memberId: draft.memberId, kind: draft.kind || "lesson", date: draft.date, time: draft.time, minutes: draft.minutes || DEF_MIN, note: "", plan: [] });
   const [busy, setBusy] = useState(false), [ask, setAsk] = useState(null), [reason, setReason] = useState("");
   const pickT = useTeacher(s0 ? "" : f.memberId, draft && draft.trainerId), tid = s0 ? s0.trainerId : pickT.tid;
+  const pst = !isMem && f.memberId ? pairStats(db, tid, f.memberId) : null, pk = usePkgPick(pst, f.date, draft && draft.packageId, s0 && s0.packageId);
   if (id && !s0) return <Modal title="일정" onClose={onClose}><p className="small muted">지워진 일정이에요.</p></Modal>;
   const now = new Date();
   const st = s0 ? schState(s0, now) : "planned";
@@ -4194,12 +4213,10 @@ function ScheduleSheet({ id, draft, onClose }) {
   const see = (k) => mayMem(db, srv, f.memberId, k), ro = isMem || !mine || !!s0 && !see("cal.edit"); // 보기만
   const at = atOf(f.date, f.time);
   const clash = clashOf(db, tid, at, f.minutes, id);
-  const pst = !isMem && f.memberId ? pairStats(db, tid, f.memberId) : null;
-  const pkg = s0 && s0.packageId ? (db.packages || []).find((p) => p.id === s0.packageId) : null;
   const myReq = s0 && (db.requests || []).find((r) => r.kind === "cancel" && r.scheduleId === s0.id && r.status === "pending");
   const save = async () => {
     setBusy(true);
-    const row = { member_id: f.memberId, kind: f.kind, starts_at: at.toISOString(), minutes: +f.minutes, note: f.note, plan: f.plan };
+    const row = { member_id: f.memberId, kind: f.kind, starts_at: at.toISOString(), minutes: +f.minutes, note: f.note, plan: f.plan, ...(f.kind === "lesson" && pk.id && (!s0 || pk.id !== s0.packageId) ? { package_id: pk.id } : {}) };
     const ok = await runSrv(srv, () => (s0 ? srv.sb.from("schedules").update(row).eq("id", s0.id) : srv.sb.from("schedules").insert({ id: "s" + uid(), trainer_id: tid, ...row })));
     setBusy(false); if (ok) onClose();
   };
@@ -4229,8 +4246,8 @@ function ScheduleSheet({ id, draft, onClose }) {
         </div>
         {!s0 && pickT.box}
         {clash.length > 0 && <p className="small warn" id="sch-clash">같은 시간에 {clash.map((x) => memberName(db, x.memberId)).join(", ")} 회원 일정이 있어요.</p>}
-        {pst && f.kind === "lesson" && <PkgLine st={pst} />}
-        {pkg && <p className="small muted">이 수업은 {mdText(pkg.startsOn)}에 시작한 {pkg.productName || pkg.total + "회"} 상품에 들어가요.</p>}
+        {f.kind === "lesson" && pk.box}
+        {pst && f.kind === "lesson" && <PkgLine st={pk.st} />}
         <Field label="메모"><textarea id="sch-note" rows="2" value={f.note} onChange={(e) => setF({ ...f, note: e.target.value })} placeholder="예: 하체 위주, 무릎 상태 확인" /></Field>
         <div className="field"><span>미리 할 운동 (수업 날 운동 기록으로 이어져요)</span><PlanEditor items={f.plan} onChange={(plan) => setF({ ...f, plan })} /></div>
         <button className="btn" id="sch-save" disabled={busy || !f.memberId} onClick={save}>{busy ? "저장 중…" : s0 ? "저장" : "일정 잡기"}</button>
@@ -4352,14 +4369,14 @@ function RequestBook({ date, time, trainerId, onClose }) {
 }
 
 /* 월간 일괄 일정 잡기: 날짜 누르기 → 시간 고르기 반복 → 한꺼번에 등록 */
-function BulkSchedule({ memberId, trainerId, onClose }) {
+function BulkSchedule({ memberId, trainerId, packageId, onClose }) {
   useBack(onClose);
   const { db, srv } = useStore();
   const m = db.members.find((x) => x.id === memberId);
   const [ym, setYm] = useState(todayISO().slice(0, 7));
   const [picked, setPicked] = useState({}); // date -> { time, kind }
   const [cur, setCur] = useState(null), [kind, setKind] = useState("lesson"), [mins, setMins] = useState(DEF_MIN), [busy, setBusy] = useState(false);
-  const who = useTeacher(memberId, trainerId), st = pairStats(db, who.tid, memberId);
+  const who = useTeacher(memberId, trainerId), st0 = pairStats(db, who.tid, memberId), pk = usePkgPick(st0, todayISO(), packageId), st = pk.st;
   const own = useMySchedules(), asg = own.asg, sch = who.tid === srv.user.id ? own.sch : (db.schedules || []).filter((s) => s.trainerId === who.tid); // 수업할 강사의 일정
   const today = todayISO();
   const dates = Object.keys(picked).sort();
@@ -4369,10 +4386,12 @@ function BulkSchedule({ memberId, trainerId, onClose }) {
   const setTime = (t) => { setPicked({ ...picked, [cur]: { ...picked[cur], time: t } }); };
   const taken = (d, t) => sch.some((s) => s.status === "planned" && dayOf(s.at) === d && atOf(d, t) < schEnd(s) && new Date(atOf(d, t).getTime() + mins * 6e4) > s.at);
   const shift = (n) => setYm(iso(new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1)).slice(0, 7));
+  const over = lessons - Math.max(0, st.canBook), rest = Math.max(0, st0.canBook - Math.max(0, st.canBook)); // rest: 다른 수강권에 남은 자리
   const late = st.expiresOn ? ready.filter((d) => d > st.expiresOn && picked[d].kind === "lesson") : [];
   const go = async () => {
     setBusy(true);
-    const rows = ready.map((d) => ({ id: "s" + uid(), member_id: memberId, trainer_id: who.tid, kind: picked[d].kind, starts_at: atOf(d, picked[d].time).toISOString(), minutes: mins }));
+    let room = Math.max(0, st.canBook); // 고른 수강권에 자리가 있는 만큼 먼저, 넘치면 서버가 다른 수강권에서 고름
+    const rows = ready.map((d) => ({ id: "s" + uid(), member_id: memberId, trainer_id: who.tid, kind: picked[d].kind, starts_at: atOf(d, picked[d].time).toISOString(), minutes: mins, ...(picked[d].kind === "lesson" && (!rest || (d <= st.expiresOn && room-- > 0)) ? { package_id: pk.id } : {}) }));
     const n = await runSrv(srv, () => srv.sb.rpc("bulk_schedule", { rows }));
     setBusy(false); if (n) { alertMsg(`${m?.name || "회원"} 회원 ${who.name}일정 ${rows.length}개를 한꺼번에 잡았어요.`); onClose(); }
   };
@@ -4381,6 +4400,7 @@ function BulkSchedule({ memberId, trainerId, onClose }) {
       <button className="btn ghost small back" onClick={onClose}>‹ 일정으로</button>
       <Card title={`${m?.name || "회원"} 회원 · 일정 잡기`} right={<span className="muted small">{ready.length}개 담음</span>}>
         {who.box}
+        {pk.box}
         <PkgLine st={st} />
         <div className="row wrap">
           <Seg value={kind} options={[["lesson", "수업"], ["bonus", "보강"]]} onChange={(v) => { setKind(v); if (cur) setPicked({ ...picked, [cur]: { ...picked[cur], kind: v } }); }} small />
@@ -4399,7 +4419,7 @@ function BulkSchedule({ memberId, trainerId, onClose }) {
       {dates.length > 0 && <Card title="담은 일정">
         <ul className="clist" id="bulk-list">{dates.map((d) => <li key={d}><span><b>{mdText(d)} {wdOf(d)}</b> <span className="small">{picked[d].time || "시간을 고르세요"} · {SCH_KIND[picked[d].kind]}</span></span>
           <span className="row nowrap"><button className="btn ghost small" onClick={() => setCur(d)}>시간</button><button className="x" aria-label="빼기" onClick={() => { const n = { ...picked }; delete n[d]; setPicked(n); if (cur === d) setCur(null); }}>×</button></span></li>)}</ul>
-        {lessons > Math.max(0, st.canBook) && <p className="small warn" id="bulk-over">더 잡을 수 있는 수({Math.max(0, st.canBook)}회)보다 수업을 {lessons - Math.max(0, st.canBook)}회 더 담았어요. 그래도 잡을 수 있어요.</p>}
+        {over > 0 && <p className="small warn" id="bulk-over">고른 수강권에 더 잡을 수 있는 수({Math.max(0, st.canBook)}회)보다 수업을 {over}회 더 담았어요. {rest > 0 ? "넘치는 수업은 다른 수강권에서 빠져요." : "그래도 잡을 수 있어요."}</p>}
         {late.length > 0 && <p className="small warn">소진 기한({mdText(st.expiresOn)})이 지난 날짜가 {late.length}개 있어요.</p>}
         <button className="btn" id="bulk-go" disabled={busy || !ready.length || ready.length !== dates.length} onClick={go}>{busy ? "등록 중…" : `한꺼번에 등록 (${ready.length}개)`}</button>
         {ready.length !== dates.length && <p className="small muted">시간을 안 고른 날짜가 있어요.</p>}

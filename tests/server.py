@@ -356,6 +356,12 @@ no("담당이 아닌 강사 수업으로는 못 잡음", "adminA", sch("sc3", "i
 ok("다른 센터 강사 수업", "trB", sch("sc4"), keep=True); check("다른 센터 강사 수업은 이 수강권에서 안 빠짐", sql("select package_id is null from schedules where id='sc4'"), "t")
 sql(pkg("sk2", "trA2", 5, "current_date + 1"))
 check("자기가 판 수강권 먼저", ok("trA2 수업", "trA2", sch("sc5")), "sk2"); check("판 것이 없거나 다 차면 같은 센터 수강권", ok("trA 수업 2개", "trA", sch("sc6"), sch("sc7", None, t2)), "sk1\nsk2")
+pick = lambda i, p: f"insert into schedules(id, member_id, starts_at, package_id) values ('{i}','sp',{t1},'{p}') returning package_id"
+check("고른 수강권에서 차감", ok("trA가 sk2 고름", "trA", pick("sc5", "sk2")), "sk2"); check("고른 수강권으로 바꾸기", ok("바꾸기", "trA", pick("sc5", "sk1"), "update schedules set package_id='sk2' where id='sc5' returning package_id"), "sk1\nsk2")
+sql(f"insert into packages(id, trainer_id, member_id, total, expires_on) values ('skx','{U['trA']}','m1',5,current_date+60)")
+no("다른 회원 수강권은 못 고름", "trA", pick("sc5", "skx"), "bad_package"); no("없는 수강권은 못 고름", "trA", pick("sc5", "zz"), "bad_package"); no("다른 센터 강사는 이 수강권을 못 고름", "trB", pick("sc5", "sk1"), "bad_package")
+no("잡은 뒤에도 다른 회원 수강권으로 못 바꿈", "adminA", "update schedules set package_id='skx' where id='sc1' returning id", "bad_package"); sql("delete from packages where id='skx'")
+check("한꺼번에 등록도 고른 수강권", ok("한꺼번에", "trA", f"select bulk_schedule(jsonb_build_array(jsonb_build_object('id','sc9','member_id','sp','package_id','sk2','starts_at',{t1})))", "select package_id from schedules where id='sc9'"), "1\nsk2")
 ok("잡아 준 사람이 시각 바꾸기", "adminA", f"update schedules set starts_at={t2} where id='sc1'", keep=True); check("시각을 옮겨도 강사·수강권 그대로", row("sc1") + sql(f"select starts_at = {t2} from schedules where id='sc1'"), "sk1|trA2|adminAt")
 no("다른 강사는 남의 일정을 못 고침", "trA", "update schedules set note='x' where id='sc1' returning id"); no("강사 바꿔치기·잡은 사람 바꿔치기 안 됨", "trB", f"update schedules set booked_by='{U['trB']}' where id='sc1' returning id")
 ok("바꿔치기 시도", "trA2", f"update schedules set booked_by='{U['trA']}', trainer_id='{U['trA']}' where id='sc1'", keep=True); check("바꿔치기해도 그대로", row("sc1"), "sk1|trA2|adminA")

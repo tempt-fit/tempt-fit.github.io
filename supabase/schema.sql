@@ -1627,6 +1627,10 @@ begin
     -- 지난 수업은 취소 대신 삭제(취소 요청 승인은 예외)
     if new.status = 'canceled' and old.status <> 'canceled' and old.starts_at <= now() and coalesce(current_setting('app.admin', true), '') <> '1' then raise exception 'past_cancel'; end if;
   end if;
+  -- 잡는 사람이 고른 패키지: 이 회원의 것이고 수업할 강사가 쓸 수 있는 것만 (기한·횟수가 모자라도 고를 수는 있음)
+  if auth.uid() is not null and coalesce(current_setting('app.admin', true), '') <> '1' and new.kind = 'lesson' and new.package_id is not null
+    and (tg_op = 'INSERT' or new.package_id is distinct from old.package_id)
+    and not exists (select 1 from public.packages p where p.id = new.package_id and public.pkg_fits(p, new.trainer_id, new.member_id)) then raise exception 'bad_package'; end if;
   -- 시각을 옮기면 쓰던 패키지를 그대로 쓰고, 새 날짜에 못 쓰게 됐을 때만 다시 고름
   if new.kind = 'lesson' and (new.package_id is null or (tg_op = 'UPDATE' and new.starts_at <> old.starts_at and new.package_id = old.package_id
       and not exists (select 1 from public.packages p where p.id = new.package_id and public.pkg_room(p, new.starts_at, new.id)))) then
@@ -1844,8 +1848,8 @@ begin
     mid := x->>'member_id';
     if not (public.is_member_staff(mid) and public.member_perm(mid, 'cal.add') or public.is_master()) then raise exception 'not_allowed'; end if;
     tid := coalesce((x->>'trainer_id')::uuid, auth.uid());  -- 수업할 강사 (schedule_stamp가 담당인지 확인)
-    insert into public.schedules (id, trainer_id, member_id, kind, starts_at, minutes, note)
-      values (x->>'id', tid, mid, coalesce(x->>'kind', 'lesson'), (x->>'starts_at')::timestamptz, coalesce((x->>'minutes')::int, 50), coalesce(x->>'note', ''));
+    insert into public.schedules (id, trainer_id, member_id, kind, starts_at, minutes, note, package_id)
+      values (x->>'id', tid, mid, coalesce(x->>'kind', 'lesson'), (x->>'starts_at')::timestamptz, coalesce((x->>'minutes')::int, 50), coalesce(x->>'note', ''), x->>'package_id');
     n := n + 1;
   end loop;
   perform set_config('app.bulk', '', true);
