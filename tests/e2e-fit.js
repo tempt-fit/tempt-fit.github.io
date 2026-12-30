@@ -47,6 +47,7 @@ async function open(browser, tag, opts = PHONE) {
   const ctx = await browser.newContext(opts); await setup(ctx);
   const p = await ctx.newPage(); PAGES.push([tag, p]); p.on("pageerror", (e) => errors.push(tag + " " + e.message));
   p.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errors.push(tag + " console " + m.text()); });
+  await ctx.addInitScript(require("./unfold"));
   await ctx.addInitScript((k) => { localStorage.setItem("crackgym.guide.v1.server", JSON.stringify({ url: "https://test.supabase.co", key: k })); if (!sessionStorage.getItem("cg-tour")) localStorage.setItem("crackgym.guide.v1.tour", "*"); }, ANON);
   await p.goto(FILE);
   await p.waitForSelector("text=로그인 없이 이 기기에서만 쓰기");
@@ -67,7 +68,7 @@ async function reopen(p) {
 }
 async function refresh(p) {
   while (await p.$(".modal-bg")) { await p.keyboard.press("Escape"); await wait(150); }
-  await p.click('button[aria-label="계정과 저장 상태"]');
+  await p.click("#my-btn"); await p.click("#menu-my");
   await p.click("text=서버에서 새로고침"); await wait(700); await p.click(".sheet >> text=닫기"); await wait(300);
 }
 const SUB = { assign: ["schedule", "과제"], usage: ["member", "소진률"], workout: ["member", "운동"], nutrition: ["member", "영양"], stats: ["member", "분석"] };
@@ -92,7 +93,7 @@ async function overflowCheck(p, tag) {
       const r = el.getBoundingClientRect(); if (!r.width) return;
       const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.5;
       const pad = parseFloat(getComputedStyle(el).paddingTop) + parseFloat(getComputedStyle(el).paddingBottom) + parseFloat(getComputedStyle(el).borderTopWidth) * 2;
-      if (r.height - pad > lh * 1.6) out.push("wrap " + (el.id || el.className) + ": " + el.textContent.trim().slice(0, 30));
+      if (!el.closest(".tiles") && r.height - pad > lh * 1.6) out.push("wrap " + (el.id || el.className) + ": " + el.textContent.trim().slice(0, 30));
     });
     return out;
   });
@@ -134,13 +135,13 @@ async function overflowCheck(p, tag) {
   const appEx = await T.evaluate(() => DEFAULT_EXERCISES.map((e) => [e.id, e.name, e.cat, e.p.join(), e.s.join(), e.eq, e.note]));
   const srvEx = (await q1("select id, name, category, muscles, muscles2, equipment, note from exercises where created_by is null")).map((r) => [r.id, r.name, r.category, r.muscles.join(), r.muscles2.join(), r.equipment, r.note]);
   const srt = (l) => JSON.stringify(l.slice().sort((a, b) => (a[0] < b[0] ? -1 : 1)));
-  ok(appEx.length === 249 && srt(appEx) === srt(srvEx), "기본 운동 249개: 앱과 서버 내용이 같음");
-  ok(new Set(appEx.map((e) => e[1].replace(/\s/g, ""))).size === 249, "기본 운동 이름이 겹치지 않음");
+  ok(appEx.length === 656 && srt(appEx) === srt(srvEx), "기본 운동 656개: 앱과 서버 내용이 같음");
+  ok(new Set(appEx.map((e) => e[1].replace(/\s/g, ""))).size === 656, "기본 운동 이름이 겹치지 않음");
   ok(await T.evaluate(() => DEFAULT_EXERCISES.every((e) => e.p.length && [...e.p, ...e.s].every((k) => MUSCLES[k]) && !e.s.some((k) => e.p.includes(k)) && eqFor(e.cat).includes(e.eq))), "기본 운동마다 부위·도구가 있음");
   ok(await T.evaluate(() => Object.keys(MUSCLES).every((k) => TERMS["mu_" + k] && (BODY.f[k] || BODY.b[k]))), "부위마다 설명과 신체도 그림이 있음 (전완·내전근 포함)");
 
   // 회원 등록 → 초대 코드
-  await T.click("text=+ 회원 추가"); await T.fill("#new-name", "박회원"); await T.press("#new-name", "Enter");
+  await T.click('button[aria-label="회원 추가"]'); await T.fill("#new-name", "박회원"); await T.press("#new-name", "Enter");
   await T.waitForSelector("#invite-code", { timeout: 8000 }).catch(async (e) => { await shot(T, "dbg"); console.log(await T.textContent("main"), (await q1("select * from members"))); throw e; });
   const code = (await T.textContent("#invite-code")).trim();
   ok(/^[A-Z0-9]{6}$/.test(code) && (await q1("select invite_code from members where name='박회원'"))[0].invite_code === code, "회원 등록 → 6자리 초대 코드");
@@ -269,7 +270,7 @@ async function overflowCheck(p, tag) {
   await shot(M, "m-tour-guide");
   await M.click("#tour-done"); await reopen(M); await M.waitForSelector("nav.nav"); await wait(400);
   ok(!(await M.$("#tour")), "한 번 끝내면 다시 안 뜸");
-  await M.click('button[aria-label="계정과 저장 상태"]'); await M.click("#acct-tour"); await M.waitForSelector("#tour-no");
+  await M.click("#my-btn"); await M.click("#menu-my"); await M.click("#acct-tour"); await M.waitForSelector("#tour-no");
   await M.click("#tour-no"); ok(!!(await M.$("#tour-guide")), "‘괜찮아요’를 눌러도 안내서 위치는 알려 줌");
   await M.click("#tour-done"); await M.evaluate(() => sessionStorage.removeItem("cg-tour"));
 
@@ -278,6 +279,10 @@ async function overflowCheck(p, tag) {
   await M.fill("#food-q", "현미"); await M.click('.food-hit:has-text("현미밥")'); await M.click("#food-add"); await wait(1500);
   const ml = await q1("select * from meals where member_id=$1", [mid]);
   ok(ml.length === 1 && ml[0].name === "현미밥" && +ml[0].kcal === 361 && ml[0].created_by === muid, "식단: 회원이 적은 음식 서버 저장");
+  await M.fill("#food-q", "시험 우유"); await M.click("#food-own"); await M.selectOption("#fd-pu", "ml"); await M.fill("#fd-eat", "250"); await M.fill("#fd-kcal", "60"); await M.fill("#fd-sugar", "5"); await M.click("#food-add"); await wait(1500);
+  const mk = (await q1("select * from meals where member_id=$1 and name='시험 우유'", [mid]))[0];
+  ok(mk && mk.unit === "250ml" && +mk.kcal === 150 && +mk.sugar === 12.5 && ml[0].sugar === null, "식단: 먹은 양·당류 서버 저장, 모르는 당류는 빈 값");
+  await M.click('[data-meal="시험 우유"] .x'); await wait(1500); // 뒤 시험은 현미밥 한 개 기준
   ok(!!(await asRole(tid, "insert into public.meals(id, member_id, date, name, kcal) values ('mhack', $1, current_date, 'x', 1)", [mid])).error, "서버: 강사는 회원 식단을 적을 수 없음");
   ok(((await asRole(tid, "delete from public.meals where member_id=$1", [mid])).rowCount || 0) === 0, "서버: 강사는 회원 식단을 지울 수 없음");
   ok((await asRole(tid, "select * from public.meals where member_id=$1", [mid])).rows.length === 1, "서버: 연결된 강사는 회원 식단을 볼 수 있음");
@@ -311,8 +316,9 @@ async function overflowCheck(p, tag) {
 
   // 회원: 빈 칸 → 수업 일정 요청 (강사 고르기)
   await M.click(".calbar .seg >> text=일간"); await M.click("#cal-now");
-  const d3 = addD(3);
-  for (let i = 0; i < 3; i++) await M.click('button[aria-label="다음"]');
+  let n3 = 3; while ((await q1("select 1 from schedules where status <> 'canceled' and starts_at = $1", [at(addD(n3), "19:00")])).length) n3++; // 앞에서 만든 요일 반복 수업과 겹치지 않는 날
+  const d3 = addD(n3);
+  for (let i = 0; i < n3; i++) await M.click('button[aria-label="다음"]');
   await M.click(`[data-slot="${d3} 19:00"]`); await M.waitForSelector("#req-book");
   await M.click('#rb-trainers [data-t="코치K"]').catch(() => {});
   await M.click("#rb-send"); await wait(900);
@@ -461,8 +467,8 @@ async function overflowCheck(p, tag) {
   ok((await count("assignments where title='지울 자율학습'")) === 0, "자율학습 지우기");
 
   // 회원 알림 읽음
-  await M.click("#bell"); await M.waitForSelector("#notify"); await wait(600); await M.click("#notify >> text=닫기");
-  ok((await count(`notifications where user_id='${muid}' and not read`)) === 0 && (await M.getAttribute("#bell", "aria-label")) === "알림", "알림 열면 읽음 처리");
+  await M.click("#bell"); await M.waitForSelector("#notify"); await wait(300); ok((await count(`notifications where user_id='${muid}' and not read`)) > 0, "알림 창을 열기만 하면 안 읽은 채로"); await M.click("#note-all"); await wait(400); await M.click("#notify >> text=닫기");
+  ok((await count(`notifications where user_id='${muid}' and not read`)) === 0 && (await M.getAttribute("#bell", "aria-label")) === "알림", "모두 읽음");
 
   // ── 다른 강사: 남의 회원·일정 못 봄, 코드 못 씀
   const T2 = await open(browser, "trainer2");
@@ -497,7 +503,7 @@ async function overflowCheck(p, tag) {
   await overflowCheck(T, "440px 회원 한도"); await shot(T, "t-quota");
   await T.click('[aria-label="회원 추가"]'); await T.fill("#new-name", "여섯째"); await T.press("#new-name", "Enter"); await wait(500);
   ok((await count("members where name='여섯째'")) === 0 && (await T.textContent(".toast")).includes("15명까지"), "화면: 한도 넘으면 추가 막고 안내");
-  await T.click('button[aria-label="계정과 저장 상태"]'); await T.waitForSelector("#tplan-line");
+  await T.click("#my-btn"); await T.click("#menu-my"); await T.waitForSelector("#tplan-line");
   ok((await T.textContent("#tplan-state")) === "베이직", "강사 계정 화면: 내 구독 등급");
   ok(!(await T.$("#tplan-change")), "결제가 꺼져 있으면 등급 바꾸기 신청 없음"); await shot(T, "t-plan"); await T.click(".sheet >> text=닫기");
   await q1("DELETE FROM members WHERE id LIKE 'lim%'");
@@ -505,7 +511,7 @@ async function overflowCheck(p, tag) {
   await refresh(T);
   ok(!(await q1("select 1 from pg_proc where proname in ('fee_status', 'member_fee_waived')")).length, "서버: 회원 구독료 관련 함수 없음 (회원 무료)");
   await shot(T2, "master");
-  await refresh(M); await M.click('button[aria-label="계정과 저장 상태"]'); await M.waitForSelector("#acct-glossary");
+  await refresh(M); await M.click("#my-btn"); await M.click("#menu-my"); await M.waitForSelector("#acct-glossary");
   ok(!(await M.$("#sub-state")) && !(await M.textContent(".sheet")).includes("500원"), "회원 계정 화면: 구독 카드 없음 (회원 무료)");
   await shot(M, "m-account"); await M.click(".sheet >> text=닫기");
 

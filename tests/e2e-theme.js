@@ -40,13 +40,14 @@ async function open(browser, who, view, theme) {
     return route.fulfill({ status: 200, body: "" });
   });
   const p = await ctx.newPage(); p.on("pageerror", (e) => errors.push(who + " " + e.message));
+  await ctx.addInitScript(require("./unfold"));
   await ctx.addInitScript(([k, key, t]) => { localStorage.setItem(key + ".server", JSON.stringify({ url: "https://test.supabase.co", key: k })); localStorage.setItem(key + ".tour", "*"); if (t && !localStorage.getItem(key + ".theme")) localStorage.setItem(key + ".theme", t); }, [ANON, KEY, theme]);
   await p.goto(FILE); await p.waitForSelector("#a-email");
   p.login = async () => { await p.fill("#a-email", who + "@x.kr"); await p.fill("#a-pw", "secret12"); await p.click("button[type=submit]"); await p.waitForSelector("nav.nav"); await wait(400); };
   return p;
 }
 const mode = (p) => p.evaluate(() => document.documentElement.dataset.theme);
-const acct = async (p) => { await p.click('button[aria-label="계정과 저장 상태"]'); await p.waitForSelector("#theme-pick"); };
+const acct = async (p) => { await p.click("#my-btn"); await p.click("#menu-my"); await p.waitForSelector("#theme-pick"); };
 
 // 화면에 보이는 글자의 바탕 대비 계산. 흐리게 둔 것(opacity)·잠긴 단추는 뺌
 const lowContrast = (p) => p.evaluate(() => {
@@ -97,7 +98,7 @@ async function walk(browser, who, view, theme) {
     if (k === "workout") for (const l of ["기록하기", "운동 복기", "1RM"]) await go("workout-" + l, () => click(`.seg button:has-text("${l}")`));
   }
   await go("bell", () => click("#bell")); await click(".sheet >> text=닫기").catch(() => {});
-  await go("account", () => click('button[aria-label="계정과 저장 상태"]'));
+  await go("account", () => click("#my-btn").then(() => click("#menu-my")));
   await p.context().close(); return { tag: tag + " " + theme, bad, miss };
 }
 

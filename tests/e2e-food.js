@@ -83,15 +83,14 @@ const own = async (p, name, v) => { await search(p, name); await p.click("#food-
     ok(!sent.some((x) => x.action === "add"), "공유를 안 고르면 음식 값을 보내지 않음");
 
     await own(A, "두부 덮밥", v); await A.check("#fd-share");
-    ok(await A.isDisabled("#food-add"), "출처와 1회 양을 적기 전에는 올릴 수 없음");
-    await A.click('#food-form .seg button:has-text("식당")'); await A.fill("#fd-source", "한솥"); await A.fill("#fd-unit", "1인분 400g"); await A.fill("#fd-sodium", "870");
-    await A.click('#food-form .seg button:has-text("0.5배")');
+    ok(await A.isDisabled("#food-add"), "출처를 적기 전에는 올릴 수 없음");
+    await A.click('#food-form .seg button:has-text("식당")'); await A.fill("#fd-source", "한솥"); await A.fill("#fd-per", "400"); await A.fill("#fd-eat", "200"); await A.fill("#fd-sodium", "870");
     await A.locator("#food-form").scrollIntoViewIfNeeded(); await A.locator("#food-form").screenshot({ path: SHOTS + "/share.png" });
     await A.click("#food-add"); await A.waitForSelector("#food-msg"); await wait(1200);
     ok((await A.textContent("#food-msg")).includes("올렸어요"), "올렸다는 안내");
-    const am = (await pool.query("select * from meals where name = '두부 덮밥 (한솥)'")).rows; ok(am.length === 1 && +am[0].kcal === 205, "내 식단에는 먹은 양(반)만큼 205kcal, 출처까지 적힘");
+    const am = (await pool.query("select * from meals where name = '두부 덮밥 (한솥)'")).rows; ok(am.length === 1 && +am[0].kcal === 205 && am[0].unit === "200g", "내 식단에는 먹은 양(반)만큼 205kcal, 출처까지 적힘");
     const s = sent.find((x) => x.action === "add");
-    ok(s && Object.keys(s).sort().join() === "action,carb,fat,kcal,kind,name,protein,satfat,sodium,source,sugar,unit,who" && s.kcal === 410 && /^[0-9a-f]{64}$/.test(s.who), "공유: 음식 값과 익명 번호만 보냄");
+    ok(s && Object.keys(s).sort().join() === "action,carb,fat,kcal,kind,name,protein,satfat,sodium,source,sugar,unit,who" && s.kcal === 410 && s.unit === "400g" && /^[0-9a-f]{64}$/.test(s.who), "공유: 음식 값과 익명 번호만 보냄");
     ok(sent.filter((x) => x.action === "search").every((x) => Object.keys(x).sort().join() === "action,q"), "검색은 검색어만 보냄 (익명 번호도 없음)");
     const uid = (await pool.query("select id from profiles where display_name = '김템프'")).rows[0].id;
     ok(!JSON.stringify(sent).includes(uid) && !JSON.stringify(sent).includes("김템프") && !JSON.stringify(sent).includes("a@test.kr"), "이름·이메일·회원 번호는 보내지 않음");
@@ -116,7 +115,7 @@ const own = async (p, name, v) => { await search(p, name); await p.click("#food-
     ok(meal.length === 1 && +meal[0].kcal === 410 && meal[0].food_id === null, "식단은 TEMPT PT 서버에 값으로 저장 (Crack GYM과 상관없이 남음)");
 
     // 내가 올린 음식 고치기: 올리기만, 지우기
-    await A.fill("#food-q", ""); await A.click("#food-new"); await wait(500); await A.fill("#fd-name", "단백질 쿠키"); await A.fill("#fd-source", "랩노쉬"); await A.fill("#fd-unit", "1개 60g"); for (const [k, x] of [["kcal", 240], ["carb", 25], ["protein", 15], ["fat", 9]]) await A.fill("#fd-" + k, String(x));
+    await A.fill("#food-q", ""); await A.click("#food-new"); await wait(500); await A.fill("#fd-name", "단백질 쿠키"); await A.fill("#fd-source", "랩노쉬"); await A.fill("#fd-per", "60"); for (const [k, x] of [["kcal", 240], ["carb", 25], ["protein", 15], ["fat", 9]]) await A.fill("#fd-" + k, String(x));
     await A.check("#fd-share"); await A.click("#food-uponly"); await A.waitForSelector("#food-msg"); await wait(800);
     ok((await pool.query("select 1 from meals where name like '단백질 쿠키%'")).rowCount === 0 && (await search(A, "랩노쉬")).includes("내가 올림"), "올리기만: 식단에는 안 적고 음식만 올라감");
     await A.click('.food-hit:has-text("단백질 쿠키")'); await A.click("#fd-remove"); await wait(800);
@@ -143,7 +142,7 @@ const own = async (p, name, v) => { await search(p, name); await p.click("#food-
     // 계정 삭제 → 익명 번호 정리
     const who = s.who, left = async () => +(await crack.query("select (select count(*) from shared_food_ext_uses where ext_id = $1) + (select count(*) from shared_foods where created_ext = $1) n", ["tempt:" + who])).rows[0].n;
     ok((await left()) > 0, "삭제 전: 익명 번호 있음");
-    await A.click('button[aria-label="계정과 저장 상태"]'); await A.click("#acct-del"); await A.waitForSelector("#acct-del-ask");
+    await A.click("#my-btn"); await A.click("#menu-my"); await A.click("#acct-del"); await A.waitForSelector("#acct-del-ask");
     await A.fill("#acct-del-ask input", "삭제"); await A.click("#acct-del-ok"); await wait(1500);
     ok((await pool.query("select 1 from auth.users where id = $1", [uid])).rowCount === 0 && (await left()) === 0, "TEMPT PT 계정 삭제 → Crack GYM 서버의 익명 번호도 지워짐");
     ok(errors.length === 0, "화면 오류 없음 " + errors.join(" | "));

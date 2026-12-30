@@ -27,6 +27,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     if (LIBS[name]) return route.fulfill({ status: 200, contentType: "application/javascript", body: fs.readFileSync(LIBS[name]) });
     return route.fulfill({ status: 200, body: "" });
   });
+  await ctx.addInitScript(require("./unfold"));
   await ctx.addInitScript(() => {
     if (window !== window.top) return;
     localStorage.setItem("crackgym.guide.v1.localOnly", "1");
@@ -76,6 +77,22 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   ok((await page.$eval("#docview iframe", (f) => f.getAttribute("src"))) === "guide/glossary.html#mu_quads", "자세한 설명 보기 → 앱 안 용어집 창 (밖으로 안 나감)");
   await back(); ok(!(await page.$("#docview")), "뒤로: 용어집 창 닫힘, 보던 화면 그대로");
   ok((await cur()) === "stats", "용어집 닫은 뒤 분석 탭 그대로");
+  // 햄스트링: 왜 영어로 적는지. 큰 화면·작은 화면, 위·아래 어디서 눌러도 말풍선이 화면 안에 다 보임
+  const ham = page.locator('[data-term="mu_hamstrings"]').first();
+  for (const [w, h] of [[440, 956], [320, 640]]) {
+    await page.setViewportSize({ width: w, height: h });
+    for (const at of ["start", "center", "end"]) {
+      await ham.evaluate((n, b) => n.scrollIntoView({ block: b }), at); await wait(300);
+      await ham.evaluate((n) => n.click()); await page.waitForSelector(".termpop .termwhy"); await wait(150);
+      const t = await page.textContent(".termpop"), b = await page.$eval(".termpop", (n) => { const r = n.getBoundingClientRect(); return [r.top, r.bottom, r.left, r.right].map(Math.round); });
+      ok(t.includes("왜 햄스트링만 영어인가요?") && t.includes("반건양근") && b[0] >= 0 && b[1] <= h && b[2] >= 0 && b[3] <= w, `햄스트링 말풍선: 영어로 적는 이유, 화면 안에 다 보임 ${w}px ${at} ${b}`);
+      await page.screenshot({ path: `${SHOTS}/term-ham-${w}-${at}.png` });
+      await ham.evaluate((n) => n.click()); await wait(100);
+    }
+  }
+  await page.setViewportSize({ width: 440, height: 956 });
+  await page.click('#rec-map [data-mu="hamstrings"] path'); await page.waitForSelector("#rec-pick .termwhy");
+  ok(true, "회복 신체도에서 햄스트링을 눌러도 같은 설명");
   await page.click('#rec-map [data-mu="glutes"] path'); await page.waitForSelector("#rec-pick");
   ok((await page.textContent("#rec-pick")).includes("엉덩이"), "회복 신체도: 부위 누르면 이름·위치 설명");
   ok((await page.$$("#rec-map .bm-mu")).length === 15, "회복 신체도: 앞 8·뒤 7 부위 (12개 부위)");
@@ -124,6 +141,30 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   await page.fill("#food-q", "잡채"); ok((await page.textContent("#food-hits")).includes("★ 엄마표 잡채"), "직접 입력한 음식은 ‘내 음식’(★)으로 다시 검색");
   await page.fill("#food-q", "");
   await page.screenshot({ path: SHOTS + "/meal.png", fullPage: true });
+  // 직접 입력: 100g당 성분표 + 먹은 150g → 1.5배로 계산해 실제 먹은 양과 당류까지 남김
+  await page.fill("#food-q", "시험 요거트"); await page.click("#food-own");
+  ok((await page.inputValue("#fd-per")) === "100" && (await page.inputValue("#fd-eat")) === "100", "직접 입력: 처음엔 100g당, 먹은 양도 100g");
+  await page.fill("#fd-eat", "150");
+  for (const [k, v] of [["kcal", 120], ["carb", 12], ["sugar", 8], ["protein", 7], ["fat", 5]]) await page.fill("#fd-" + k, String(v));
+  ok(/150g 먹음 · 180kcal.*탄18\(당12\) 단11 지8/.test(await page.textContent("#fd-now")), "먹은 양만큼 미리 계산: " + (await page.textContent("#fd-now")));
+  await page.screenshot({ path: SHOTS + "/meal-own.png", fullPage: true });
+  await page.fill("#fd-eat", ""); ok(await page.isDisabled("#food-add"), "먹은 양이 비면 추가 못 함"); await page.fill("#fd-eat", "99999999"); ok(await page.isDisabled("#food-add") && !!(await page.$("#fd-bad")), "너무 큰 숫자는 막음"); await page.fill("#fd-eat", "150");
+  await page.click("#food-add");
+  const yo = await page.textContent('[data-meal="시험 요거트"]');
+  ok(yo.includes("150g") && yo.includes("180kcal") && yo.includes("당12"), "식단에 먹은 양·당류 표시: " + yo);
+  ok(/당류 12g/.test(await page.textContent("#meal-sugar")), "하루 당류 합계");
+  await page.fill("#food-q", "시험 요거트"); await page.click('.food-hit:has-text("★ 시험 요거트")');
+  ok((await page.inputValue("#fd-kcal")) === "120" && (await page.inputValue("#fd-sugar")) === "8", "내 음식에는 100g당 값으로 저장");
+  await page.fill("#fd-eat", "80"); ok((await page.inputValue("#fd-kcal")) === "96" && (await page.inputValue("#fd-sugar")) === "6.4", "내 음식: 먹은 g을 적으면 다시 계산");
+  await page.click("#food-add"); ok((await page.$$eval('[data-meal="시험 요거트"]', (x) => x.map((y) => y.textContent))).some((x) => x.includes("80g") && x.includes("96kcal")), "내 음식도 먹은 양으로 기록");
+  await page.fill("#food-q", "현미"); await page.click('.food-hit:has-text("현미밥")'); await page.fill("#fd-eat", "105"); await page.fill("#fd-sugar", "1");
+  ok((await page.inputValue("#fd-kcal")) === "180.5" && (await page.inputValue("#fd-eat")) === "105", "목록 음식도 g으로 적기 (210g 중 105g), 당류를 더 적어도 양은 그대로");
+  await page.click('#food-form .seg button:has-text("2배")'); ok((await page.inputValue("#fd-sugar")) === "4" && (await page.inputValue("#fd-eat")) === "420", "배수를 고르면 g과 당류도 같이");
+  await page.click('#food-form button:has-text("취소")');
+  await page.fill("#food-q", "시험 두유"); await page.click("#food-own"); await page.selectOption("#fd-pu", "ml"); ok((await page.inputValue("#fd-per")) === "100", "ml도 100 기준"); await page.selectOption("#fd-pu", "개"); ok((await page.inputValue("#fd-per")) === "1" && (await page.inputValue("#fd-eat")) === "1", "개를 고르면 1개 기준");
+  await page.click('#food-form button:has-text("취소")');
+  while (await page.$('[data-meal="시험 요거트"] .x')) await page.click('[data-meal="시험 요거트"] .x');
+  ok(!(await page.$("#meal-sugar")), "당류를 적은 음식이 없으면 합계도 안 보임");
   await page.click('.nav [data-tab="home"]'); ok((await page.textContent("#home-meal")).includes("554kcal"), "홈 오늘 목표 섭취에도 먹은 양·% 표시");
   await rec("nutrition");
   await page.click('[data-meal="엄마표 잡채"] .x'); ok(!(await page.$('[data-meal="엄마표 잡채"]')), "식단 빼기");

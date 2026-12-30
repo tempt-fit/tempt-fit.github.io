@@ -15,6 +15,15 @@
 
 권한은 화면과 서버(`supabase/schema.sql`의 행 단위 규칙) 양쪽에서 막습니다.
 
+### 탭별 세부 권한
+위 범위 안에서 할 수 있는 일을 권한 관리 탭에서 더 끌 수 있습니다. 마스터는 관리자·강사·회원, 센터 관리자는 자기 센터의 강사·회원을 정합니다. 처음에는 모두 켜져 있습니다.
+- 저장: `center_perms`. 사람별(`user_id`) → 만든 직책별(`title_id`, 강사만) → 강사·관리자 기본값(둘 다 비어 있음) 순서로 먼저 정해진 값을 따릅니다. 만든 직책은 `center_titles`(강사만, 관리자는 센터 주인이라 직책 없음), 그 사람의 직책은 `center_staff.title_id`. 급여 보이기만 `staff_info.show_pay`에 있습니다.
+- 항목을 더할 때: `schema.sql`의 `perm_keys`와 `app.jsx`의 `PERM_TABS`에 같은 이름으로 넣고, 서버 규칙(17번 구역 또는 해당 함수)과 화면의 `may()`를 같이 고칩니다. 두 목록이 같은지는 `e2e-perm.js`가 봅니다.
+- 분석·소진률과 회원의 '담당 강사 프로필 보기'는 다른 화면에도 쓰는 자료라 메뉴와 화면만 숨기고, 나머지는 서버에서도 막습니다.
+
+### 급여 가리기
+급여 금액과 설정은 계정마다 정한 급여 비밀번호(`pay_locks`, 암호화)를 넣은 로그인(`pay_opens`)에만 서버가 보냅니다(`pay_open()`). 화면에서는 급여가 나오는 곳을 모두 `PayGate`로 감쌉니다.
+
 ## 폴더
 - `app/app.jsx`, `app/head.html`: 앱 소스. `npm ci && npm run build` → `index.html`
 - `supabase/schema.sql`: 서버 전체 (여러 번 실행해도 됨). `supabase/functions`: 결제·푸시·구글 캘린더 등 (켜지 않아도 앱은 동작)
@@ -47,7 +56,9 @@ PGPASSWORD=pg python3 tests/server.py                # 옛 서버 → 올리기 
 TZ=Asia/Seoul node tests/e2e-center.js               # 위 DB로 센터·관리자·마스터 화면
 TZ=Asia/Seoul node tests/e2e-{fit,billing,store,social,back}.js
 ```
-직원 급여·순서(`e2e-pay.js`)는 예시 수업을 넣으므로 `server.py` 직후 `createdb -T tempt_test tempt_pay`로 복사한 DB를 씁니다.
+상단 메뉴·알림(`e2e-top.js`)과 직원 급여·순서(`e2e-pay.js`), 탭별 권한(`e2e-perm.js`)은 예시 수업을 넣으므로 `server.py` 직후 `createdb -T tempt_test tempt_top`(급여는 `tempt_pay`, 권한은 `tempt_perm`)으로 복사한 DB를 씁니다.
+
+휴대폰에서 접히는 카드는 다른 시험에서 `tests/unfold.js`가 바로 펼치고, 접기와 큰 탭은 `e2e-tidy.js`가 봅니다.
 
 `e2e-fit`·`billing`·`store`는 `sb` DB(`tests/test-supabase-shim.sql` + `supabase/schema.sql`)를 씁니다.
 
