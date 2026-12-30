@@ -595,6 +595,16 @@ div.pick:not(.kv3>div){display:grid;gap:8px;margin-top:6px}
 .pkglist{margin-top:10px}.holdcard>.card+.card{margin-top:12px}
 .pkpick{display:grid;gap:8px}.pkopt{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:transparent;color:inherit;font:inherit;cursor:pointer;min-width:0;overflow-wrap:anywhere}.pkopt.on{border-color:var(--gold);background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--gold)}.pkglist .pill{margin-left:6px}
 .warnc{color:var(--warn-fg)!important}
+/* 내 상품 · 계약서 · 서명. 계약서와 서명은 화면 모드와 상관없이 흰 종이 */
+.pkglist li>.textbtn[data-act]{flex-basis:100%;text-align:left}.myleft{color:var(--gold-hi)}
+.myline{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card-bg,var(--surface));color:inherit;font:inherit;cursor:pointer;min-width:0;overflow-wrap:anywhere}
+.myline>span{display:grid;gap:2px;min-width:0}.myline i{font-style:normal;color:var(--gold)}.myline.todo{border-color:var(--gold)}.ml-b{color:var(--gold-hi);font-weight:700}
+.cdoc{background:#fff;color:#222;border-radius:10px;padding:14px;border:1px solid var(--line)}.cdoc table{width:100%;border-collapse:collapse;font-size:13.5px}.cdoc th,.cdoc td{border:1px solid #d9d5cc;padding:7px 9px;text-align:left;vertical-align:top;overflow-wrap:anywhere}.cdoc th{white-space:nowrap;font-weight:600;background:#f6f4ef;color:#555;width:1%}
+.ctext{white-space:pre-wrap;margin-top:14px;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.signbox{display:grid;gap:12px}.signpad{position:relative;display:grid;justify-items:end}.signpad canvas{width:100%;height:auto;display:block;background:#fff;border:1.5px dashed var(--gold);border-radius:10px;touch-action:none;cursor:crosshair}
+.signhint{position:absolute;inset:0;display:grid;place-items:center;color:#8a8578;pointer-events:none}
+.signed{display:grid;gap:6px}.signed img{width:100%;max-width:320px;background:#fff;border:1px solid var(--line);border-radius:10px}
+.oldk{display:block;text-align:left;white-space:normal}#cf-body{line-height:1.6;min-height:320px}
 /* 과제 · 도장 */
 .aslist{list-style:none;margin:0;padding:0}
 .aslist li{border-top:1px solid var(--line)}.aslist li:first-child{border-top:0}

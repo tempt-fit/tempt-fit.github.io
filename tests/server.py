@@ -464,4 +464,45 @@ for w in ["trA", "adminA", "master", "mem"]:
     no("예전 결제: " + w + "도 앱에서 못 씀", w, "insert into past_payments(id, member_id, paid_at) values ('y3','m1',now())", "permission denied"); no("예전 결제: " + w + "도 못 지움", w, "delete from past_payments where id='y1'", "permission denied")
 check("예전 결제: 기록을 합칠 때도 옮김", sql("select count(*) from pg_proc where proname='claim_member' and prosrc like '%past_payments set member_id = own%'"), "1")
 
+print("9. 회원이 보는 상품 · 계약서 서명")
+SIG = "data:image/png;base64,iVBOR" + "A" * 400
+sql("create table keep_p as select * from packages; delete from packages; delete from notifications where kind='contract'")
+sql(f"insert into packages(id, member_id, trainer_id, total, starts_on, expires_on, price, note) values ('k0','m1','{U['trA']}',3,'2026-12-01','2027-03-01',null,'스튜디오메이트 Private Lesson 33회 · 전체 33회 중 3회 남음 (12/30 기준)'),('k1','m1','{U['trA']}',10,'2026-12-01','2027-03-01',500000,'깎아 줌')")
+check("메모는 따로 옮겨지고 상품 줄에는 없음", sql("select string_agg(note, '') from packages") + "/" + sql("select count(*) from package_notes"), "/2")
+nt = lambda w: as_(w, "select count(*) from package_notes")[0]
+check("메모: 맡은 강사·관리자·마스터만", "/".join(nt(w) for w in ["trA", "adminA", "master", "mem", "trA2", "indie"]), "2/2/2/0/0/0")
+no("메모 표는 앱에서 바로 못 씀", "trA", "update package_notes set note='x'", "permission denied")
+sql("alter table packages disable trigger packages_note; update packages set note = '스튜디오메이트 Private Lesson 33회 · 전체 33회 중 3회 남음 (12/30 기준)' where id='k0'; alter table packages enable trigger packages_note")
+check("schema.sql 다시 실행", run("supabase/schema.sql"), ""); check("옮긴 수강권은 원래 이름이 상품 이름으로", sql("select product_name || '/' || note from packages where id='k0'"), "Private Lesson 33회/")
+ok("상품 이름은 앱에서 못 바꿈", "trA", "update packages set product_name='가짜' where id='k0'", "select 1/(case when product_name='가짜' then 0 else 1 end) from packages where id='k0'")
+check("양식이 없으면 계약서 없음", sql("select bool_or(contract_on) from packages"), "f"); no("양식 없이 서명 요청 불가", "trA", "update packages set contract_on=true where id='k1'", "no_contract_form")
+form = lambda w, body="제1조 환급", act="true", c=A: as_(w, f"""select save_contract_form('{c}', '{{"name":"템트","x":"y"}}', '{body}', {act})""", keep=True)[1]
+check("양식: 강사·다른 센터 관리자·회원은 못 씀", ["not_allowed" in form(w) for w in ("trA", "adminB", "mem")], [True] * 3); check("빈칸이 남으면 저장 안 됨", "contract_blank" in form("adminA", "수업 [ ]시간 전"), True)
+check("양식 저장", form("adminA") + sql("select info->>'name' || (info ? 'x')::text from contract_forms"), "템트false"); check("양식은 센터 직원만 읽음", "".join(as_(w, "select count(*) from contract_forms")[0] for w in ("trA", "adminB", "mem")), "100")
+setp("admin", {"prod.edit": False}); check("상품 수정을 끈 관리자는 양식을 못 고침", "not_allowed" in form("adminA"), True); setp("admin", None)
+sell = lambda i, price: as_("trA", f"insert into packages(id, member_id, total, starts_on, expires_on, price) values ('{i}','m1',10,'2026-12-01','2027-03-01',{price})", keep=True)[1]
+asks = lambda: sql("select count(*) from notifications where kind='contract' and title='계약서 서명'")
+check("새로 팔면 계약서가 붙고 회원에게 알림", sell("k2", 300000) + sql("select contract_on from packages where id='k2'") + asks(), "t1"); check("가격 미정이면 아직 알리지 않음", sell("k3", "null") + asks(), "1")
+as_("trA", "update packages set price=100000 where id='k3'", keep=True); check("가격을 적으면 알림", asks(), "2"); as_("trA", "update packages set price=110000 where id='k3'", keep=True); check("가격을 고쳐도 다시 알리지 않음", asks(), "2")
+as_("trA", "update packages set contract_on=true where id='k1'", keep=True); check("예전 상품도 서명 요청", asks(), "3")
+hh = lambda i, w="mem": as_(w, f"select get_contract('{i}')->>'hash'"); h1 = hh("k1")[0]
+check("계약서 내용: 회원·강사·관리자", [hh("k1", w)[0] == h1 and len(h1) == 32 for w in ("mem", "trA", "adminA", "master")], [True] * 4); check("관계없는 사람은 못 봄", ["not_allowed" in hh("k1", w)[1] for w in ("trB", "trA2", "solo", "adminB")], [True] * 4)
+check("계약서에 실제 조건, 직원 메모는 없음", sql("select (d->'product'->>'price') || (d->'member'->>'name') || (d::text like '%깎아%')::text from contract_doc('k1') d"), "500000회원false")
+sg = lambda w, i, h, g=SIG: as_(w, f"select sign_contract('{i}','{h}','{g}')", keep=True)[1]
+for w in ("trA", "adminA", "master", "solo"): check("서명은 회원 본인만: " + w, "not_allowed" in sg(w, "k1", h1), True)
+check("서명 그림이 아니면 거절", ["bad_signature" in sg("mem", "k1", h1, g) for g in ("", "x" * 400, "data:image/svg+xml;base64," + "A" * 400)], [True] * 3)
+as_("trA", "update packages set price=510000 where id='k1'", keep=True); check("보는 사이 조건이 바뀌면 거절", "contract_changed" in sg("mem", "k1", h1), True); h1 = hh("k1")[0]
+as_("trA", "update packages set price=null where id='k3'", keep=True); check("가격 미정이면 서명 못 함", "contract_no_price" in sg("mem", "k3", hh("k3")[0]), True)
+check("서명", sg("mem", "k1", h1), ""); check("판 강사와 센터 관리자에게 알림", sql("select count(distinct user_id) from notifications where title='계약서 서명 완료'"), "2"); check("두 번은 안 됨", "contract_signed" in sg("mem", "k1", h1), True)
+as_("adminA", "update packages set price=1, expires_on='2027-05-01' where id='k1'", keep=True); form("adminA", "바뀐 양식"); check("서명한 내용은 그대로", sql("select (doc->'product'->>'price') || (doc->>'body') from contracts"), "510000제1조 환급")
+kn = lambda w: as_(w, "select count(*) from contracts")[0]; check("계약서: 회원·판 강사·관리자·마스터만", "".join(kn(w) for w in ("mem", "trA", "adminA", "master", "trA2", "trB", "adminB", "solo")), "11110000")
+for w in ("mem", "trA", "adminA", "master"): no("계약서는 앱에서 못 고침: " + w, w, "update contracts set signature='x'", "permission denied"); no("못 지움: " + w, w, "delete from contracts", "permission denied"); no("바로 못 넣음: " + w, w, "insert into contracts(member_id,doc,doc_hash,signature) values ('m1','{}','','')", "permission denied")
+setp("trainer", {"lesson.view": False}); check("레슨 상품 보기를 끈 강사는 못 봄", kn("trA") + kn("mem"), "01"); setp("trainer", None)
+kid = sql("select id from contracts"); vd = lambda w: as_(w, f"select void_contract('{kid}')", keep=True)[1]
+check("다시 서명 받기: 회원·다른 강사·다른 센터는 안 됨", ["not_allowed" in vd(w) for w in ("mem", "trA2", "trB", "adminB")], [True] * 4); n0 = int(asks()); check("다시 서명 받기", vd("adminA") + sql("select voided_at is not null from contracts") + str(int(asks()) - n0), "t1"); check("다시 서명, 예전 것도 남음", sg("mem", "k1", hh("k1")[0]) + sql("select count(*) from contracts"), "2")
+as_("trA", "delete from packages where id='k1'", keep=True); check("상품을 지워도 계약서는 남음", kn("mem"), "2")
+form("adminA", "제1조", "false"); check("양식을 끄면 새 상품에는 안 붙고, 이미 요청한 것은 서명 가능", sell("k4", 1) + sql("select contract_on from packages where id='k4'") + sg("mem", "k2", hh("k2")[0]), "f")
+no("서버 안 함수는 앱에서 못 부름", "mem", "select contract_doc('k2')", "permission denied"); check("기록을 합칠 때 계약서도 옮김", sql("select count(*) from pg_proc where proname='claim_member' and prosrc like '%contracts set member_id = own%'"), "1")
+sql("delete from contracts"); sql("delete from packages; insert into packages select * from keep_p; drop table keep_p"); sql("delete from contract_forms"); sql("delete from notifications where kind='contract'")
+
 print("\n모두 통과" if not bad else f"\n실패 {bad}개"); sys.exit(bool(bad))

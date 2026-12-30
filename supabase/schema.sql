@@ -508,6 +508,7 @@ begin
   update public.meals set member_id = own where member_id = rec.id;
   update public.packages set member_id = own where member_id = rec.id;
   update public.past_payments set member_id = own where member_id = rec.id;
+  update public.contracts set member_id = own where member_id = rec.id;
   update public.schedules set member_id = own where member_id = rec.id;
   update public.requests set member_id = own where member_id = rec.id;
   update public.assignments set member_id = own where member_id = rec.id;
@@ -1498,7 +1499,7 @@ language plpgsql security definer set search_path = public as $$
 declare p public.products;
 begin
   if tg_op = 'UPDATE' then
-    new.product_name := old.product_name;
+    if coalesce(current_setting('app.admin', true), '') <> '1' then new.product_name := old.product_name; end if;
     if new.product_id is not null then new.product_id := old.product_id; end if;  -- 상품이 지워질 때 비는 것만 허용
     return new;
   end if;
@@ -3440,3 +3441,171 @@ drop policy if exists session_media_perm_insert on storage.objects;
 create policy session_media_perm_insert on storage.objects as restrictive for insert to authenticated with check (bucket_id <> 'session-media' or public.media_perm(name, 'add'));
 drop policy if exists session_media_perm_delete on storage.objects;
 create policy session_media_perm_delete on storage.objects as restrictive for delete to authenticated using (bucket_id <> 'session-media' or public.media_perm(name, 'del'));
+
+-- ───────── 18. 회원이 보는 상품 · 계약서 자필 서명 (2026-12-30) ─────────
+-- 직원이 상품에 적는 메모: 회원 본인도 packages 줄을 읽을 수 있으므로 메모만 따로 두고 직원에게만 보임.
+-- 앱은 지금처럼 packages.note에 적어 보내고, 서버가 이 표로 옮긴 뒤 비움
+create table if not exists public.package_notes (
+  package_id text primary key references public.packages(id) on delete cascade,
+  note text not null default ''
+);
+alter table public.package_notes enable row level security;
+revoke all on public.package_notes from anon, authenticated;
+grant select on public.package_notes to authenticated;
+drop policy if exists package_notes_select on public.package_notes;
+create policy package_notes_select on public.package_notes for select to authenticated
+  using (exists (select 1 from public.packages p where p.id = package_id and (public.is_master() or public.is_member_staff(p.member_id))));
+create or replace function public.package_note_move() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.note <> '' then
+    insert into public.package_notes (package_id, note) values (new.id, new.note) on conflict (package_id) do update set note = excluded.note;
+    update public.packages set note = '' where id = new.id;
+  end if;
+  return null;
+end $$;
+drop trigger if exists packages_note on public.packages;
+create trigger packages_note after insert or update of note on public.packages for each row execute function public.package_note_move();
+-- 이미 있는 메모 옮기기. 스튜디오메이트에서 옮긴 수강권은 원래 이름이 메모에만 있어, 회원에게도 보이게 상품 이름에 적음
+do $$ begin
+  perform set_config('app.admin', '1', true);
+  update public.packages set product_name = left(regexp_replace(split_part(note, ' · ', 1), '^스튜디오메이트 ', ''), 80) where product_name = '' and note ~ '^스튜디오메이트 .*회 남음 \(.*기준\)';
+  update public.packages set note = note where note <> '';
+  perform set_config('app.admin', '', true);
+end $$;
+
+-- 센터의 계약서 양식 (센터마다 하나). info: 상호·대표자·사업자번호·주소·전화, active: 새로 파는 상품에 계약서를 붙일지
+create table if not exists public.contract_forms (
+  center_id uuid primary key references public.centers(id) on delete cascade,
+  info jsonb not null default '{}'::jsonb,
+  body text not null check (length(body) between 1 and 20000),
+  active boolean not null default true,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles(id) on delete set null
+);
+alter table public.contract_forms enable row level security;
+revoke all on public.contract_forms from anon, authenticated;
+grant select on public.contract_forms to authenticated;
+drop policy if exists contract_forms_select on public.contract_forms;
+create policy contract_forms_select on public.contract_forms for select to authenticated using (public.is_center_staff(center_id));
+create or replace function public.save_contract_form(c uuid, inf jsonb, txt text, act boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_center_admin(c) or not public.my_perm(c, 'prod.edit') then raise exception 'not_allowed'; end if;
+  if length(trim(coalesce(txt, ''))) = 0 or length(txt) > 20000 or txt ~ '\[\s*\]' then raise exception 'contract_blank'; end if;
+  insert into public.contract_forms (center_id, info, body, active, updated_by)
+    values (c, (select coalesce(jsonb_object_agg(k, left(trim(coalesce(inf->>k, '')), 120)), '{}') from unnest(array['name', 'owner', 'bizNo', 'addr', 'tel']) k), txt, coalesce(act, true), auth.uid())
+    on conflict (center_id) do update set info = excluded.info, body = excluded.body, active = excluded.active, updated_at = now(), updated_by = excluded.updated_by;
+end $$;
+
+-- 이 상품에 계약서를 받는지. 양식을 쓰는 센터에서 새로 판 상품은 자동으로 켜지고, 그 전에 판 것은 직원이 '서명 요청'으로 켬
+alter table public.packages add column if not exists contract_on boolean not null default false;
+create or replace function public.package_contract() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then new.contract_on := exists (select 1 from public.contract_forms f where f.center_id = new.center_id and f.active);
+  elsif new.contract_on and not old.contract_on and not exists (select 1 from public.contract_forms f where f.center_id = new.center_id) then raise exception 'no_contract_form'; end if;
+  return new;
+end $$;
+drop trigger if exists packages_contract on public.packages;
+create trigger packages_contract before insert or update on public.packages for each row execute function public.package_contract();   -- packages_center 다음(이름순)에 돌아 센터가 정해진 뒤
+
+-- 서명한 계약서: 서명할 때의 내용(doc)을 그대로 굳혀 둠. 앱에서는 읽기만 하고 고치거나 지울 수 없음.
+-- 상품을 고치거나 지워도 남고, '다시 서명 받기'를 하면 지우지 않고 voided_at만 적음
+create table if not exists public.contracts (
+  id uuid primary key default gen_random_uuid(),
+  package_id text references public.packages(id) on delete set null,
+  member_id text not null references public.members(id) on delete cascade,
+  center_id uuid references public.centers(id) on delete set null,
+  title text not null default '',
+  doc jsonb not null,
+  doc_hash text not null,
+  signature text not null,
+  signed_by uuid references public.profiles(id) on delete set null,
+  signed_at timestamptz not null default now(),
+  voided_at timestamptz,
+  voided_by uuid references public.profiles(id) on delete set null
+);
+create index if not exists contracts_member_idx on public.contracts(member_id, signed_at);
+create unique index if not exists contracts_live_idx on public.contracts(package_id) where voided_at is null;
+alter table public.contracts enable row level security;
+revoke all on public.contracts from anon, authenticated;
+grant select on public.contracts to authenticated;
+drop policy if exists contracts_select on public.contracts;
+-- 회원 본인, 마스터, 그 센터 관리자, 그 센터에서 이 회원을 맡은 강사(레슨 상품 보기 권한이 켜진 경우)
+create policy contracts_select on public.contracts for select to authenticated
+  using (public.is_member_owner(member_id) or public.is_master() or (public.is_center_admin(center_id) or public.staff_access(member_id, center_id)) and public.my_perm(center_id, 'lesson.view'));
+
+-- 계약서 내용: 양식 + 이 상품의 실제 조건. 서명 전에는 저장하지 않고 늘 지금 값으로 만듦
+create or replace function public.contract_doc(pid text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('center', f.info || jsonb_build_object('center', c.name), 'body', f.body,
+    'member', jsonb_build_object('name', m.name, 'phone', coalesce(m.data->>'phone', '')),
+    'product', jsonb_build_object('name', coalesce(nullif(p.product_name, ''), p.total || '회 수업'), 'total', p.total, 'startsOn', p.starts_on, 'expiresOn', p.expires_on, 'price', p.price,
+      'share', coalesce(g.share, ''), 'shareN', g.share_count), 'soldOn', (p.created_at at time zone 'Asia/Seoul')::date)
+  from public.packages p join public.contract_forms f on f.center_id = p.center_id join public.centers c on c.id = p.center_id join public.members m on m.id = p.member_id left join public.products g on g.id = p.product_id
+  where p.id = pid;
+$$;
+create or replace function public.get_contract(pid text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare p public.packages; d jsonb;
+begin
+  select * into p from public.packages where id = pid;
+  if p.id is null or not (public.is_member_owner(p.member_id) or public.is_master() or (public.is_center_admin(p.center_id) or public.staff_access(p.member_id, p.center_id)) and public.my_perm(p.center_id, 'lesson.view')) then raise exception 'not_allowed'; end if;
+  d := public.contract_doc(pid);
+  if d is null or not p.contract_on then raise exception 'no_contract_form'; end if;
+  return jsonb_build_object('doc', d, 'hash', md5(d::text));
+end $$;
+-- 서명: 회원 본인만. seen은 화면에서 본 내용의 값이라, 보는 사이에 조건이 바뀌었으면 서명되지 않음
+create or replace function public.sign_contract(pid text, seen text, sig text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare p public.packages; d jsonb; k uuid;
+begin
+  select * into p from public.packages where id = pid for update;
+  if p.id is null or not public.is_member_owner(p.member_id) then raise exception 'not_allowed'; end if;
+  d := public.contract_doc(pid);
+  if d is null or not p.contract_on then raise exception 'no_contract_form'; end if;
+  if exists (select 1 from public.contracts where package_id = pid and voided_at is null) then raise exception 'contract_signed'; end if;
+  if p.price is null then raise exception 'contract_no_price'; end if;
+  if md5(d::text) is distinct from seen then raise exception 'contract_changed'; end if;
+  if sig is null or length(sig) not between 300 and 300000 or sig !~ '^data:image/png;base64,iVBOR[A-Za-z0-9+/]+=*$' then raise exception 'bad_signature'; end if;
+  insert into public.contracts (package_id, member_id, center_id, title, doc, doc_hash, signature, signed_by)
+    values (pid, p.member_id, p.center_id, d->'product'->>'name', d, seen, sig, auth.uid()) returning id into k;
+  perform public.notify_user(x.uid, 'contract', '계약서 서명 완료', public.mname(p.member_id) || ' 회원이 ' || (d->'product'->>'name') || ' 계약서에 서명했어요.', p.member_id)
+    from (select p.trainer_id uid union select s.user_id from public.center_staff s where s.center_id = p.center_id and s.role = 'admin') x;
+  return k;
+end $$;
+-- 회원에게 서명 요청 알림: 계약서를 받는 상품이고 가격이 정해졌을 때 한 번
+create or replace function public.ask_sign(p public.packages) returns void
+language sql security definer set search_path = public as $$
+  select public.notify_member(p.member_id, 'contract', '계약서 서명', coalesce(nullif(p.product_name, ''), p.total || '회 수업') || ' 계약서를 확인하고 서명해 주세요.', p.id);
+$$;
+create or replace function public.package_ask_sign() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.contract_on and new.price is not null and (tg_op = 'INSERT' or not old.contract_on or old.price is null)
+    and not exists (select 1 from public.contracts where package_id = new.id and voided_at is null) then perform public.ask_sign(new); end if;
+  return null;
+end $$;
+drop trigger if exists packages_sign_ask on public.packages;
+create trigger packages_sign_ask after insert or update of contract_on, price on public.packages for each row execute function public.package_ask_sign();
+-- 다시 서명 받기 (조건을 잘못 적었을 때): 판 강사 본인과 센터 관리자. 예전 계약서는 지우지 않고 남김
+create or replace function public.void_contract(kid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare k public.contracts; p public.packages;
+begin
+  select * into k from public.contracts where id = kid and voided_at is null for update;
+  select * into p from public.packages where id = k.package_id;
+  if p.id is null or not (public.can_manage_package(p.member_id, p.trainer_id) or p.trainer_id = auth.uid() and public.is_member_staff(p.member_id)) or not public.member_perm(p.member_id, 'lesson.edit') then raise exception 'not_allowed'; end if;
+  update public.contracts set voided_at = now(), voided_by = auth.uid() where id = kid;
+  if p.price is not null then perform public.ask_sign(p); end if;
+end $$;
+do $$ declare f text; begin
+  foreach f in array array['package_note_move()', 'package_contract()', 'package_ask_sign()', 'ask_sign(public.packages)', 'contract_doc(text)'] loop
+    execute format('revoke all on function public.%s from public, anon, authenticated', f);
+  end loop;
+  foreach f in array array['save_contract_form(uuid, jsonb, text, boolean)', 'get_contract(text)', 'sign_contract(text, text, text)', 'void_contract(uuid)'] loop
+    execute format('revoke all on function public.%s from public, anon', f);
+    execute format('grant execute on function public.%s to authenticated', f);
+  end loop;
+end $$;

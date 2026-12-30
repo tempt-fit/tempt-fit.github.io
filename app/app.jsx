@@ -1390,6 +1390,12 @@ function errMsg(e) {
   if (/product_categories_name_idx/.test(s)) return "같은 이름의 종목이 이미 있어요.";
   if (/bad_category/.test(s)) return "이 센터에 없는 종목이에요. 새로고침하고 다시 골라 주세요.";
   if (/bad_product/.test(s)) return "이 회원에게 쓸 수 없는 상품이에요. 새로고침하고 다시 골라 주세요.";
+  if (/contract_changed/.test(s)) return "그 사이 계약 내용이 바뀌었어요. 다시 확인하고 서명해 주세요.";
+  if (/contract_signed/.test(s)) return "이미 서명한 계약서예요.";
+  if (/contract_no_price/.test(s)) return "센터가 결제 금액을 적은 뒤에 서명할 수 있어요.";
+  if (/no_contract_form/.test(s)) return "센터에 계약서 양식이 없어요. 상품 관리 › 상품 생성에서 먼저 만들어 주세요.";
+  if (/contract_blank/.test(s)) return "계약 내용의 [ ] 빈칸을 모두 채워 주세요.";
+  if (/bad_signature/.test(s)) return "서명을 읽지 못했어요. 다시 써 주세요.";
   if (/member_limit/.test(s)) return "구독 등급의 회원 수 한도를 넘었어요." + upgradeHint();
   if (/master_cannot_delete/.test(s)) return "마스터 계정은 앱에서 지울 수 없어요.";
   if (/not_linked/.test(s)) return "연결된 회원·강사만 할 수 있어요.";
@@ -1440,17 +1446,17 @@ const mealRow = (x) => ({ id: x.id, member_id: x.memberId, date: x.date, slot: x
 const fromMealRow = (r) => ({ id: r.id, memberId: r.member_id, date: String(r.date).slice(0, 10), slot: r.slot, name: r.name || "", amount: +r.amount || 1, unit: r.unit || "", kcal: +r.kcal || 0, carb: +r.carb || 0, protein: +r.protein || 0, fat: +r.fat || 0, sugar: r.sugar == null ? null : +r.sugar, foodId: r.food_id || null, ...recMeta(r) });
 const TABLES = [["members", memberRow], ["measurements", measRow], ["sessions", sessRow], ["exercises", exRow], ["meals", mealRow]];
 // 일정·패키지·요청·과제 (서버 함수와 직접 저장, 계산은 앱)
-const fromPkgRow = (r) => ({ id: r.id, trainerId: r.trainer_id, centerId: r.center_id || null, memberId: r.member_id, total: r.total, perDays: r.per_days, startsOn: String(r.starts_on).slice(0, 10), expiresOn: String(r.expires_on).slice(0, 10), note: r.note || "", productId: r.product_id || null, productName: r.product_name || "", price: r.price, createdAt: r.created_at });
+const fromPkgRow = (r) => ({ id: r.id, trainerId: r.trainer_id, centerId: r.center_id || null, memberId: r.member_id, total: r.total, perDays: r.per_days, startsOn: String(r.starts_on).slice(0, 10), expiresOn: String(r.expires_on).slice(0, 10), note: r.note || "", contractOn: !!r.contract_on, productId: r.product_id || null, productName: r.product_name || "", price: r.price, createdAt: r.created_at });
 const fromProdRow = (r) => ({ id: r.id, centerId: r.center_id, name: r.name || "", cat: r.category_id || "", total: r.total, days: r.valid_days, price: r.price, note: r.note || "", active: r.active !== false, share: r.share || "", shareN: r.share_count || "", createdAt: r.created_at });
 const fromSchRow = (r) => ({ id: r.id, trainerId: r.trainer_id, bookedBy: r.booked_by || null, memberId: r.member_id, kind: r.kind, at: new Date(r.starts_at), minutes: r.minutes, status: r.status, packageId: r.package_id, plan: r.plan || [], note: r.note || "", cancelReason: r.cancel_reason || "" });
 const fromReqRow = (r) => ({ id: r.id, kind: r.kind, memberId: r.member_id, trainerId: r.trainer_id, scheduleId: r.schedule_id, at: r.want_at ? new Date(r.want_at) : null, minutes: r.minutes, reason: r.reason || "", status: r.status, createdAt: r.created_at, decidedAt: r.decided_at });
 const fromAsRow = (r) => ({ id: r.id, trainerId: r.trainer_id, memberId: r.member_id, title: r.title || "", items: r.items || [], dueOn: String(r.due_on).slice(0, 10), note: r.note || "", doneAt: r.done_at ? new Date(r.done_at) : null, photos: r.photos || [], memberNote: r.member_note || "", self: !!r.self, createdAt: r.created_at });
 const tNameOf = (p) => (p && ((p.tprofile && p.tprofile.nickname) || p.display_name)) || "강사";
 
-async function fetchAll(sb, table, order = ["created_at", "id"]) {
+async function fetchAll(sb, table, order = ["created_at", "id"], cols = "*") {
   const out = [];
   for (let from = 0; ; from += 1000) {
-    let q = sb.from(table).select("*"); order.forEach((c) => { q = q.order(c); });
+    let q = sb.from(table).select(cols); order.forEach((c) => { q = q.order(c); });
     const { data, error } = await q.range(from, from + 999);
     if (error) throw error;
     out.push(...data);
@@ -1459,7 +1465,7 @@ async function fetchAll(sb, table, order = ["created_at", "id"]) {
 }
 async function loadServer(sb, user) {
   const ok = (r) => { if (r.error) throw r.error; return r.data || []; };
-  const [profs, mem, links, meas, sess, exs, pkgs, schs, reqs, asg, meals, cstaff0, cmem0, cents0, priv, notes, prods, pcats, perms, titles0] = await Promise.all([
+  const [profs, mem, links, meas, sess, exs, pkgs, schs, reqs, asg, meals, cstaff0, cmem0, cents0, priv, notes, prods, pcats, perms, titles0, pnotes, contracts] = await Promise.all([
     fetchAll(sb, "profiles", ["created_at", "id"]),
     fetchAll(sb, "members"), fetchAll(sb, "member_trainers", ["created_at", "member_id", "trainer_id"]), fetchAll(sb, "measurements"), fetchAll(sb, "sessions"), fetchAll(sb, "exercises"),
     fetchAll(sb, "packages"), fetchAll(sb, "schedules", ["starts_at", "id"]), fetchAll(sb, "requests"), fetchAll(sb, "assignments"), fetchAll(sb, "meals"),
@@ -1467,7 +1473,9 @@ async function loadServer(sb, user) {
     sb.from("centers").select("id,name,created_at").order("created_at").then(ok), sb.rpc("private_records").then(ok),
     sb.from("notifications").select("*").order("id", { ascending: false }).limit(100).then(ok),
     fetchAll(sb, "products"), fetchAll(sb, "product_categories"), sb.rpc("my_perms").then((r) => (r.error ? [] : r.data || [])), sb.from("center_titles").select("*").order("sort").order("created_at").then((r) => (r.error ? [] : r.data || [])),
+    fetchAll(sb, "package_notes", ["package_id"]), fetchAll(sb, "contracts", ["signed_at", "id"], "id,package_id,member_id,title,signed_at,voided_at"), // 직원 메모(회원에게는 안 옴) · 서명한 계약서 목록(내용과 서명 그림은 열 때 읽음)
   ]);
+  const noteOf = new Map(pnotes.map((r) => [r.package_id, r.note]));
   const meta = user.user_metadata || {};
   const p0 = profs.find((p) => p.id === user.id) || { id: user.id, display_name: meta.display_name || "", role: meta.role === "trainer" ? "trainer" : "member" };
   const master = !!p0.is_master;
@@ -1516,7 +1524,7 @@ async function loadServer(sb, user) {
     db: { server: true, sample: false, activeId: (members.find((m) => m.id === saved) || members.find((m) => m.mine) || members[0] || {}).id || null,
       members, measurements: meas.map(fromMeasRow).filter((x) => mids.has(x.memberId)), sessions: sess.map(fromSessRow).filter((x) => mids.has(x.memberId)), exercises: allEx.filter(inScope), meals: meals.map(fromMealRow).filter((x) => mids.has(x.memberId)),
       privates: priv.map((x) => ({ kind: x.kind, id: x.id, memberId: x.member_id, date: String(x.date).slice(0, 10), centerName: x.center_name || "" })),
-      packages: pkgs.map(fromPkgRow), products: prods.map(fromProdRow), prodCats: pcats.map((r) => ({ id: r.id, centerId: r.center_id, name: r.name || "" })), schedules: schs.map(fromSchRow), requests: reqs.map(fromReqRow), assignments: asg.map(fromAsRow) },
+      packages: pkgs.map((r) => fromPkgRow({ ...r, note: noteOf.get(r.id) || r.note })), contracts: contracts.map((r) => ({ id: r.id, packageId: r.package_id, memberId: r.member_id, title: r.title, signedAt: r.signed_at, voidedAt: r.voided_at })), products: prods.map(fromProdRow), prodCats: pcats.map((r) => ({ id: r.id, centerId: r.center_id, name: r.name || "" })), schedules: schs.map(fromSchRow), requests: reqs.map(fromReqRow), assignments: asg.map(fromAsRow) },
   };
 }
 function diffDB(a, b) {
@@ -2226,7 +2234,7 @@ function MemberTab({ d, onBack }) {
   const { m, meas, body } = d;
   const role = srv?.profile.role;
   // 보유 상품: 휴대폰은 맨 위, 넓은 화면은 오른쪽 열 맨 위 (왼쪽은 회원 정보)
-  const wide = useWide(), hold = srv && role === "trainer" && !m.mine && <div className="holdcard"><PackageCard m={m} />{may(srv, "lesson.view", m) && <PastPayCard m={m} />}</div>;
+  const wide = useWide(), hold = srv && role === "trainer" && !m.mine && <div className="holdcard"><PackageCard m={m} />{may(srv, "lesson.view", m) && <PastPayCard m={m} />}</div> || srv && role === "member" && m.mine && <div className="holdcard"><MyProducts m={m} /></div>;
   // 서버 규칙과 같게: 마스터, 아무와도 연결 없는 회원 본인, 앱 연결 전인 회원을 혼자 맡은 강사(센터 없는 회원) 또는 관리자(내 센터만 다니는 회원)
   const tids = m.trainerIds || [], cs = m.centers || [];
   const inMine = (id) => id === srv.user.id || srv.centerStaff.some((s) => s.id === id);
@@ -4557,18 +4565,205 @@ function LessonTab() {
   );
 }
 
+/* ───────── 계약서 · 자필 서명 ─────────
+   양식(contract_forms)은 센터마다 하나, 상품 관리 › 상품 생성에서 관리자가 적음. 상품 조건은 양식에 적지 않고 판매한 상품(packages)에서 자동으로 들어감.
+   서명 전에는 서버가 지금 조건으로 내용을 만들고(get_contract), 회원이 서명하면 그 내용이 그대로 굳음(contracts). 화면은 회원과 직원이 같은 ContractSheet를 씀 */
+const dotDate = (d) => String(d).slice(0, 10).replace(/-/g, ".");
+const kOf = (db, p) => (db.contracts || []).find((k) => k.packageId === p.id && !k.voidedAt) || null; // 지금 유효한 서명
+const needSign = (db, p) => p.contractOn && !kOf(db, p);
+const CONTRACT_INFO = [["name", "상호"], ["owner", "대표자"], ["bizNo", "사업자등록번호"], ["addr", "주소"], ["tel", "전화"]];
+// 처음 여는 양식의 초안. [ ]는 센터가 채워야 저장됨 (서버도 막음)
+const CONTRACT_DRAFT = `제1조 (계약 내용)
+센터는 회원에게 위 표의 상품을 제공하고, 회원은 표에 적힌 금액을 결제합니다.
+
+제2조 (이용 기간)
+수업은 종료일까지 쓸 수 있습니다. 종료일이 지나면 남은 횟수는 쓸 수 없으며, 기한을 늘리려면 종료일 전에 센터와 정해야 합니다.
+
+제3조 (예약 변경과 취소)
+수업을 바꾸거나 취소하려면 수업 시작 [ ]시간 전까지 알려야 합니다. 그 뒤에 취소하거나 알리지 않고 오지 않으면 1회를 이용한 것으로 봅니다.
+
+제4조 (이용 정지)
+회원이 질병, 부상, 출장 등으로 수업을 받을 수 없으면 최대 [ ]일까지 이용을 멈출 수 있고, 멈춘 만큼 종료일을 늘립니다.
+
+제5조 (중도 해지와 환급)
+1. 회원은 기간 중 언제든 계약을 해지할 수 있습니다.
+2. 회원 사정으로 해지하면 실제 결제 금액에서 이용한 횟수의 금액과 위약금(실제 결제 금액의 10%)을 빼고 돌려드립니다. 1회 금액은 실제 결제 금액을 전체 횟수로 나눈 금액입니다.
+3. 센터 사정으로 수업을 계속할 수 없으면 실제 결제 금액에서 이용한 횟수의 금액만 빼고, 실제 결제 금액의 10%를 더해 돌려드립니다.
+4. 환급금은 해지 사유가 생긴 날부터 3영업일 안에 돌려드립니다.
+
+제6조 (휴업과 폐업)
+센터가 휴업하거나 폐업하려면 예정일 14일 전까지 회원에게 알립니다.
+
+제7조 (건강과 안전)
+회원은 질병, 부상, 임신 등 운동에 영향을 주는 사항을 미리 알려야 합니다. 센터의 잘못으로 회원이 다치면 센터가 책임집니다.
+
+제8조 (그 밖의 사항)
+이 계약서에 없는 내용은 관계 법령과 공정거래위원회 표준약관에 따릅니다.`;
+
+function ContractDoc({ doc }) {
+  const c = doc.center || {}, m = doc.member || {}, p = doc.product || {};
+  const row = (k, v) => (v ? <tr><th>{k}</th><td>{v}</td></tr> : null);
+  return (
+    <div className="cdoc" id="k-doc">
+      <table><tbody>
+        {row("상품", p.name)}{row("수업 수", p.total + "회")}{row("기간", `${dotDate(p.startsOn)} ~ ${dotDate(p.expiresOn)}`)}
+        {row(p.share === "lesson" ? "결제 금액 (1인)" : "결제 금액", p.price == null ? "아직 정하지 않음" : won(p.price))}{row("공유", shareText(p))}{row("판매일", dotDate(doc.soldOn))}
+        {row("회원", [m.name, m.phone].filter(Boolean).join(" · "))}{row("센터", c.center)}{CONTRACT_INFO.map(([k, l]) => <React.Fragment key={k}>{row(l, c[k])}</React.Fragment>)}
+      </tbody></table>
+      <div className="ctext">{doc.body}</div>
+    </div>
+  );
+}
+/* 손가락·펜·마우스로 쓰는 서명 칸. 다 쓰면 흰 바탕에 검은 글씨 그림(PNG)으로 넘김 */
+function SignPad({ onChange }) {
+  const ref = useRef(null), st = useRef({ on: null, len: 0, x: 0, y: 0 }), [has, setHas] = useState(false);
+  const clear = () => { const c = ref.current, g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); st.current = { on: null, len: 0, x: 0, y: 0 }; setHas(false); onChange(null); };
+  useEffect(clear, []);
+  const at = (e) => { const c = ref.current, r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  const down = (e) => { if (st.current.on != null || e.button > 0) return; e.preventDefault(); try { ref.current.setPointerCapture(e.pointerId); } catch (x) {} const [x, y] = at(e); Object.assign(st.current, { on: e.pointerId, x, y }); setHas(true); };
+  const move = (e) => {
+    const s = st.current; if (s.on !== e.pointerId) return;
+    const g = ref.current.getContext("2d"), [x, y] = at(e); g.strokeStyle = "#111"; g.lineWidth = 5; g.lineCap = g.lineJoin = "round";
+    g.beginPath(); g.moveTo(s.x, s.y); g.lineTo(x, y); g.stroke(); s.len += Math.hypot(x - s.x, y - s.y); s.x = x; s.y = y;
+  };
+  const up = (e) => { const s = st.current; if (s.on !== e.pointerId) return; s.on = null; onChange(s.len > 120 ? ref.current.toDataURL("image/png") : null); }; // 점 하나만 찍은 것은 서명으로 안 봄
+  return (
+    <div className="signpad">
+      <canvas ref={ref} id="k-pad" width="900" height="360" aria-label="서명 칸" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+      {!has && <span className="signhint" aria-hidden="true">여기에 손가락으로 서명해 주세요</span>}
+      {has && <button type="button" className="textbtn sub" id="k-clear" onClick={clear}>다시 쓰기</button>}
+    </div>
+  );
+}
+// 서명한 뒤 상품에서 바뀐 것 (계약서는 그대로 두고 알려만 줌)
+function changedSince(doc, p) {
+  const q = doc.product || {}, out = [];
+  if (q.total !== p.total) out.push(`수업 수 ${p.total}회`);
+  if (q.startsOn !== p.startsOn) out.push(`시작일 ${dotDate(p.startsOn)}`);
+  if (q.expiresOn !== p.expiresOn) out.push(`종료일 ${dotDate(p.expiresOn)}`);
+  if (q.price !== p.price) out.push("금액 " + (p.price == null ? "미정" : won(p.price)));
+  return out;
+}
+/* 계약서 창. p: 상품(서명 전이면 필수), k: 서명한 계약서. 회원 본인이고 서명 전이면 아래에 서명 칸 */
+function ContractSheet({ p, k, mine, onVoid, onClose }) {
+  const { srv } = useStore();
+  const [v, setV] = useState(null), [err, setErr] = useState(""), [agree, setAgree] = useState(false), [sig, setSig] = useState(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), [n, setN] = useState(0);
+  useEffect(() => {
+    let live = true; setV(null); setErr("");
+    (k ? srv.sb.from("contracts").select("*").eq("id", k.id).single() : srv.sb.rpc("get_contract", { pid: p.id })).then(({ data, error }) => { if (!live) return; if (error) setErr(errMsg(error)); else setV(data); });
+    return () => { live = false; };
+  }, [n]);
+  const sign = async () => {
+    setBusy(true); const { error } = await srv.sb.rpc("sign_contract", { pid: p.id, seen: v.hash, sig });
+    if (error) { setBusy(false); alertMsg(errMsg(error)); if (/contract_changed/.test(error.message || "")) { setAgree(false); setSig(null); setN(n + 1); srv.reload(); } return; }
+    await srv.reload(); alertMsg("계약서에 서명했어요. 내 정보에서 언제든 다시 볼 수 있어요."); onClose();
+  };
+  const diff = k && p && !k.voidedAt && v ? changedSince(v.doc, p) : [];
+  return (
+    <Modal title="계약서" id="contract" wide onClose={onClose}>
+      {err ? <p className="small warn" id="k-err">{err}</p> : !v ? <p className="small muted">불러오는 중…</p> : <>
+        {k && k.voidedAt && <p className="small warn">{dotDate(iso(new Date(k.voidedAt)))}부터 쓰지 않는 예전 계약서예요.</p>}
+        <ContractDoc doc={v.doc} />
+        {diff.length > 0 && <p className="small warn" id="k-diff">서명한 뒤 상품이 바뀌었어요: {diff.join(", ")}</p>}
+        {k ? <div className="signed" id="k-signed"><span className="small muted">{dotDate(iso(new Date(v.signed_at)))} {hm(new Date(v.signed_at))} 자필 서명</span><img src={v.signature} alt={`${(v.doc.member || {}).name || "회원"} 회원의 서명`} /></div>
+          : v.doc.product.price == null ? <p className="small warn" id="k-noprice">{mine ? "센터가 결제 금액을 적으면 서명할 수 있어요." : "판매 가격을 적어야 회원이 서명할 수 있어요. 보유 상품의 ‘수정’에서 적어 주세요."}</p>
+          : !mine ? <p className="small muted" id="k-wait">아직 회원이 서명하지 않았어요. 회원 앱의 내 정보에서 서명해요.</p>
+          : <div className="signbox">
+            <label className="check"><input type="checkbox" id="k-agree" checked={agree} onChange={(e) => setAgree(e.target.checked)} /><span>계약 내용을 모두 확인했고 동의해요</span></label>
+            <SignPad key={n} onChange={setSig} />
+            <button className="btn wide" id="k-sign" disabled={busy || !agree || !sig} onClick={sign}>{busy ? "잠시만요…" : "서명하기"}</button>
+          </div>}
+        {onVoid && k && p && !k.voidedAt && (ask ? <div className="row wrap"><span className="small">지금 상품 조건으로 다시 서명을 요청해요. 이 계약서는 지난 계약서로 남아요.</span><button className="btn small" id="k-void-ok" disabled={busy} onClick={async () => { setBusy(true); const ok = await onVoid(k); setBusy(false); if (ok !== null) onClose(); }}>다시 요청</button><button className="btn ghost small" onClick={() => setAsk(false)}>취소</button></div>
+          : <button className="textbtn sub" id="k-void" onClick={() => setAsk(true)}>다시 서명 받기</button>)}
+      </>}
+    </Modal>
+  );
+}
+// 상품 한 줄의 계약서 단추 (회원·직원 같이 씀)
+const ContractBtn = ({ p, mine, onOpen }) => {
+  const { db } = useStore(), k = kOf(db, p);
+  if (!k && !p.contractOn) return null;
+  return <button type="button" className={"textbtn" + (k || !mine || p.price == null ? " sub" : "")} data-act="contract" onClick={() => onOpen({ p, k })}>{k ? "계약서 보기" : mine ? (p.price == null ? "계약서 보기 · 금액 확인 중" : "계약서 확인하고 서명") : "계약서 · 서명 전"}</button>;
+};
+// 지운 상품의 계약서와 다시 서명해서 안 쓰는 계약서
+function OldContracts({ mid, onOpen }) {
+  const { db } = useStore(), has = new Set((db.packages || []).map((p) => p.id));
+  const old = (db.contracts || []).filter((k) => k.memberId === mid && (k.voidedAt || !has.has(k.packageId)));
+  if (!old.length) return null;
+  return <div id="k-old"><p className="small muted">지난 계약서</p>{old.map((k) => <button key={k.id} type="button" className="textbtn sub oldk" onClick={() => onOpen({ k })}>{k.title} · {dotDate(iso(new Date(k.signedAt)))} 서명</button>)}</div>;
+}
+/* 상품 관리 › 상품 생성: 계약서 양식 */
+function ContractForm() {
+  const { srv } = useStore();
+  const [f, setF] = useState(null), [edit, setEdit] = useState(false), [busy, setBusy] = useState(false), [n, setN] = useState(0), ed = may(srv, "prod.edit");
+  useEffect(() => { let live = true; srv.sb.from("contract_forms").select("*").eq("center_id", srv.act).then(({ data, error }) => { if (!live) return; if (error) { setF({ bad: errMsg(error) }); return; } const r = (data || [])[0]; setF(r ? { saved: true, info: r.info || {}, body: r.body, active: r.active } : { info: {}, body: CONTRACT_DRAFT, active: true }); }); return () => { live = false; }; }, [n]);
+  const blanks = f && f.body ? (f.body.match(/\[\s*\]/g) || []).length : 0;
+  const save = async (x) => { setBusy(true); const ok = await runSrv(srv, () => srv.sb.rpc("save_contract_form", { c: srv.act, inf: x.info, txt: x.body, act: x.active })); setBusy(false); if (ok !== null) { alertMsg("계약서 양식을 저장했어요."); setEdit(false); setN(n + 1); } };
+  if (!f) return null;
+  return (
+    <Fold title="계약서 양식" sum={!f.saved ? "아직 없음" : f.active ? "사용 중" : "사용 안 함"}>
+      {f.bad ? <p className="small warn">{f.bad}</p> : !edit ? <>
+        <p className="small muted" id="cf-state">{!f.saved ? "양식을 저장하면 새로 파는 상품에 계약서가 붙고, 회원이 앱에서 확인하고 서명해요." : f.active ? "새로 파는 상품에 계약서가 붙어요. 이미 서명한 계약서는 양식을 고쳐도 바뀌지 않아요." : "새로 파는 상품에 계약서가 붙지 않아요. 이미 요청한 계약서는 서명할 수 있어요."}</p>
+        {ed && <span className="row nowrap textbtns"><button className="textbtn" id="cf-edit" onClick={() => setEdit(true)}>{f.saved ? "수정" : "초안 보고 만들기"}</button>{f.saved && <button className="textbtn sub" id="cf-active" disabled={busy} onClick={() => save({ ...f, active: !f.active })}>{f.active ? "사용 안 하기" : "다시 사용"}</button>}</span>}
+      </> : <div className="form" id="cf-form">
+        <p className="small muted">상품 이름, 수업 수, 기간, 결제 금액, 회원 이름은 계약서 맨 위에 자동으로 들어가요.</p>
+        <div className="form cols">{CONTRACT_INFO.map(([k, l]) => <Field key={k} label={l}><input id={"cf-" + k} maxLength={120} value={f.info[k] || ""} onChange={(e) => setF({ ...f, info: { ...f.info, [k]: e.target.value } })} /></Field>)}</div>
+        <Field label="계약 내용"><textarea id="cf-body" rows="18" maxLength={20000} value={f.body} onChange={(e) => setF({ ...f, body: e.target.value })} /></Field>
+        {!f.saved && <p className="small muted">초안은 예시예요. 센터 규정에 맞게 고치고, 쓰기 전에 전문가에게 확인받는 것을 권해요.</p>}
+        {blanks > 0 && <p className="small warn" id="cf-blank">[ ] 빈칸 {blanks}곳을 채워 주세요.</p>}
+        <div className="row"><button className="btn" id="cf-save" disabled={busy || blanks > 0 || !f.body.trim() || !(f.info.name || "").trim()} onClick={() => save({ ...f, active: true })}>저장하고 사용</button><button className="btn ghost small" onClick={() => { setEdit(false); setN(n + 1); }}>취소</button></div>
+      </div>}
+    </Fold>
+  );
+}
+
+/* 회원 본인 › 내 정보 맨 위: 내 상품 (보기만). 숫자는 직원의 보유 상품과 같은 pkgStats */
+const myPacks = (db, m) => (db.packages || []).filter((p) => p.memberId === m.id).map((p) => pkgStats(db, p)).sort((a, b) => b.startsOn.localeCompare(a.startsOn) || String(b.createdAt).localeCompare(String(a.createdAt)));
+const packLive = (p) => !p.expired && p.remain > 0;
+function MyProducts({ m }) {
+  const { db, srv } = useStore();
+  const all = myPacks(db, m), live = all.filter((p) => packLive(p) || needSign(db, p)), done = all.filter((p) => !live.includes(p));
+  const [open, setOpen] = useState(null), [old, setOld] = useState(false), many = new Set(all.map((p) => p.centerId)).size > 1;
+  useTabCmd("tempt-contract", (x) => { const p = (db.packages || []).find((q) => q.id === x.id); if (p && (p.contractOn || kOf(db, p))) setOpen({ p, k: kOf(db, p) }); });
+  const row = (p) => <li key={p.id} data-my={p.id}><span>
+    <b className="gold">{pkgName(p)}</b>{p.expired ? <span className="pill bad ml1">기한 만료</span> : !p.remain ? <span className="pill ml1">다 씀</span> : p.daysLeft <= 7 ? <span className="pill ml1">D-{p.daysLeft}</span> : null}
+    <span className="small pkg-dates">{dotDate(p.startsOn)} ~ {dotDate(p.expiresOn)}</span>
+    <span className="small muted">전체 {p.total}회 · 이용 {p.used}회{p.future ? ` · 예정 ${p.future}회` : ""}{p.price != null ? " · " + won(p.price) : ""}{many && srv.centerNames[p.centerId] ? " · " + srv.centerNames[p.centerId] : ""}</span></span>
+    <b className="nowrap myleft">{p.remain}회 남음</b><ContractBtn p={p} mine onOpen={setOpen} />
+  </li>;
+  return (
+    <Card title="내 상품">
+      {!all.length && <p className="small muted" id="my-empty">등록한 상품이 없어요. 센터에서 상품을 등록하면 여기에 보여요.</p>}
+      {live.length > 0 && <ul className="clist pkglist" id="my-list">{live.map(row)}</ul>}
+      {all.length > 0 && !live.length && <p className="small muted">지금 쓰는 상품이 없어요.</p>}
+      {done.length > 0 && <><button type="button" className="textbtn sub" id="my-done" aria-expanded={old} onClick={() => setOld(!old)}>{old ? "끝난 상품 접기" : `끝난 상품 ${done.length}개 보기`}</button>{old && <ul className="clist pkglist" id="my-done-list">{done.map(row)}</ul>}</>}
+      <OldContracts mid={m.id} onOpen={setOpen} />
+      {open && <ContractSheet {...open} mine onClose={() => setOpen(null)} />}
+    </Card>
+  );
+}
+/* 회원 홈의 한 줄: 먼저 끝나는 상품과 서명할 계약서. 누르면 내 정보 */
+function MyProductLine({ m, go }) {
+  const { db } = useStore(), all = myPacks(db, m), live = all.filter(packLive).sort((a, b) => a.expiresOn.localeCompare(b.expiresOn)), p = live[0], n = all.filter((x) => needSign(db, x) && x.price != null).length;
+  if (!p && !n) return null;
+  return <button type="button" className={"myline" + (n ? " todo" : "")} id="home-product" onClick={() => go("member")}>
+    <span>{p && <span className="ml-a"><b>{pkgName(p)}</b> {p.remain}회 남음 · {mdText(p.expiresOn)}까지{live.length > 1 ? ` 외 ${live.length - 1}개` : ""}</span>}{n > 0 && <span className="ml-b">서명할 계약서가 {n}개 있어요</span>}</span><i aria-hidden="true">›</i></button>;
+}
+
 /* 회원 정보 › 보유 상품: 판매한 상품, 남은 세션, 시작일·종료일 고치기 */
 function PackageCard({ m }) {
   const { db, srv } = useStore();
   const me = srv.user.id, st = poolStats(db, pkgSeen(db, srv, m.id), looseOf(db, m.id, (t) => t === me || srv.master || teachCenters(db, t, m.id).some((c) => srv.myCenters.some((x) => x.id === c))), me);
   const list = [...st.list].reverse(), late = st.expired ? st.remain : 0, { loose, canBook } = st;
-  const [sell, setSell] = useState(false), [busy, setBusy] = useState(false), [edit, setEdit] = useState(null), [ask, setAsk] = useState(null);
+  const [sell, setSell] = useState(false), [busy, setBusy] = useState(false), [edit, setEdit] = useState(null), [ask, setAsk] = useState(null), [kon, setKon] = useState(null);
   const see = (k) => may(srv, k, m);
   const set = (k) => (e) => setEdit({ ...edit, [k]: e.target.value });
   const good = edit && isInt(edit.total, 1, 500) && edit.startsOn && edit.expiresOn && edit.expiresOn >= edit.startsOn && priceOk(edit.price);
   // 종료일만 늘릴 때는 처음 계획한 소진 속도를 그대로 둠
   const save = async (p) => { setBusy(true); const plan = edit.startsOn !== p.startsOn || +edit.total !== p.total ? { per_days: perDaysOf(edit) } : {}; const ok = await runSrv(srv, () => srv.sb.from("packages").update({ starts_on: edit.startsOn, expires_on: edit.expiresOn, total: +edit.total, price: toPrice(edit.price), ...plan }).eq("id", p.id)); setBusy(false); if (ok) setEdit(null); };
   const del = async (p) => { setBusy(true); await runSrv(srv, () => srv.sb.from("packages").delete().eq("id", p.id)); setBusy(false); setAsk(null); };
+  const askSign = async (p) => { setBusy(true); const ok = await runSrv(srv, () => srv.sb.from("packages").update({ contract_on: true }).eq("id", p.id)); setBusy(false); if (ok) alertMsg(p.price == null ? "계약서를 붙였어요. 판매 가격을 적으면 회원에게 서명 요청이 가요." : "회원에게 서명을 요청했어요."); };
+  const voidK = (k) => runSrv(srv, () => srv.sb.rpc("void_contract", { kid: k.id }));
   return (
     <Card title="보유 상품" right={see("lesson.sell") && <AddText id="pkg-new" aria-label="상품 추가" onClick={() => setSell(true)} />}>
       {list.length ? <div className="kv3" id="pkg-sum">
@@ -4591,10 +4786,12 @@ function PackageCard({ m }) {
           <span>{p.productName && <b className="gold">{p.productName} </b>}<b>{p.total}회</b>{p.expired ? <span className="pill bad ml1">기한 만료</span> : p.daysLeft <= 7 ? <span className="pill ml1">D-{p.daysLeft}</span> : null}
             <span className="small pkg-dates">{p.startsOn.replace(/-/g, ".")} ~ {p.expiresOn.replace(/-/g, ".")}</span>
             <span className="small muted">소진 {p.used} · 남은 {p.remain}{p.price != null ? " · " + won(p.price) : ""}{p.trainerId !== me ? ` · 판매 ${staffNames(srv.centerStaff, [p.trainerId])} 강사` : ""}{p.note ? " · " + p.note : ""}</span></span>
-          {ask === p.id ? <span className="row wrap"><span className="small">이 상품을 회원 정보에서 지워요. 붙어 있던 일정은 남아요.</span><button className="btn danger small" disabled={busy} onClick={() => del(p)}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
+          {ask === p.id ? <span className="row wrap"><span className="small">이 상품을 회원 정보에서 지워요. 붙어 있던 일정{kOf(db, p) ? "과 서명한 계약서는" : "은"} 남아요.</span><button className="btn danger small" disabled={busy} onClick={() => del(p)}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
             : <span className="row nowrap">{see("lesson.edit") && pkgMine(srv, p) && <button className="btn ghost small" data-act="pkg-edit" onClick={() => { setAsk(null); setEdit({ id: p.id, total: p.total, startsOn: p.startsOn, expiresOn: p.expiresOn, price: p.price == null ? "" : p.price }); }}>{p.expired ? "기한 연장" : "수정"}</button>}{see("lesson.del") && pkgMine(srv, p) && <button className="x" aria-label="삭제" onClick={() => setAsk(p.id)}>×</button>}</span>}
+          {see("lesson.view") && <ContractBtn p={p} onOpen={setKon} />}{p.centerId && !p.contractOn && !kOf(db, p) && see("lesson.edit") && pkgMine(srv, p) && <button type="button" className="textbtn sub" data-act="ask-sign" disabled={busy} onClick={() => askSign(p)}>계약서 서명 요청</button>}
         </>}
       </li>)}</ul>}
+      {see("lesson.view") && <OldContracts mid={m.id} onOpen={setKon} />}
       {late > 0 && <p className="small warn" id="pkg-expired">종료일이 지났는데 세션이 {late}회 남아 있어요. 기한을 연장할지 정해 주세요.</p>}
       {loose > 0 && <p className="small muted">판매한 상품 밖에서 잡은 수업이 {loose}회 있어요.</p>}
       <div className="row wrap">
@@ -4602,6 +4799,7 @@ function PackageCard({ m }) {
         {see("asg.add") && <button className="btn ghost small" id="m-assign" onClick={() => window.dispatchEvent(new CustomEvent("tempt-go", { detail: { tab: "assign", assign: { memberId: m.id } } }))}>과제 주기</button>}
       </div>
       {sell && <SellSheet member={m} onClose={() => setSell(false)} />}
+      {kon && <ContractSheet {...kon} onVoid={kon.p && see("lesson.edit") && pkgMine(srv, kon.p) ? voidK : null} onClose={() => setKon(null)} />}
     </Card>
   );
 }
@@ -4867,10 +5065,10 @@ function TrainerProfileForm({ tid, locked: locked0, preview }) {
 
 /* ───────── 알림 ───────── */
 // 알림 종류: 서버의 kind에 일정 알림은 제목(새 … 일정 / 일정 변경 / 일정 취소)으로 예약·변경·취소를 나눔
-const NOTE_TYPES = { book: "예약", change: "일정 변경", cancel: "일정 취소", request: "일정 요청", task: "과제", link: "회원·강사 연결", billing: "구독", etc: "기타" };
+const NOTE_TYPES = { book: "예약", change: "일정 변경", cancel: "일정 취소", request: "일정 요청", task: "과제", link: "회원·강사 연결", contract: "계약서", billing: "구독", etc: "기타" };
 const noteType = (n) => (n.kind === "schedule" ? (n.title === "일정 취소" ? "cancel" : n.title === "일정 변경" ? "change" : "book")
-  : n.kind === "request" || n.kind === "decided" ? "request" : n.kind === "assignment" || n.kind === "submitted" ? "task" : n.kind === "link" || n.kind === "unlink" ? "link" : n.kind === "billing" ? "billing" : "etc");
-const NOTE_GO = { schedule: "일정 보기", decided: "일정 보기", request: "요청 보기", assignment: "과제 보기", submitted: "과제 보기", billing: "내 구독 보기" };
+  : n.kind === "request" || n.kind === "decided" ? "request" : n.kind === "assignment" || n.kind === "submitted" ? "task" : n.kind === "link" || n.kind === "unlink" ? "link" : n.kind === "billing" ? "billing" : n.kind === "contract" ? "contract" : "etc");
+const NOTE_GO = { schedule: "일정 보기", decided: "일정 보기", request: "요청 보기", assignment: "과제 보기", submitted: "과제 보기", billing: "내 구독 보기", contract: "계약서 보기" };
 // 지운 일정은 목록에 없으므로 알림 글의 날짜(MM.DD, 바뀌었으면 뒤쪽)로 그날을 엶. 해가 바뀌는 때는 알림 받은 날과 가까운 해로
 const noteDay = (n) => {
   const m = (n.body.match(/\d\d\.\d\d(?= \d\d:\d\d)/g) || []).pop(); if (!m) return null;
@@ -5301,6 +5499,7 @@ function ProductAdmin() {
         {groups.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}><h4>{g.name}</h4><ul className="mlist">{g.items.map(row)}</ul></div>)}
         {!list.length && !f && <p className="small muted">아직 상품이 없어요. 종목을 먼저 만들고 상품을 추가해 보세요.</p>}
       </Card>
+      <ContractForm />
     </>
   );
 }
@@ -6177,7 +6376,7 @@ const TOUR_STEPS = {
     ["workout", "운동", "‘기록하기’에서 헬스·필라테스·유산소를 적어요. 세트마다 무게·횟수와 RIR(몇 번 더 할 수 있었는지)을 적으면 1RM과 회복이 자동으로 계산돼요."],
     ["nutrition", "영양", "목표(다이어트·린매스업 등)에 맞는 하루 열량과 탄수화물·단백질·지방 양을 알려 줘요."],
     ["stats", "분석", "심박 존과 부위별 회복을 봐요. 회복은 신체 그림에 색으로 표시되고, 부위를 누르면 어디 근육인지 알려 줘요."],
-    ["member", "내 정보", "키·체중 같은 인바디 기록을 관리해요."],
+    ["member", "내 정보", "등록한 상품의 남은 횟수와 계약서를 보고, 키·체중 같은 인바디 기록을 관리해요."],
   ],
   trainer: [
     ["home", "홈", "오늘 수업, 재등록이 다가온 회원, 회원 기록 요약을 한눈에 봐요."],
@@ -6542,6 +6741,8 @@ function App() {
     else if ((n.kind === "assignment" || n.kind === "submitted") && !tabOk("assign")) alertMsg(offText("과제 보기"));
     else if (n.kind === "assignment" || n.kind === "submitted") { tabCmd("tempt-assign", n.ref && (db.assignments || []).some((a) => a.id === n.ref) ? { open: n.ref } : {}); go("assign"); }
     else if (n.kind === "billing") setAcct(true);
+    else if (n.kind === "contract" && role === "member") { tabCmd("tempt-contract", { id: n.ref }); go("member"); }
+    else if (n.kind === "contract") { if (n.ref && db.members.some((m) => m.id === n.ref)) ctx.openMember(n.ref); else go("member", "list"); }
     else if (n.kind === "link") { if (role === "member") go("trainers"); else if (n.ref && db.members.some((m) => m.id === n.ref)) ctx.openMember(n.ref); else go("member", "list"); }
   };
 
@@ -6603,7 +6804,7 @@ function App() {
       case "nutrition": return record(<NutritionTab d={d} go={go} />);
       case "stats": return record(<div className="stack"><Seg value={ana} options={ANA} onChange={setAna} />
         {ana === "recovery" ? <RecoveryTab d={d} /> : <HeartTab key={d.m.id} d={d} go={go} />}</div>);
-      default: return <div className="stack">{srv && <div className="duo"><TodayCard go={go} />{role === "trainer" && tabOk("usage") && <RenewHomeCard go={go} />}</div>}<Home d={d} go={go} /></div>;
+      default: return <div className="stack">{srv && <div className="duo"><TodayCard go={go} />{role === "trainer" && tabOk("usage") && <RenewHomeCard go={go} />}</div>}{srv && role === "member" && d.m.mine && <MyProductLine m={d.m} go={go} />}<Home d={d} go={go} /></div>;
     }
   };
   const hasNav = !locked && !(srv && srv.wantAdmin);
