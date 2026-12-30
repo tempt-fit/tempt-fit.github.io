@@ -20,7 +20,7 @@ def biz_table():
     rows = [("상호", "name"), ("대표자", "owner"), ("사업자등록번호", "regNo"), ("통신판매업 신고번호", "mailOrder"), ("주소", "addr"), ("전화", "tel"), ("이메일", "email")]
     return "<table class='biz'>" + "".join(f"<tr><th>{a}</th><td>{v(b)}</td></tr>" for a, b in rows if b != "tel" or BIZ["tel"]) + "</table>"
 
-FIXED = "2026년 12월 31일"   # 운영 회사 표시를 바로잡아 공개하는 날 (공개가 늦어지면 고치기)
+FIXED = "2026년 12월 30일"   # 운영 회사 표시를 바로잡아 공개하는 날 (공개가 늦어지면 고치기)
 FIX = f'''<p class="change"><b>운영 회사 표시를 바로잡았습니다 ({FIXED})</b><br>TEMPT PT 앱을 제공하는 회사는 {v('name')}입니다. 전에는 앱을 이용하는 센터인 템트 필라테스&amp;PT가 회사로 잘못 적혀 있었습니다. EXTRA</p>'''
 fix = lambda extra: FIX.replace("EXTRA", extra)
 
