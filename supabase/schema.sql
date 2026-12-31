@@ -1468,6 +1468,9 @@ create table if not exists public.packages (
   note text not null default '',
   created_at timestamptz not null default now()
 );
+-- 다른 프로그램에서 옮겨 온 수강권만: 처음 등록한 횟수(total은 옮길 때 남은 횟수)와 실제 판매일. 계약서와 회원 화면에 쓰고, 급여의 판매 금액에서는 뺌. 앱에서는 못 바꿈(owner_stamp)
+alter table public.packages add column if not exists first_total int check (first_total between 1 and 500);
+alter table public.packages add column if not exists sold_on date;
 create index if not exists packages_member_idx on public.packages(member_id, trainer_id);
 -- 센터 관리자는 자기 센터 회원과 자기 센터 직원 사이의 패키지를 대신 판매·수정·삭제할 수 있음 (마스터는 모두)
 create or replace function public.can_manage_package(mid text, tid uuid) returns boolean
@@ -1481,7 +1484,9 @@ begin
   if tg_op = 'INSERT' then
     if auth.uid() is not null and not public.can_manage_package(new.member_id, new.trainer_id) then new.trainer_id := auth.uid(); end if;
     new.created_at := now();
+    if auth.uid() is not null then new.first_total := null; new.sold_on := null; end if;
   else
+    if auth.uid() is not null then new.first_total := old.first_total; new.sold_on := old.sold_on; end if;
     new.trainer_id := old.trainer_id; new.created_at := old.created_at;
     if coalesce(current_setting('app.admin', true), '') <> '1' then new.member_id := old.member_id; end if;  -- 회원 기록을 합칠 때(claim_member)는 옮겨져야 함
   end if;
@@ -3248,7 +3253,7 @@ end $$;
 
 -- 급여 계산 (한 곳에서만): 관리자의 직원 급여(staff_pay_calc)와 강사 본인의 이번 달 급여(my_pay)가 같이 씀. 금액은 저장하지 않음
 -- 수업: 취소를 뺀 그 센터 회원의 수업(보강 제외). 같은 시각에 시작한 수업은 한 수업, 인원은 같은 시각 회원 수와 상품의 레슨 공유 인원 중 큰 쪽, 4명부터 그룹
--- 체험: 상품이나 종목 이름에 '체험'이 있는 것. 판매: 그 달에 판매한 이 강사의 상품. all_month면 아직 안 끝난 예정 수업까지
+-- 체험: 상품이나 종목 이름에 '체험'이 있는 것. 판매: 그 달에 판매한 이 강사의 상품(옮겨 온 수강권은 뺌). all_month면 아직 안 끝난 예정 수업까지
 alter table public.staff_info add column if not exists show_pay boolean not null default false;   -- 강사 본인에게 급여를 보일지 (관리자가 정함)
 create or replace function public.pay_cfg(c uuid, tid uuid) returns jsonb
 language sql stable security definer set search_path = public as $$
@@ -3277,7 +3282,7 @@ begin
   select coalesce(jsonb_agg(jsonb_build_object('label', label, 'pay', pay, 'n', n) order by label), '[]'::jsonb), coalesce(sum(n), 0), coalesce(sum(n * pay), 0) into ls, cnt, fee from r;
   select coalesce(sum(p.price), 0), count(*) filter (where p.price is null) into sales, noprice
     from public.packages p left join public.products g on g.id = p.product_id
-    where p.trainer_id = tid and to_char(p.created_at at time zone 'Asia/Seoul', 'YYYY-MM') = ym
+    where p.trainer_id = tid and p.sold_on is null and to_char(p.created_at at time zone 'Asia/Seoul', 'YYYY-MM') = ym
       and exists (select 1 from public.center_members m where m.center_id = c and m.member_id = p.member_id)
       and (k#>>'{inc,on}' = 'all' or (g.share is not distinct from 'lesson' and g.share_count > 3) = (k#>>'{inc,on}' = 'group'));
   if k#>>'{inc,how}' <> '' and sales > (k#>>'{inc,min}')::numeric then
@@ -3509,13 +3514,14 @@ begin
   return o;
 end $$;
 -- 상품 횟수에 기준을 대입한 값. 스튜디오메이트에서 옮긴 수강권은 total이 남은 횟수라, 메모에 적힌 처음 횟수(전체 N회)로 계산하고 그 횟수를 of로 같이 줌
-create or replace function public.contract_terms(r jsonb, total int, note text) returns jsonb
+drop function if exists public.contract_terms(jsonb, int, text);
+create or replace function public.contract_terms(r jsonb, total int, first_total int) returns jsonb
 language sql immutable set search_path = public as $$
   select case when r = '{}'::jsonb then r else jsonb_build_object('terms', jsonb_strip_nulls(jsonb_build_object(
     'cancel', case when r ? 'cancelPct' then n * (r->>'cancelPct')::int / 100 end,
     'hold', case when r ? 'hold' then coalesce((select (x->>1)::int from jsonb_array_elements(r->'hold') x where (x->>0)::int <= n order by (x->>0)::int desc limit 1), 0) end,
     'of', case when n <> total then n end))) end
-  from (select coalesce(substring(note from '^스튜디오메이트 .* · 전체 (\d{1,4})회 중 \d+회 남음')::int, total) n) t;
+  from (select coalesce(first_total, total) n) t;
 $$;
 drop function if exists public.save_contract_form(uuid, jsonb, text, boolean);
 create or replace function public.save_contract_form(c uuid, inf jsonb, txt text, act boolean, rul jsonb default null) returns void
@@ -3571,8 +3577,8 @@ create or replace function public.contract_doc(pid text) returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('center', f.info || jsonb_build_object('center', c.name), 'body', f.body,
     'member', jsonb_build_object('name', m.name, 'phone', coalesce(m.data->>'phone', '')),
-    'product', jsonb_build_object('name', coalesce(nullif(p.product_name, ''), p.total || '회 수업'), 'total', p.total, 'startsOn', p.starts_on, 'expiresOn', p.expires_on, 'price', p.price,
-      'share', coalesce(g.share, ''), 'shareN', g.share_count), 'soldOn', (p.created_at at time zone 'Asia/Seoul')::date) || public.contract_terms(f.rules, p.total, (select x.note from public.package_notes x where x.package_id = p.id))
+    'product', jsonb_build_object('name', coalesce(nullif(p.product_name, ''), p.total || '회 수업'), 'total', p.total, 'firstTotal', p.first_total, 'startsOn', p.starts_on, 'expiresOn', p.expires_on, 'price', p.price,
+      'share', coalesce(g.share, ''), 'shareN', g.share_count), 'soldOn', coalesce(p.sold_on, (p.created_at at time zone 'Asia/Seoul')::date)) || public.contract_terms(f.rules, p.total, p.first_total)
   from public.packages p join public.contract_forms f on f.center_id = p.center_id join public.centers c on c.id = p.center_id join public.members m on m.id = p.member_id left join public.products g on g.id = p.product_id
   where p.id = pid;
 $$;
@@ -3631,7 +3637,7 @@ begin
   if p.price is not null then perform public.ask_sign(p); end if;
 end $$;
 do $$ declare f text; begin
-  foreach f in array array['package_note_move()', 'package_contract()', 'package_ask_sign()', 'ask_sign(public.packages)', 'contract_doc(text)', 'clean_rules(jsonb)', 'contract_terms(jsonb, int, text)'] loop
+  foreach f in array array['package_note_move()', 'package_contract()', 'package_ask_sign()', 'ask_sign(public.packages)', 'contract_doc(text)', 'clean_rules(jsonb)', 'contract_terms(jsonb, int, int)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   foreach f in array array['save_contract_form(uuid, jsonb, text, boolean, jsonb)', 'get_contract(text)', 'sign_contract(text, text, text)', 'void_contract(uuid)'] loop

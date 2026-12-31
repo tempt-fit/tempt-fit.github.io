@@ -1447,7 +1447,7 @@ const mealRow = (x) => ({ id: x.id, member_id: x.memberId, date: x.date, slot: x
 const fromMealRow = (r) => ({ id: r.id, memberId: r.member_id, date: String(r.date).slice(0, 10), slot: r.slot, name: r.name || "", amount: +r.amount || 1, unit: r.unit || "", kcal: +r.kcal || 0, carb: +r.carb || 0, protein: +r.protein || 0, fat: +r.fat || 0, sugar: r.sugar == null ? null : +r.sugar, foodId: r.food_id || null, ...recMeta(r) });
 const TABLES = [["members", memberRow], ["measurements", measRow], ["sessions", sessRow], ["exercises", exRow], ["meals", mealRow]];
 // 일정·패키지·요청·과제 (서버 함수와 직접 저장, 계산은 앱)
-const fromPkgRow = (r) => ({ id: r.id, trainerId: r.trainer_id, centerId: r.center_id || null, memberId: r.member_id, total: r.total, perDays: r.per_days, startsOn: String(r.starts_on).slice(0, 10), expiresOn: String(r.expires_on).slice(0, 10), note: r.note || "", contractOn: !!r.contract_on, productId: r.product_id || null, productName: r.product_name || "", price: r.price, createdAt: r.created_at });
+const fromPkgRow = (r) => ({ id: r.id, trainerId: r.trainer_id, centerId: r.center_id || null, memberId: r.member_id, total: r.total, perDays: r.per_days, startsOn: String(r.starts_on).slice(0, 10), expiresOn: String(r.expires_on).slice(0, 10), note: r.note || "", contractOn: !!r.contract_on, productId: r.product_id || null, productName: r.product_name || "", price: r.price, firstTotal: r.first_total || null, createdAt: r.created_at });
 const fromProdRow = (r) => ({ id: r.id, centerId: r.center_id, name: r.name || "", cat: r.category_id || "", total: r.total, days: r.valid_days, price: r.price, note: r.note || "", active: r.active !== false, share: r.share || "", shareN: r.share_count || "", createdAt: r.created_at });
 const fromSchRow = (r) => ({ id: r.id, trainerId: r.trainer_id, bookedBy: r.booked_by || null, memberId: r.member_id, kind: r.kind, at: new Date(r.starts_at), minutes: r.minutes, status: r.status, packageId: r.package_id, plan: r.plan || [], note: r.note || "", cancelReason: r.cancel_reason || "" });
 const fromReqRow = (r) => ({ id: r.id, kind: r.kind, memberId: r.member_id, trainerId: r.trainer_id, scheduleId: r.schedule_id, at: r.want_at ? new Date(r.want_at) : null, minutes: r.minutes, reason: r.reason || "", status: r.status, createdAt: r.created_at, decidedAt: r.decided_at });
@@ -4615,13 +4615,15 @@ const ContractText = ({ text }) => <div className="ctext">{String(text || "").sp
   const parts = l.split(/==([^=]+)==/).map((x, j) => (j % 2 ? <mark key={j}>{x}</mark> : x)), sub = /^\s+/.test(l);
   return <div key={i} className={!l.trim() ? "gap" : /^(제\d+조|\d+\. [^.]{1,20}$)/.test(l) ? "h" : sub ? "sub" : undefined}>{parts}</div>;
 })}</div>;
+// 다른 프로그램에서 옮겨 온 수강권: total은 옮길 때 남은 횟수라 처음 등록한 횟수를 같이 보여 줌
+const movedPkg = (p) => !!p.firstTotal && p.firstTotal !== p.total;
 function ContractDoc({ doc }) {
   const c = doc.center || {}, m = doc.member || {}, p = doc.product || {}, t = doc.terms || {}, of = t.of ? <> (처음 등록한 {t.of}회 기준)</> : null;
   const row = (k, v) => (v ? <tr><th>{k}</th><td>{v}</td></tr> : null);
   return (
     <div className="cdoc" id="k-doc">
       <table><tbody>
-        {row("상품", p.name)}{row("수업 수", p.total + "회")}{row("기간", `${dotDate(p.startsOn)} ~ ${dotDate(p.expiresOn)}`)}
+        {row("상품", p.name)}{row("수업 수", movedPkg(p) ? `${p.firstTotal}회 (옮길 때 ${p.total}회 남음)` : p.total + "회")}{row("기간", `${dotDate(p.startsOn)} ~ ${dotDate(p.expiresOn)}`)}
         {row(p.share === "lesson" ? "결제 금액 (1인)" : "결제 금액", p.price == null ? "아직 정하지 않음" : won(p.price))}{t.cancel != null && row("취소·변경", <><mark>{t.cancel ? `최대 ${t.cancel}회` : "없음"}</mark>{of}</>)}{t.hold != null && row("홀딩", <><mark>{t.hold ? `최대 ${t.hold}일` : "없음"}</mark>{of}</>)}{row("공유", shareText(p))}{row("판매일", dotDate(doc.soldOn))}
         {row("회원", [m.name, m.phone].filter(Boolean).join(" · "))}{row("센터", c.center)}{CONTRACT_INFO.map(([k, l]) => <React.Fragment key={k}>{row(l, c[k])}</React.Fragment>)}
       </tbody></table>
@@ -4759,7 +4761,7 @@ function MyProducts({ m }) {
   const row = (p) => <li key={p.id} data-my={p.id}><span>
     <b className="gold">{pkgName(p)}</b>{p.expired ? <span className="pill bad ml1">기한 만료</span> : !p.remain ? <span className="pill ml1">다 씀</span> : p.daysLeft <= 7 ? <span className="pill ml1">D-{p.daysLeft}</span> : null}
     <span className="small pkg-dates">{dotDate(p.startsOn)} ~ {dotDate(p.expiresOn)}</span>
-    <span className="small muted">전체 {p.total}회 · 이용 {p.used}회{p.future ? ` · 예정 ${p.future}회` : ""}{p.price != null ? " · " + won(p.price) : ""}{many && srv.centerNames[p.centerId] ? " · " + srv.centerNames[p.centerId] : ""}</span></span>
+    <span className="small muted">{movedPkg(p) ? `처음 ${p.firstTotal}회 중 옮길 때 ${p.total}회 남음` : `전체 ${p.total}회`} · 이용 {p.used}회{p.future ? ` · 예정 ${p.future}회` : ""}{p.price != null ? " · " + won(p.price) : ""}{many && srv.centerNames[p.centerId] ? " · " + srv.centerNames[p.centerId] : ""}</span></span>
     <b className="nowrap myleft">{p.remain}회 남음</b><ContractBtn p={p} mine onOpen={setOpen} />
   </li>;
   return (
