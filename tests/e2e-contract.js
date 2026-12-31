@@ -34,13 +34,13 @@ const cnt = async (s, a) => (await q(s, a))[0].n;
   await q("update members set name='김하늘', data = data || '{\"phone\":\"010-0000-0000\"}' where id='m1'");
   await q("insert into packages(id, trainer_id, member_id, total, starts_on, expires_on, price, note) values ('old',$1,'m1',10,current_date - 100,current_date - 40,600000,'직원메모비밀'),('now',$1,'m1',22,current_date - 10,current_date + 30,1400000,'스튜디오메이트 Private Lesson 33회 · 전체 33회 중 22회 남음 (12/30 기준)')", [ID.trA]);
   await q("insert into schedules(id, member_id, trainer_id, starts_at, minutes, package_id) values ('u1','m1',$1, now() - interval '3 days', 50, 'now'),('u2','m1',$1, now() + interval '3 days', 50, 'now')", [ID.trA]);
-  await q("do $$ begin perform set_config('app.admin','1',true); update packages set product_name='Private Lesson 33회' where id='now'; end $$");
+  await q("do $$ begin perform set_config('app.admin','1',true); update packages set product_name='Private Lesson 33회', first_total=33, sold_on='2026-08-28' where id='now'; end $$");
   const b = await chromium.launch(), [M, T, A] = [await login(b, "mem"), await login(b, "trA"), await login(b, "adminA")];
   const fresh = async (p) => { await p.reload(); await p.waitForSelector("nav.nav"); await wait(400); };
   // 회원: 홈 한 줄 → 내 정보 맨 위
   ok(/21회 남음/.test(await M.textContent("#home-product")) && !/서명할/.test(await M.textContent("#home-product")), "홈: 먼저 끝나는 상품 한 줄 " + await M.textContent("#home-product"));
   await M.click("#home-product"); await M.waitForSelector("#my-list"); ok((await M.locator("#sub-member .card").first().textContent()).startsWith("내 상품"), "내 정보 맨 위에 내 상품");
-  const t = await M.textContent("#my-list"); ok(/전체 22회 · 이용 1회 · 예정 1회 · 1,400,000원/.test(t) && /21회 남음/.test(t) && !/old/.test(t), "남은 횟수·기간·결제 금액 " + t);
+  const t = await M.textContent("#my-list"); ok(/처음 33회 중 옮길 때 22회 남음 · 이용 1회 · 예정 1회 · 1,400,000원/.test(t) && /21회 남음/.test(t) && !/old/.test(t), "남은 횟수·기간·결제 금액 " + t);
   ok(!(await M.$("#my-done-list")), "끝난 상품은 접혀 있음"); await M.click("#my-done"); ok(/600,000원/.test(await M.textContent("#my-done-list")) && /기한 만료/.test(await M.textContent("#my-done-list")), "누르면 끝난 상품도 보임");
   ok(!/직원메모비밀|스튜디오메이트/.test(await M.innerText("#root")) && !(await M.$("#my-list input, #my-list .x")), "회원은 보기만, 직원 메모는 안 보임"); ok(await fits(M), "가로로 안 넘침");
   await T.tab("member"); await T.click('.mlrow[data-member="김하늘"] .minfo'); await T.waitForSelector("#pkg-list"); ok(/직원메모비밀/.test(await T.textContent("#pkg-list")), "강사에게는 메모가 보임"); ok(!!(await T.$('[data-act="ask-sign"]')), "강사: 서명 요청 단추");
@@ -56,7 +56,7 @@ const cnt = async (s, a) => (await q(s, a))[0].n;
   await T.locator('#pkg-list li', { hasText: "11회" }).locator('[data-act="contract"]').click(); await T.waitForSelector("#k-noprice"); ok(!(await T.$("#k-pad")), "직원에게는 서명 칸이 없음"); await T.keyboard.press("Escape");
   // 회원: 알림 → 계약서 → 서명
   await fresh(M); await M.tab("home"); ok(/서명할 계약서가 1개/.test(await M.textContent("#home-product")), "홈에 서명 안내 (가격 미정은 빼고)"); await shot(M, "home");
-  await M.click("#bell"); await M.click('[data-kind="contract"] [data-act="go"]'); await M.waitForSelector("#k-doc"); const d = await M.textContent("#k-doc"); ok(/1,400,000원/.test(d) && /김하늘/.test(d) && /템트 필라테스&PT/.test(d) && /제5조/.test(d) && /Private Lesson 33회/.test(d) && !/메모비밀/.test(d), "알림을 누르면 계약서, 실제 조건이 들어감"); ok(/최대 16회 \(처음 등록한 33회 기준\)/.test(d) && /최대 14일/.test(d) && !/==/.test(d) && (await M.$$("#k-doc mark")).length === 3 && /강조된/.test(await M.innerText("#contract .check")), "횟수에 맞는 취소·홀딩 기준과 강조"); await shot(M, "contract-top");
+  await M.click("#bell"); await M.click('[data-kind="contract"] [data-act="go"]'); await M.waitForSelector("#k-doc"); const d = await M.textContent("#k-doc"); ok(/1,400,000원/.test(d) && /김하늘/.test(d) && /템트 필라테스&PT/.test(d) && /제5조/.test(d) && /Private Lesson 33회/.test(d) && !/메모비밀/.test(d), "알림을 누르면 계약서, 실제 조건이 들어감"); ok(/최대 16회 \(처음 등록한 33회 기준\)/.test(d) && /최대 14일/.test(d) && !/==/.test(d) && (await M.$$("#k-doc mark")).length === 3 && /강조된/.test(await M.innerText("#contract .check")), "횟수에 맞는 취소·홀딩 기준과 강조"); ok(/33회 \(옮길 때 22회 남음\)/.test(d) && /2026\.0?8\.28/.test(d), "옮긴 수강권은 처음 횟수와 실제 판매일"); await shot(M, "contract-top");
   ok(await M.isDisabled("#k-sign"), "확인·서명 전에는 못 누름"); await M.check("#k-agree"); ok(await M.isDisabled("#k-sign"), "서명 없이 못 누름"); { const r = await (await M.$("#k-pad")).boundingBox(); await M.mouse.click(r.x + 30, r.y + 30); ok(await M.isDisabled("#k-sign"), "점 하나는 서명이 아님"); await M.click("#k-clear"); }
   await draw(M); ok(!(await M.isDisabled("#k-sign")), "동의와 서명 뒤 누를 수 있음"); ok(await fits(M), "계약서가 안 넘침"); await shot(M, "sign");
   await q("update packages set price = 1300000 where id='now'"); await M.click("#k-sign"); await wait(500); ok((await cnt("select count(*)::int n from contracts")) === 0 && /1,300,000원/.test(await M.textContent("#k-doc")) && !(await M.isChecked("#k-agree")), "보는 사이 금액이 바뀌면 새 내용을 다시 보여 주고 다시 동의");
