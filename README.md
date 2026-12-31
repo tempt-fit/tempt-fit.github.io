@@ -46,12 +46,15 @@
 
 그 뒤의 서버 변경은 `supabase/schema.sql`만 다시 실행합니다.
 
+## 로그인 메일
+비밀번호 재설정 메일의 링크는 `https://tempt-fit.github.io/`로 돌아와 새 비밀번호 화면(`NewPassword`)이 열립니다. Supabase → Authentication → Emails → SMTP를 켜야 회원에게 메일이 갑니다(기본 메일은 조직 구성원에게만 감).
+
 ## 시험
 로컬 PostgreSQL(localhost, postgres/pg)과 Playwright가 필요합니다. 실제 서버에는 연결하지 않습니다.
 ```
 PGPASSWORD=pg python3 tests/server.py                # 옛 서버 → 올리기 → 계정별 권한
 TZ=Asia/Seoul node tests/e2e-center.js               # 위 DB로 센터·관리자·마스터 화면
-TZ=Asia/Seoul node tests/e2e-{fit,billing,store,social,back}.js
+TZ=Asia/Seoul node tests/e2e-{fit,billing,store,social,back,login}.js
 ```
 상단 메뉴·알림(`e2e-top.js`)과 직원 급여·순서(`e2e-pay.js`), 탭별 권한(`e2e-perm.js`)은 예시 수업을 넣으므로 `server.py` 직후 `createdb -T tempt_test tempt_top`(급여는 `tempt_pay`, 권한은 `tempt_perm`)으로 복사한 DB를 씁니다.
 

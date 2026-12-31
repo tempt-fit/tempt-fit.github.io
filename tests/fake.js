@@ -135,6 +135,7 @@ async function handle(method, url, headers, bodyText, bodyBuf) {
       if (!uu || uu.password !== body.password) return [400, { error: "invalid_grant", error_description: "Invalid login credentials", code: 400, error_code: "invalid_credentials", msg: "Invalid login credentials" }];
       return [200, sessionFor(uu, body.email)];
     }
+    if (p === "/auth/v1/recover") return /^blocked/.test(body.email) ? [400, { code: 400, error_code: "email_address_not_authorized", msg: `Email address "${body.email}" cannot be used as it is not authorized` }] : [200, {}];
     if (p === "/auth/v1/logout") return [204, null];
     if (p === "/auth/v1/user" && method === "PUT") { // 비밀번호·이메일 바꾸기. 새 이메일은 social.confirm()으로 메일 링크를 눌러야 바뀜
       const hit = byId(tokenUser(headers)); if (!hit) return [401, { msg: "no" }];
