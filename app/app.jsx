@@ -2123,6 +2123,8 @@ function Spark({ data, h = 44, unit = "" }) {
     </svg>
   );
 }
+// 회복 %: 다 되기 전에는 반올림으로 100%가 되지 않게 99%까지만
+const pct100 = (x) => (x >= 1 ? 100 : Math.min(99, Math.round(x * 100)));
 function Bar({ pct, color }) { return <div className="bar"><i style={{ width: `${Math.min(100, Math.max(0, pct * 100))}%`, background: color || "var(--accent)" }} /></div>; }
 const ZCOL = ["var(--z1)", "var(--z2)", "var(--z3)", "var(--z4)", "var(--z5)"];
 
@@ -2147,7 +2149,7 @@ function Home({ d, go }) {
       </div>
 
       <div className="grid2">
-        {see("meal.view") && <Card title="오늘 목표 섭취" onClick={() => go("nutrition")} right={<span className="chip">{energy ? (energy.method === "katch" ? <Term k="katch">Katch-McArdle</Term> : <Term k="mifflin">Mifflin</Term>) : ""}</span>}>
+        {see("meal.view") && <Card title="오늘 목표 섭취" onClick={() => go("nutrition")} right={energy && <span className="chip">{energy.method === "katch" ? <Term k="katch">Katch-McArdle</Term> : <Term k="mifflin">Mifflin</Term>}</span>}>
           {energy ? <>
             <p className="big">{fmt(energy.target)}<small> kcal</small></p>
             <div className="macro-row"><span>단 {fmt(energy.protein)}g</span><span>탄 {fmt(energy.carb)}g</span><span>지 {fmt(energy.fat)}g</span></div>
@@ -2167,13 +2169,13 @@ function Home({ d, go }) {
       {see("stats.view") && <Card title="부위별 회복 상태" onClick={() => go("recovery")} right={<span className="muted small">운동 가능 {ready.length}/{Object.keys(MUSCLES).length}</span>}>
         <div className="chips">
           {ready.map((k) => <span key={k} className="chip ok">{MUSCLES[k].name}</span>)}
-          {resting.map((k) => <span key={k} className="chip wait">{MUSCLES[k].name} {Math.round(recovery[k].pct * 100)}%</span>)}
+          {resting.map((k) => <span key={k} className="chip wait">{MUSCLES[k].name} {pct100(recovery[k].pct)}%</span>)}
         </div>
         {lowVol.length > 0 && <p className="small muted" style={{ marginTop: 10 }}>이번 주 10세트 미만: {lowVol.join(", ")}</p>}
       </Card>}
 
       </div><div className="pcol">
-      {see("stats.view") && <Card title="심박 존" onClick={() => go("heart")} right={<span className="muted small">최대 {d.hrMax} bpm</span>}>
+      {see("stats.view") && <Card title="심박 존" onClick={() => go("heart")} right={d.hrMax ? <span className="muted small">최대 {d.hrMax} bpm</span> : null}>
         <div className="zstrip">{zones.map((z) => <div key={z.z} style={{ background: ZCOL[z.z - 1] }}><b>Z{z.z}</b><span>{z.from}–{z.to}</span></div>)}</div>
         <p className="small muted" style={{ marginTop: 10 }}>이번 주 유산소 {cardioWeek}분 · 템플릿 「{tpl.name}」 목표 <span className="nw">{tpl.total[0]}–{tpl.total[1]}분</span></p>
         <Bar pct={cardioWeek / tpl.total[0]} />
@@ -3399,7 +3401,7 @@ function RecoveryTab({ d }) {
             const r = recovery[k]; const pct = r ? r.pct : 1; const st = pct >= 1 ? "ok" : pct >= 0.7 ? "mid" : "low";
             return (
               <div key={k} className={"rcell " + st}>
-                <div className="row between"><b><Term k={"mu_" + k}>{mu.name}</Term></b><span className="num small">{Math.round(pct * 100)}%</span></div>
+                <div className="row between"><b><Term k={"mu_" + k}>{mu.name}</Term></b><span className="num small">{pct100(pct)}%</span></div>
                 <Bar pct={pct} color={st === "ok" ? "var(--ok-fill)" : st === "mid" ? "var(--z3)" : "var(--z5)"} />
                 <p className="small muted rsub">{r ? (pct >= 1 ? <><span>준비됨</span><span>마지막 {r.last.slice(5).replace("-", "/")}</span></> : <><span>{fmtT(r.readyAt)} 이후</span><span>회복 {r.need}시간</span></>) : "최근 기록 없음"}</p>
               </div>
@@ -3610,9 +3612,14 @@ function useRenewals() {
   const { db, srv } = useStore();
   return useMemo(() => {
     const tid = srv.user.id;
+    // 마스터: 보고 있는 센터 전체. 담당 강사가 있거나 상품이 있는 회원 (상품은 같은 센터면 누가 수업해도 함께 셈)
+    if (srv.master) return db.members.filter((m) => !m.mine && isMyMember(srv, m)).map((m) => {
+      const pk = (db.packages || []).filter((p) => p.memberId === m.id).sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0], t = pk ? pk.trainerId : (m.trainerIds || [])[0];
+      return t && { m, ...renewalOf(db, t, m.id) };
+    }).filter(Boolean);
     // 관리자는 담당이 아니어도 직접 상품을 판매한 회원까지
     return db.members.filter((m) => !m.mine && ((m.trainerIds || []).includes(tid) || (isMyMember(srv, m) && (db.packages || []).some((p) => p.trainerId === tid && p.memberId === m.id)))).map((m) => ({ m, ...renewalOf(db, tid, m.id) }));
-  }, [db.members, db.packages, db.schedules]);
+  }, [db.members, db.packages, db.schedules, srv.master, srv.act]);
 }
 const RB_NAME = { now: "지금 필요", this: "이번 달", next: "다음 달", later: "여유", none: "수업 없음" };
 const PACE_TAG = { fast: "빠름", ok: "알맞음", slow: "느림", none: "최근 수업 없음" };
@@ -4074,12 +4081,13 @@ function MonthGrid({ ym, sch, asg, onDay, pick, picked }) {
   );
 }
 
-/* 수업할 강사: 관리자가 이 회원의 담당 강사 중에서 고름 (서버 can_book_for와 같은 규칙). 강사는 늘 자기 수업. 내가 담당이면 처음엔 나, 아니면 첫 담당 강사 */
+/* 수업할 강사: 관리자가 이 회원의 담당 강사 중에서 고름 (서버 can_book_for와 같은 규칙). 강사는 늘 자기 수업. 내가 담당이면 처음엔 나, 아니면 첫 담당 강사.
+   마스터는 관리용 계정이라 본인이 담당인 회원이 아니면 목록에서 뺌 */
 function teachersOf(srv, m) {
   const me = srv.user.id, linked = m ? m.trainerIds || [] : [];
   const ts = (m ? m.links || [] : []).filter((l) => l.t !== me && l.c && srv.myCenters.some((c) => c.role === "admin" && c.id === l.c)).map((l) => l.t);
   const at = (id) => { const i = srv.centerStaff.findIndex((s) => s.id === id); return i < 0 ? 1e9 : i; };
-  return linked.includes(me) || !ts.length ? [me, ...ts.sort((a, b) => at(a) - at(b))] : [...ts.sort((a, b) => at(a) - at(b)), me];
+  return linked.includes(me) || !ts.length ? [me, ...ts.sort((a, b) => at(a) - at(b))] : [...ts.sort((a, b) => at(a) - at(b)), ...(srv.master ? [] : [me])];
 }
 function useTeacher(mid, init) {
   const { db, srv } = useStore();
@@ -6085,16 +6093,19 @@ function StaffDetail({ t, note, types, paid, part, setPart, st, call, assignMany
 function TodayCard({ go }) {
   const { db, srv } = useStore();
   const isMem = srv.profile.role === "member";
-  const { sch, asg, mine } = useMySchedules();
+  const { sch: own, asg, mine } = useMySchedules();
+  // 마스터: 보고 있는 센터 강사들의 일정 모두 (일정 탭의 전체와 같은 범위)
+  const all = srv.master, ids = new Set([srv.user.id, ...srv.centerStaff.map((p) => p.id)]), sch = all ? (db.schedules || []).filter((s) => ids.has(s.trainerId)) : own;
   const now = new Date(), today = todayISO();
   const todays = sch.filter((s) => dayOf(s.at) === today && s.status !== "canceled").sort((a, b) => a.at - b.at);
+  const ended = todays.filter((s) => schEnd(s) <= now).length; // 센터 전체는 많아서 남은 일정만 줄로 보여 줌
   const next = sch.filter((s) => s.status === "planned" && s.at > now).sort((a, b) => a.at - b.at)[0];
   const reqs = (db.requests || []).filter((r) => r.status === "pending" && (isMem ? mine.has(r.memberId) : r.trainerId === srv.user.id)).length;
   const todo = asg.filter((a) => (isMem ? !a.doneAt : a.doneAt && dayOf(a.doneAt) >= addDays(today, -3))).length;
   const nm = (s) => (isMem ? (PEOPLE[s.trainerId]?.name || "강사") + " 강사" : memberName(db, s.memberId));
   return (
-    <Card title={`오늘 일정 · ${todays.length}개`} tone="feature" right={<button className="btn ghost small" onClick={() => go("schedule")}>일정 보기</button>}>
-      {todays.length ? <ul className="clist" id="today-list">{todays.map((s) => <li key={s.id}><span><b>{hm(s.at)}</b> {nm(s)} <span className="small muted">{SCH_KIND[s.kind]} · {STATE_NAME[schState(s, now)]}</span></span></li>)}</ul>
+    <Card title={`${all ? "센터 오늘 일정" : "오늘 일정"} · ${todays.length}개`} tone="feature" right={<button className="btn ghost small" onClick={() => go("schedule")}>일정 보기</button>}>
+      {todays.length ? <><ul className="clist" id="today-list">{(all ? todays.filter((s) => schEnd(s) > now) : todays).map((s) => <li key={s.id}><span><b>{hm(s.at)}</b> {nm(s)} <span className="small muted">{SCH_KIND[s.kind]} · {STATE_NAME[schState(s, now)]}{all && s.trainerId !== srv.user.id ? ` · ${staffNames(srv.centerStaff, [s.trainerId])}` : ""}</span></span></li>)}</ul>{all && ended > 0 && <p className="small muted" id="today-ended">끝난 일정 {ended}개는 일정 탭에서 볼 수 있어요.</p>}</>
         : <p className="small muted">{next ? `다음 일정: ${mdText(dayOf(next.at))} ${wdOf(dayOf(next.at))} ${hm(next.at)} · ${nm(next)}` : "잡힌 일정이 없어요."}</p>}
       {(reqs > 0 || todo > 0) && <div className="row wrap" style={{ marginTop: 8 }}>
         {reqs > 0 && <button className="btn small" onClick={() => go("schedule")}>{isMem ? `보낸 요청 ${reqs}건` : `확인할 요청 ${reqs}건`}</button>}
