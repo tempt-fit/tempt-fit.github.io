@@ -25,7 +25,7 @@
 `products.kind`: `count`(회원권 횟수제) / `period`(회원권 기간제) / `rental`(대여권). 회원권의 `rentals`에 대여권을 연결하면 판매할 때 대여권이 0원으로 함께 들어가고(`packages.bundle_id`), 회원권을 지우면 같이 지워집니다. 종류·수업 예약(`bookable`)·매출 인정(`counts_sales`)은 팔 때의 값이 `packages`에 남습니다. 급여의 판매 금액은 `counts_sales`가 켜진 것만 셉니다. 시험: `e2e-product.js`
 
 ### 계약서 서명
-양식은 `contract_forms`(센터마다 하나), 서명한 계약서는 `contracts`(서명 때 내용을 굳혀 둠, 앱에서는 읽기만). 서명은 회원 본인만 `sign_contract()`로 합니다. 직원이 상품에 적는 메모는 `package_notes`로 옮겨 회원에게 보내지 않습니다. 계약 내용에서 `==글==`은 회원에게 강조색으로 보입니다. 취소·변경 횟수와 홀딩 일수는 `contract_forms.rules`의 기준에 상품 횟수를 대입해 서버(`contract_terms`)가 계약서에 넣습니다(옮긴 수강권은 `packages.first_total` 기준. 이 값과 `sold_on`은 옮겨 온 수강권에만 있고 앱에서 못 바꿈). 시험: `e2e-contract.js`
+계약서는 `contract_forms`(센터마다 여러 개, `kind`로 횟수제용·기간제용), 사업자 정보는 `contract_biz`(센터에 하나). 상품이 고른 계약서는 `products.form_id`, 판 때 정해진 계약서는 `packages.form_id`에 남아 상품 쪽을 바꿔도 그대로입니다. 꺼진(`active` 아님) 계약서는 새로 안 붙습니다. 서명한 계약서는 `contracts`(서명 때 내용을 굳혀 둠, 앱에서는 읽기만). 서명은 회원 본인만 `sign_contract()`로 합니다. 직원이 상품에 적는 메모는 `package_notes`로 옮겨 회원에게 보내지 않습니다. 계약 내용에서 `==글==`은 회원에게 강조색으로 보입니다. 취소·변경 횟수와 홀딩 일수는 `contract_forms.rules`의 기준에 상품 횟수(기간제는 기간 일수)를 대입해 서버(`contract_terms`)가 계약서에 넣습니다(옮긴 수강권은 `packages.first_total` 기준. 이 값과 `sold_on`은 옮겨 온 수강권에만 있고 앱에서 못 바꿈). 시험: `e2e-contract.js`
 
 ### 급여 가리기
 급여 금액과 설정은 계정마다 정한 급여 비밀번호(`pay_locks`, 암호화)를 넣은 로그인(`pay_opens`)에만 서버가 보냅니다(`pay_open()`). 화면에서는 급여가 나오는 곳을 모두 `PayGate`로 감쌉니다.

@@ -272,7 +272,7 @@ language sql immutable set search_path = public as $$
   select case when r = 'member' then array['req.send', 'coach.view']
     when r in ('admin', 'trainer') then array['cal.add', 'cal.edit', 'cal.del', 'cal.req', 'asg.view', 'asg.add', 'asg.edit', 'asg.del', 'mem.add', 'mem.edit', 'body.add', 'body.del',
         'work.view', 'work.add', 'work.edit', 'work.del', 'ex.add', 'meal.view', 'stats.view', 'lesson.view', 'lesson.sell', 'lesson.edit', 'lesson.del', 'usage.view']
-      || case when r = 'trainer' then array['prof.edit'] else array['mem.assign', 'mem.leave', 'mem.del', 'prod.view', 'prod.add', 'prod.edit', 'prod.del',
+      || case when r = 'trainer' then array['prof.edit'] else array['mem.assign', 'mem.leave', 'mem.del', 'prod.view', 'prod.add', 'prod.edit', 'prod.del', 'ctr.view', 'ctr.add', 'ctr.edit', 'ctr.del',
         'staff.view', 'staff.edit', 'staff.out', 'staff.code', 'wage.view', 'wage.edit', 'perm.edit'] end
     else '{}'::text[] end;
 $$;
@@ -3554,38 +3554,81 @@ do $$ begin
   perform set_config('app.admin', '', true);
 end $$;
 
--- 센터의 계약서 양식 (센터마다 하나). info: 상호·대표자·사업자번호·주소·전화, active: 새로 파는 상품에 계약서를 붙일지
+-- 센터의 계약서 (여러 개, 상품마다 하나를 고름). kind: 횟수제용·기간제용, active: 이 계약서를 고른 상품을 팔 때 붙일지
 create table if not exists public.contract_forms (
-  center_id uuid primary key references public.centers(id) on delete cascade,
-  info jsonb not null default '{}'::jsonb,
+  id uuid primary key default gen_random_uuid(),
+  center_id uuid not null references public.centers(id) on delete cascade,
+  name text not null default '기본 계약서' check (length(trim(name)) between 1 and 40),
+  kind text not null default 'count' check (kind in ('count', 'period')),
   body text not null check (length(body) between 1 and 20000),
   active boolean not null default true,
+  created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   updated_by uuid references public.profiles(id) on delete set null
 );
+-- 계약서에 들어가는 사업자 정보: 상호·대표자·사업자번호·주소·전화. 센터에 하나이고 모든 계약서가 같이 씀
+create table if not exists public.contract_biz (
+  center_id uuid primary key references public.centers(id) on delete cascade,
+  info jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now(),
+  updated_by uuid references public.profiles(id) on delete set null
+);
+alter table public.contract_forms add column if not exists rules jsonb not null default '{}'::jsonb;
+alter table public.packages add column if not exists contract_on boolean not null default false;   -- 이 상품에 계약서를 받는지
+alter table public.products add column if not exists form_id uuid;   -- 이 상품에 붙일 계약서. 비어 있으면 계약서 없음
+alter table public.products drop constraint if exists products_form_id_fkey;
+alter table public.packages add column if not exists form_id uuid;   -- 팔 때(또는 서명을 요청할 때) 정한 계약서. 상품의 계약서를 나중에 바꿔도 그대로
+alter table public.packages drop constraint if exists packages_form_id_fkey;
+-- 2026-12-30 첫 구조(센터마다 양식 하나, 사업자 정보도 그 안에)에서 옮기기. 양식은 꺼짐·켜짐 그대로 '기본 계약서'가 되고, 있던 횟수제 상품은 모두 그것을 고른 상태가 됨
+do $$ begin
+  if exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'contract_forms' and column_name = 'info') then
+    alter table public.contract_forms drop constraint contract_forms_pkey;
+    alter table public.contract_forms add column id uuid primary key default gen_random_uuid(), add column name text not null default '기본 계약서' check (length(trim(name)) between 1 and 40),
+      add column kind text not null default 'count' check (kind in ('count', 'period')), add column created_at timestamptz not null default now();
+    insert into public.contract_biz (center_id, info, updated_by) select center_id, info, updated_by from public.contract_forms on conflict do nothing;
+    alter table public.contract_forms drop column info;
+    update public.products g set form_id = f.id from public.contract_forms f where f.center_id = g.center_id and g.kind = 'count';
+    update public.packages p set form_id = f.id from public.contract_forms f where f.center_id = p.center_id and p.contract_on;
+    -- 양식을 고치는 일은 전에 상품 생성 권한을 따랐으므로, 꺼 둔 관리자는 계약 관리도 꺼진 채로 시작
+    update public.center_perms set perms = perms || case when perms ? 'prod.view' then jsonb_build_object('ctr.view', perms->'prod.view') else '{}' end
+      || case when perms ? 'prod.edit' then jsonb_build_object('ctr.add', perms->'prod.edit', 'ctr.edit', perms->'prod.edit', 'ctr.del', perms->'prod.edit') else '{}' end where role = 'admin' and (perms ? 'prod.view' or perms ? 'prod.edit');
+  end if;
+end $$;
+alter table public.products add constraint products_form_id_fkey foreign key (form_id) references public.contract_forms(id) on delete set null;
+alter table public.packages add constraint packages_form_id_fkey foreign key (form_id) references public.contract_forms(id) on delete set null;
+create unique index if not exists contract_forms_name_idx on public.contract_forms(center_id, lower(trim(name)));
+create index if not exists products_form_idx on public.products(form_id);
+create index if not exists packages_form_idx on public.packages(form_id);
 alter table public.contract_forms enable row level security;
 revoke all on public.contract_forms from anon, authenticated;
 grant select on public.contract_forms to authenticated;
 drop policy if exists contract_forms_select on public.contract_forms;
 create policy contract_forms_select on public.contract_forms for select to authenticated using (public.is_center_staff(center_id));
--- 횟수에 따라 달라지는 기준. {"cancelPct": 50, "hold": [[20, 7], [30, 14]]} = 취소·변경은 전체 횟수의 50%(소수점 버림), 홀딩은 20회부터 7일·30회부터 14일. 빈 값이면 계약서 표에 안 나옴
-alter table public.contract_forms add column if not exists rules jsonb not null default '{}'::jsonb;
+alter table public.contract_biz enable row level security;
+revoke all on public.contract_biz from anon, authenticated;
+grant select on public.contract_biz to authenticated;
+drop policy if exists contract_biz_select on public.contract_biz;
+create policy contract_biz_select on public.contract_biz for select to authenticated using (public.is_center_staff(center_id));
+-- 횟수나 기간에 따라 달라지는 기준. {"cancelPct": 50, "hold": [[20, 7], [30, 14]]} = 취소·변경은 전체 횟수의 50%(소수점 버림), 홀딩은 20회부터 7일·30회부터 14일. 빈 값이면 계약서 표에 안 나옴
+-- 기간제용은 {"holdDays": [[90, 7]]} = 기간 90일부터 홀딩 7일
 create or replace function public.clean_rules(r jsonb) returns jsonb
 language plpgsql immutable set search_path = public as $$
-declare o jsonb := '{}'; h jsonb;
+declare o jsonb := '{}'; h jsonb; k text;
 begin
   if r is null or jsonb_typeof(r) <> 'object' then return o; end if;
   if r->>'cancelPct' is not null then
     if (r->>'cancelPct') !~ '^\d{1,3}$' or (r->>'cancelPct')::int > 100 then raise exception 'contract_rules'; end if;
     o := o || jsonb_build_object('cancelPct', (r->>'cancelPct')::int);
   end if;
-  if jsonb_typeof(r->'hold') = 'array' and jsonb_array_length(r->'hold') > 0 then
-    if jsonb_array_length(r->'hold') > 10 then raise exception 'contract_rules'; end if;
-    for h in select * from jsonb_array_elements(r->'hold') loop
-      if jsonb_typeof(h) <> 'array' or coalesce(h->>0, '') !~ '^[1-9]\d{0,2}$' or coalesce(h->>1, '') !~ '^\d{1,3}$' then raise exception 'contract_rules'; end if;
-    end loop;
-    o := o || jsonb_build_object('hold', (select jsonb_agg(jsonb_build_array((x->>0)::int, (x->>1)::int) order by (x->>0)::int) from jsonb_array_elements(r->'hold') x));
-  end if;
+  foreach k in array array['hold', 'holdDays'] loop
+    if jsonb_typeof(r->k) = 'array' and jsonb_array_length(r->k) > 0 then
+      if jsonb_array_length(r->k) > 10 then raise exception 'contract_rules'; end if;
+      for h in select * from jsonb_array_elements(r->k) loop
+        if jsonb_typeof(h) <> 'array' or coalesce(h->>0, '') !~ (case k when 'hold' then '^[1-9]\d{0,2}$' else '^[1-9]\d{0,3}$' end) or coalesce(h->>1, '') !~ '^\d{1,3}$' then raise exception 'contract_rules'; end if;
+      end loop;
+      o := o || jsonb_build_object(k, (select jsonb_agg(jsonb_build_array((x->>0)::int, (x->>1)::int) order by (x->>0)::int) from jsonb_array_elements(r->k) x));
+    end if;
+  end loop;
   return o;
 end $$;
 -- 상품 횟수에 기준을 대입한 값. 스튜디오메이트에서 옮긴 수강권은 total이 남은 횟수라, 메모에 적힌 처음 횟수(전체 N회)로 계산하고 그 횟수를 of로 같이 줌
@@ -3598,25 +3641,97 @@ language sql immutable set search_path = public as $$
     'of', case when n <> total then n end))) end
   from (select coalesce(first_total, total) n) t;
 $$;
+create or replace function public.contract_terms_days(r jsonb, days int) returns jsonb
+language sql immutable set search_path = public as $$
+  select case when r ? 'holdDays' then jsonb_build_object('terms', jsonb_build_object('hold', coalesce((select (x->>1)::int from jsonb_array_elements(r->'holdDays') x where (x->>0)::int <= days order by (x->>0)::int desc limit 1), 0))) else '{}' end;
+$$;
 drop function if exists public.save_contract_form(uuid, jsonb, text, boolean);
-create or replace function public.save_contract_form(c uuid, inf jsonb, txt text, act boolean, rul jsonb default null) returns void
+drop function if exists public.save_contract_form(uuid, jsonb, text, boolean, jsonb);
+-- 이 계약서를 쓰는 곳: 상품이 골랐거나, 붙여서 아직 서명을 기다리는 판매 상품
+create or replace function public.form_used(fid uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return exists (select 1 from public.products where form_id = fid)
+    or exists (select 1 from public.packages p where p.form_id = fid and p.contract_on and not exists (select 1 from public.contracts k where k.package_id = p.id and k.voided_at is null));
+end $$;
+create or replace function public.has_contract_biz(c uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.contract_biz where center_id = c and coalesce(info->>'name', '') <> '');
+$$;
+create or replace function public.save_contract_biz(c uuid, inf jsonb) returns void
 language plpgsql security definer set search_path = public as $$
 begin
-  if not public.is_center_admin(c) or not public.my_perm(c, 'prod.edit') then raise exception 'not_allowed'; end if;
+  if not public.is_center_admin(c) or not public.my_perm(c, 'ctr.edit') then raise exception 'not_allowed'; end if;
+  if trim(coalesce(inf->>'name', '')) = '' then raise exception 'contract_biz'; end if;
+  insert into public.contract_biz (center_id, info, updated_by)
+    values (c, (select jsonb_object_agg(k, left(trim(coalesce(inf->>k, '')), 120)) from unnest(array['name', 'owner', 'bizNo', 'addr', 'tel']) k), auth.uid())
+    on conflict (center_id) do update set info = excluded.info, updated_at = now(), updated_by = excluded.updated_by;
+end $$;
+-- fid가 비어 있으면 새로 만들고, 있으면 고침
+create or replace function public.save_contract_form(c uuid, fid uuid, nm text, knd text, txt text, act boolean, rul jsonb) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare f public.contract_forms; r jsonb := public.clean_rules(rul);
+begin
+  if not public.is_center_admin(c) or not public.my_perm(c, case when fid is null then 'ctr.add' else 'ctr.edit' end) then raise exception 'not_allowed'; end if;
+  if length(trim(coalesce(nm, ''))) not between 1 and 40 then raise exception 'contract_name'; end if;
+  if knd is null or knd not in ('count', 'period') then raise exception 'form_kind'; end if;
   if length(trim(coalesce(txt, ''))) = 0 or length(txt) > 20000 or txt ~ '\[\s*\]' then raise exception 'contract_blank'; end if;
-  insert into public.contract_forms (center_id, info, body, active, updated_by, rules)
-    values (c, (select coalesce(jsonb_object_agg(k, left(trim(coalesce(inf->>k, '')), 120)), '{}') from unnest(array['name', 'owner', 'bizNo', 'addr', 'tel']) k), txt, coalesce(act, true), auth.uid(), public.clean_rules(rul))
-    on conflict (center_id) do update set info = excluded.info, body = excluded.body, active = excluded.active, updated_at = now(), updated_by = excluded.updated_by, rules = case when rul is null then contract_forms.rules else excluded.rules end;
+  if act and not public.has_contract_biz(c) then raise exception 'contract_biz'; end if;
+  r := case knd when 'count' then r - 'holdDays' else r - 'hold' - 'cancelPct' end;
+  if fid is null then
+    insert into public.contract_forms (center_id, name, kind, body, active, rules, updated_by) values (c, trim(nm), knd, txt, coalesce(act, true), r, auth.uid()) returning id into fid;
+    return fid;
+  end if;
+  select * into f from public.contract_forms where id = fid and center_id = c for update;
+  if f.id is null then raise exception 'no_contract_form'; end if;
+  if f.kind <> knd and public.form_used(fid) then raise exception 'form_kind'; end if;
+  update public.contract_forms set name = trim(nm), kind = knd, body = txt, active = coalesce(act, active), rules = r, updated_at = now(), updated_by = auth.uid() where id = fid;
+  return fid;
+end $$;
+create or replace function public.set_contract_form_active(fid uuid, act boolean) returns void
+language plpgsql security definer set search_path = public as $$
+declare c uuid;
+begin
+  select center_id into c from public.contract_forms where id = fid;
+  if c is null or not public.is_center_admin(c) or not public.my_perm(c, 'ctr.edit') then raise exception 'not_allowed'; end if;
+  if act and not public.has_contract_biz(c) then raise exception 'contract_biz'; end if;
+  update public.contract_forms set active = act, updated_at = now(), updated_by = auth.uid() where id = fid;
+end $$;
+-- 쓰는 상품이나 서명을 기다리는 회원이 있으면 못 지움. 서명한 계약서는 내용이 contracts에 굳어 있어 그대로 남음
+create or replace function public.delete_contract_form(fid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare c uuid;
+begin
+  select center_id into c from public.contract_forms where id = fid for update;
+  if c is null or not public.is_center_admin(c) or not public.my_perm(c, 'ctr.del') then raise exception 'not_allowed'; end if;
+  if public.form_used(fid) then raise exception 'form_used'; end if;
+  delete from public.contract_forms where id = fid;
 end $$;
 
--- 이 상품에 계약서를 받는지. 양식을 쓰는 센터에서 새로 판 상품은 자동으로 켜지고, 그 전에 판 것은 직원이 '서명 요청'으로 켬
-alter table public.packages add column if not exists contract_on boolean not null default false;
-create or replace function public.package_contract() returns trigger
+-- 상품이 고른 계약서: 같은 센터의, 이용 방식이 같은 것만. 대여권은 계약서를 받지 않음
+create or replace function public.product_contract() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if tg_op = 'INSERT' then new.contract_on := exists (select 1 from public.contract_forms f where f.center_id = new.center_id and f.active) and not exists (select 1 from public.products g where g.id = new.product_id and g.kind = 'rental');   -- 대여권은 계약서를 따로 받지 않음
-  elsif new.kind = 'rental' then new.contract_on := false;
-  elsif new.contract_on and not old.contract_on and not exists (select 1 from public.contract_forms f where f.center_id = new.center_id) then raise exception 'no_contract_form'; end if;
+  if new.kind = 'rental' then new.form_id := null;
+  elsif new.form_id is not null and not exists (select 1 from public.contract_forms f where f.id = new.form_id and f.center_id = new.center_id and f.kind = new.kind) then raise exception 'bad_form'; end if;
+  return new;
+end $$;
+drop trigger if exists products_zcontract on public.products;
+create trigger products_zcontract before insert or update on public.products for each row execute function public.product_contract();   -- products_stamp 다음(이름순)
+
+-- 팔 때 계약서 붙이기: 상품으로 팔면 그 상품이 고른 계약서, 직접 입력이면 판매 창에서 고른 계약서(횟수제용). 사용 안 하는 계약서는 안 붙음.
+-- 전에 판 것은 직원이 '서명 요청'에서 계약서를 골라 켬. 켠 뒤에는 계약서를 바꿀 수 없음
+create or replace function public.package_contract() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare knd text := 'count';
+begin
+  if tg_op = 'INSERT' then
+    if new.product_id is not null then select g.form_id, g.kind into new.form_id, knd from public.products g where g.id = new.product_id; end if;   -- 종류는 packages_product가 이 뒤에 채움
+    if not exists (select 1 from public.contract_forms f where f.id = new.form_id and f.center_id = new.center_id and f.kind = knd and f.active) then new.form_id := null; end if;
+    new.contract_on := new.form_id is not null;
+  elsif new.kind = 'rental' or not new.contract_on then new.contract_on := false; new.form_id := null;
+  elsif old.contract_on then new.form_id := (select id from public.contract_forms where id = old.form_id);   -- 계약서가 지워질 때 비는 것만 허용
+  elsif not exists (select 1 from public.contract_forms f where f.id = new.form_id and f.center_id = new.center_id and f.kind = new.kind and f.active) then raise exception 'no_contract_form'; end if;
   return new;
 end $$;
 drop trigger if exists packages_contract on public.packages;
@@ -3651,12 +3766,12 @@ create policy contracts_select on public.contracts for select to authenticated
 -- 계약서 내용: 양식 + 이 상품의 실제 조건. 서명 전에는 저장하지 않고 늘 지금 값으로 만듦
 create or replace function public.contract_doc(pid text) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('center', f.info || jsonb_build_object('center', c.name), 'body', f.body,
+  select jsonb_build_object('center', coalesce(b.info, '{}') || jsonb_build_object('center', c.name), 'body', f.body,
     'member', jsonb_build_object('name', m.name, 'phone', coalesce(m.data->>'phone', '')),
     'product', jsonb_build_object('name', coalesce(nullif(p.product_name, ''), p.total || '회 수업'), 'total', p.total, 'firstTotal', p.first_total, 'startsOn', p.starts_on, 'expiresOn', p.expires_on, 'price', p.price,
       'share', coalesce(g.share, ''), 'shareN', g.share_count) || case when p.kind = 'period' then '{"kind": "period"}'::jsonb else '{}' end
-      || coalesce((select jsonb_build_object('rentals', jsonb_agg(jsonb_build_object('name', r.product_name, 'startsOn', r.starts_on, 'expiresOn', r.expires_on) order by r.product_name, r.id)) from public.packages r where r.bundle_id = p.id having count(*) > 0), '{}'), 'soldOn', coalesce(p.sold_on, (p.created_at at time zone 'Asia/Seoul')::date)) || case when p.kind = 'count' then public.contract_terms(f.rules, p.total, p.first_total) else '{}' end   -- 취소·홀딩 기준은 횟수로 정하므로 횟수제만
-  from public.packages p join public.contract_forms f on f.center_id = p.center_id join public.centers c on c.id = p.center_id join public.members m on m.id = p.member_id left join public.products g on g.id = p.product_id
+      || coalesce((select jsonb_build_object('rentals', jsonb_agg(jsonb_build_object('name', r.product_name, 'startsOn', r.starts_on, 'expiresOn', r.expires_on) order by r.product_name, r.id)) from public.packages r where r.bundle_id = p.id having count(*) > 0), '{}'), 'soldOn', coalesce(p.sold_on, (p.created_at at time zone 'Asia/Seoul')::date)) || case when p.kind = 'count' then public.contract_terms(f.rules, p.total, p.first_total) else public.contract_terms_days(f.rules, p.expires_on - p.starts_on) end
+  from public.packages p join public.contract_forms f on f.id = p.form_id join public.centers c on c.id = p.center_id left join public.contract_biz b on b.center_id = p.center_id join public.members m on m.id = p.member_id left join public.products g on g.id = p.product_id
   where p.id = pid;
 $$;
 create or replace function public.get_contract(pid text) returns jsonb
@@ -3711,13 +3826,14 @@ begin
   select * into p from public.packages where id = k.package_id;
   if p.id is null or not (public.can_manage_package(p.member_id, p.trainer_id) or p.trainer_id = auth.uid() and public.is_member_staff(p.member_id)) or not public.member_perm(p.member_id, 'lesson.edit') then raise exception 'not_allowed'; end if;
   update public.contracts set voided_at = now(), voided_by = auth.uid() where id = kid;
-  if p.price is not null then perform public.ask_sign(p); end if;
+  if p.form_id is null then update public.packages set contract_on = false where id = p.id;   -- 쓰던 계약서를 지웠으면 직원이 다시 골라 요청
+  elsif p.price is not null then perform public.ask_sign(p); end if;
 end $$;
 do $$ declare f text; begin
-  foreach f in array array['package_note_move()', 'package_contract()', 'package_ask_sign()', 'ask_sign(public.packages)', 'contract_doc(text)', 'clean_rules(jsonb)', 'contract_terms(jsonb, int, int)'] loop
+  foreach f in array array['package_note_move()', 'package_contract()', 'package_ask_sign()', 'ask_sign(public.packages)', 'contract_doc(text)', 'clean_rules(jsonb)', 'contract_terms(jsonb, int, int)', 'contract_terms_days(jsonb, int)', 'form_used(uuid)', 'has_contract_biz(uuid)', 'product_contract()'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['save_contract_form(uuid, jsonb, text, boolean, jsonb)', 'get_contract(text)', 'sign_contract(text, text, text)', 'void_contract(uuid)'] loop
+  foreach f in array array['save_contract_biz(uuid, jsonb)', 'save_contract_form(uuid, uuid, text, text, text, boolean, jsonb)', 'set_contract_form_active(uuid, boolean)', 'delete_contract_form(uuid)', 'get_contract(text)', 'sign_contract(text, text, text)', 'void_contract(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
