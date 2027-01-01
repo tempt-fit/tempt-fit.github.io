@@ -219,7 +219,7 @@ async function overflowCheck(p, tag) {
   ok(kv[0] === "9" && kv[1] === "4", "지난 수업 1회 소진 (남은 9 · 예정 4), 보강은 소진 안 됨");
 
   // ── 소진률 탭 (강사 전용): 소진률 · 속도 · 남은 세션 · 재등록 예정 달
-  ok((await T.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent))).join() === "회원,운동,영양,분석,레슨 상품,소진률", "강사 회원 관리 탭 위에 [회원 | 운동 | 영양 | 분석 | 소진률]");
+  ok((await T.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent))).join() === "회원,운동,영양,분석,상품 판매,소진률", "강사 회원 관리 탭 위에 [회원 | 운동 | 영양 | 분석 | 소진률]");
   await tab(T, "usage"); await T.waitForSelector('#usage-list [data-member="박회원"]');
   const urow = async () => T.$eval('#usage-list [data-member="박회원"]', (li) => ({ b: li.dataset.bucket, t: li.textContent }));
   let u = await urow();
@@ -516,7 +516,7 @@ async function overflowCheck(p, tag) {
   await shot(M, "m-account"); await M.click(".sheet >> text=닫기");
 
   // ── 문의·채팅·상담 요청·강사 찾기는 없앰
-  await tab(T, "member"); ok((await T.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent))).join() === "회원,운동,영양,분석,레슨 상품,소진률", "강사 회원 관리 탭 위에 [회원 | 운동 | 영양 | 분석 | 소진률]");
+  await tab(T, "member"); ok((await T.$$eval("#sub-member > .seg button", (b) => b.map((x) => x.textContent))).join() === "회원,운동,영양,분석,상품 판매,소진률", "강사 회원 관리 탭 위에 [회원 | 운동 | 영양 | 분석 | 소진률]");
   // 예전에 적어 둔 지역·찾기 공개 값은 프로필을 고쳐도 지워지지 않음 (화면에만 안 보임)
   await q1("update profiles set tprofile = tprofile || '{\"regions\":[\"서울\"],\"listed\":true}' where id=$1", [tid]); await refresh(T);
   await tab(T, "home"); await tab(T, "staff"); await T.waitForSelector("#tp-career-in"); ok(!(await T.$("#tp-find")) && !(await T.textContent("#my-profile")).includes("강사 찾기"), "강사 프로필: 찾기 설정 없음");

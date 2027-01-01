@@ -1393,6 +1393,7 @@ function errMsg(e) {
   if (/last_pay_type/.test(s)) return "근무 형태는 하나 이상 있어야 해요.";
   if (/product_categories_name_idx/.test(s)) return "같은 이름의 종목이 이미 있어요.";
   if (/bad_category/.test(s)) return "이 센터에 없는 종목이에요. 새로고침하고 다시 골라 주세요.";
+  if (/sold_kind/.test(s)) return "이미 판매한 상품은 횟수제·기간제를 바꿀 수 없어요. 새 상품을 만들어 주세요.";
   if (/bad_product/.test(s)) return "이 회원에게 쓸 수 없는 상품이에요. 새로고침하고 다시 골라 주세요.";
   if (/contract_changed/.test(s)) return "그 사이 계약 내용이 바뀌었어요. 다시 확인하고 서명해 주세요.";
   if (/contract_signed/.test(s)) return "이미 서명한 계약서예요.";
@@ -1451,8 +1452,8 @@ const mealRow = (x) => ({ id: x.id, member_id: x.memberId, date: x.date, slot: x
 const fromMealRow = (r) => ({ id: r.id, memberId: r.member_id, date: String(r.date).slice(0, 10), slot: r.slot, name: r.name || "", amount: +r.amount || 1, unit: r.unit || "", kcal: +r.kcal || 0, carb: +r.carb || 0, protein: +r.protein || 0, fat: +r.fat || 0, sugar: r.sugar == null ? null : +r.sugar, foodId: r.food_id || null, ...recMeta(r) });
 const TABLES = [["members", memberRow], ["measurements", measRow], ["sessions", sessRow], ["exercises", exRow], ["meals", mealRow]];
 // 일정·패키지·요청·과제 (서버 함수와 직접 저장, 계산은 앱)
-const fromPkgRow = (r) => ({ id: r.id, trainerId: r.trainer_id, centerId: r.center_id || null, memberId: r.member_id, total: r.total, perDays: r.per_days, startsOn: String(r.starts_on).slice(0, 10), expiresOn: String(r.expires_on).slice(0, 10), note: r.note || "", contractOn: !!r.contract_on, productId: r.product_id || null, productName: r.product_name || "", price: r.price, firstTotal: r.first_total || null, createdAt: r.created_at });
-const fromProdRow = (r) => ({ id: r.id, centerId: r.center_id, name: r.name || "", cat: r.category_id || "", total: r.total, days: r.valid_days, price: r.price, note: r.note || "", active: r.active !== false, share: r.share || "", shareN: r.share_count || "", createdAt: r.created_at });
+const fromPkgRow = (r) => ({ id: r.id, trainerId: r.trainer_id, centerId: r.center_id || null, memberId: r.member_id, total: r.total, perDays: r.per_days, startsOn: String(r.starts_on).slice(0, 10), expiresOn: String(r.expires_on).slice(0, 10), note: r.note || "", contractOn: !!r.contract_on, productId: r.product_id || null, productName: r.product_name || "", price: r.price, firstTotal: r.first_total || null, kind: r.kind || "count", bookable: !!r.bookable, sales: r.counts_sales !== false, bundleId: r.bundle_id || null, bundleSame: !!r.bundle_same, createdAt: r.created_at });
+const fromProdRow = (r) => ({ id: r.id, centerId: r.center_id, name: r.name || "", cat: r.category_id || "", total: r.total, days: r.valid_days, price: r.price, note: r.note || "", active: r.active !== false, share: r.share || "", shareN: r.share_count || "", kind: r.kind || "count", bookable: !!r.bookable, sales: r.counts_sales !== false, rentals: r.rentals || [], createdAt: r.created_at });
 const fromSchRow = (r) => ({ id: r.id, trainerId: r.trainer_id, bookedBy: r.booked_by || null, memberId: r.member_id, kind: r.kind, at: new Date(r.starts_at), minutes: r.minutes, status: r.status, packageId: r.package_id, plan: r.plan || [], note: r.note || "", cancelReason: r.cancel_reason || "" });
 const fromReqRow = (r) => ({ id: r.id, kind: r.kind, memberId: r.member_id, trainerId: r.trainer_id, scheduleId: r.schedule_id, at: r.want_at ? new Date(r.want_at) : null, minutes: r.minutes, reason: r.reason || "", status: r.status, createdAt: r.created_at, decidedAt: r.decided_at });
 const fromAsRow = (r) => ({ id: r.id, trainerId: r.trainer_id, memberId: r.member_id, title: r.title || "", items: r.items || [], dueOn: String(r.due_on).slice(0, 10), note: r.note || "", doneAt: r.done_at ? new Date(r.done_at) : null, photos: r.photos || [], memberNote: r.member_note || "", self: !!r.self, createdAt: r.created_at });
@@ -1529,7 +1530,7 @@ async function loadServer(sb, user) {
     db: { server: true, sample: false, activeId: (members.find((m) => m.id === saved) || members.find((m) => m.mine) || members[0] || {}).id || null,
       members, measurements: meas.map(fromMeasRow).filter((x) => mids.has(x.memberId)), sessions: sess.map(fromSessRow).filter((x) => mids.has(x.memberId)), exercises: allEx.filter(inScope), meals: meals.map(fromMealRow).filter((x) => mids.has(x.memberId)),
       privates: priv.map((x) => ({ kind: x.kind, id: x.id, memberId: x.member_id, date: String(x.date).slice(0, 10), centerName: x.center_name || "" })),
-      packages: pkgs.map((r) => fromPkgRow({ ...r, note: noteOf.get(r.id) || r.note })), contracts: contracts.map((r) => ({ id: r.id, packageId: r.package_id, memberId: r.member_id, title: r.title, signedAt: r.signed_at, voidedAt: r.voided_at })), products: prods.map(fromProdRow), prodCats: pcats.map((r) => ({ id: r.id, centerId: r.center_id, name: r.name || "" })), schedules: schs.map(fromSchRow), requests: reqs.map(fromReqRow), assignments: asg.map(fromAsRow) },
+      packages: pkgs.map((r) => fromPkgRow({ ...r, note: noteOf.get(r.id) || r.note })), contracts: contracts.map((r) => ({ id: r.id, packageId: r.package_id, memberId: r.member_id, title: r.title, signedAt: r.signed_at, voidedAt: r.voided_at })), products: prods.map(fromProdRow), prodCats: pcats.map((r) => ({ id: r.id, centerId: r.center_id, name: r.name || "", rental: r.kind === "rental" })), schedules: schs.map(fromSchRow), requests: reqs.map(fromReqRow), assignments: asg.map(fromAsRow) },
   };
 }
 function diffDB(a, b) {
@@ -1786,7 +1787,7 @@ function MemberListView({ onPick, onEdit, onAdd, hold }) {
     </Card>
   );
 }
-/* 보유 상품 대시보드 (회원 관리 › 회원). 보유 중 = 기한이 남고 세션도 남은 상품. 곧 끝남 = 남은 세션 2회 이하이거나 7일 안에 기한이 끝남 */
+/* 보유 상품 대시보드 (회원 관리 › 회원). 보유 중 = 기한이 남고 세션도 남은 회원권(기간제는 기한만, 대여권은 안 셈). 곧 끝남 = 남은 세션 2회 이하이거나 7일 안에 기한이 끝남 */
 const SOON_LEFT = 2, SOON_DAYS = 7;
 const HOLD = { have: "보유 중", soon: "곧 끝남", none: "상품 없음" };
 function useHoldings(on) {
@@ -1796,10 +1797,10 @@ function useHoldings(on) {
     if (!on || !srv) return out;
     db.members.forEach((m) => {
       if (m.mine) return;
-      const all = pkgSeen(db, srv, m.id).map((p) => pkgStats(db, p));
-      const live = all.filter((p) => !p.expired && p.remain > 0).sort((a, b) => a.expiresOn.localeCompare(b.expiresOn));
+      const all = pkgSeen(db, srv, m.id).filter((p) => !isRental(p)).map((p) => pkgStats(db, p));
+      const live = all.filter((p) => p.live).sort((a, b) => a.expiresOn.localeCompare(b.expiresOn));
       const lost = all.filter((p) => p.expired).reduce((a, p) => a + p.remain, 0), left = live.reduce((a, p) => a + p.remain, 0);
-      out[m.id] = { live, lost, have: live.length > 0, none: !live.length, soon: live.length > 0 && (left <= SOON_LEFT || Math.max(...live.map((p) => p.daysLeft)) <= SOON_DAYS) };
+      out[m.id] = { live, lost, have: live.length > 0, none: !live.length, soon: live.length > 0 && ((live.every(isCount) && left <= SOON_LEFT) || Math.max(...live.map((p) => p.daysLeft)) <= SOON_DAYS) };
     });
     return out;
   }, [on, db.members, db.packages, db.schedules, srv && srv.act]);
@@ -1807,7 +1808,7 @@ function useHoldings(on) {
 // 목록 한 줄의 오른쪽: 가장 먼저 끝나는 상품의 남은 세션
 function HoldRow({ h }) {
   const p = h.live[0];
-  return <span className="small mhold">{p ? <><b data-hold={p.productName || p.total + "회"}>{p.productName || p.total + "회 수업"}</b><span className={h.soon ? "warnc" : "muted"}>{p.remain}/{p.total}회 남음{h.live.length > 1 ? ` 외 ${h.live.length - 1}개` : ""}{h.soon ? ` · ~${mdText(p.expiresOn)}` : ""}</span></>
+  return <span className="small mhold">{p ? <><b data-hold={p.productName || p.total + "회"}>{p.productName || p.total + "회 수업"}</b><span className={h.soon ? "warnc" : "muted"}>{isCount(p) ? `${p.remain}/${p.total}회 남음` : `${p.daysLeft}일 남음`}{h.live.length > 1 ? ` 외 ${h.live.length - 1}개` : ""}{h.soon ? ` · ~${mdText(p.expiresOn)}` : ""}</span></>
     : <span className="muted">{h.lost ? `기한 지난 ${h.lost}회` : "상품 없음"}</span>}</span>;
 }
 function MemberBrowser({ onPick, onEdit, hold }) {
@@ -1897,7 +1898,7 @@ function AccountSheet({ onClose, cfg, saveCfg, srv, sync, flush, local, goLogin,
           </div>
           <div className="row wrap" style={{ marginTop: 8 }}><button className="btn ghost small" id="acct-tour" onClick={() => { onClose(); window.dispatchEvent(new CustomEvent("tempt-tour")); }}>앱 사용법 다시 보기</button></div>
           <div className="row wrap" style={{ marginTop: 8 }}><DocLink id="acct-glossary" className="btn ghost small" path="guide/glossary.html">용어집 · RIR, 1RM, 기초대사량 등</DocLink></div>
-          <p className="small muted">{srv.profile.role === "member" ? "가입, 강사 연결, 일정·과제, 기록 보기·남기기를 순서대로 설명해요." : "회원 등록·초대 코드, 레슨 상품 판매, 일정, 과제, 운동 기록을 설명해요. 회원에게 보여 줄 회원용 안내서도 있어요."} 앱에서 점선 밑줄이 있는 용어는 누르면 짧은 설명이 떠요.</p>
+          <p className="small muted">{srv.profile.role === "member" ? "가입, 강사 연결, 일정·과제, 기록 보기·남기기를 순서대로 설명해요." : "회원 등록·초대 코드, 상품 판매, 일정, 과제, 운동 기록을 설명해요. 회원에게 보여 줄 회원용 안내서도 있어요."} 앱에서 점선 밑줄이 있는 용어는 누르면 짧은 설명이 떠요.</p>
         </Card>}
         {srv && srv.profile.role === "trainer" && <TrainerPlanCard />}
         {srv && srv.profile.role === "trainer" && !srv.covered && <JoinCenterCard />}
@@ -2489,9 +2490,9 @@ const P_WORK = [
 ];
 const P_SELL = [["lesson.view", "보기"], ["lesson.sell", "회원에게 판매"], ["lesson.edit", "판매한 상품 수정"], ["lesson.del", "판매한 상품 삭제"]], P_USAGE = ["회원 관리 › 소진률", [["usage.view", "보기"]]];
 const PERM_TABS = {
-  trainer: [...P_WORK, ["회원 관리 › 레슨 상품", P_SELL], P_USAGE, ["강사", [["prof.edit", "내 프로필 수정"]]]],
+  trainer: [...P_WORK, ["회원 관리 › 상품 판매", P_SELL], P_USAGE, ["강사", [["prof.edit", "내 프로필 수정"]]]],
   admin: [...P_WORK.map(([t, L]) => (t === "회원 관리 › 회원" ? [t, [...L, ["mem.assign", "담당 강사 배정"], ["mem.leave", "센터에서 내보내기"], ["mem.del", "회원 삭제"]]] : [t, L])), P_USAGE,
-    ["상품 관리 › 레슨 상품", P_SELL], ["상품 관리 › 상품 생성", [["prod.view", "보기"], ["prod.add", "추가"], ["prod.edit", "수정"], ["prod.del", "삭제"]]],
+    ["상품 관리 › 상품 판매", P_SELL], ["상품 관리 › 상품 생성", [["prod.view", "보기"], ["prod.add", "추가"], ["prod.edit", "수정"], ["prod.del", "삭제"]]],
     ["직원 관리 › 직원 목록", [["staff.view", "보기"], ["staff.edit", "직원 정보 수정"], ["staff.out", "센터에서 해제"], ["staff.code", "강사 가입 코드"]]], ["직원 관리 › 급여 설정", [["wage.view", "보기"], ["wage.edit", "수정"]]],
     ["권한 관리", [["perm.edit", "강사·회원 권한 바꾸기"]]]],
   member: [["일정", [["req.send", "수업 일정 요청", "취소 요청은 늘 할 수 있어요"]]], ["강사", [["coach.view", "담당 강사 프로필 보기", "남은 세션과 센터 연결은 그대로 보여요"]]]],
@@ -3588,12 +3589,16 @@ function useTabCmd(ev, fn) {
 }
 const runSrv = async (srv, fn) => { await srv.flush(); const r = await fn(); if (r && r.error) { alertMsg(errMsg(r.error)); return null; } await srv.reload(); return r ? r.data ?? true : true; };
 
-// 수업 패키지 계산 (저장하지 않음): 소진 = 취소되지 않은 수업 중 끝난 것, 예정 = 아직 안 끝난 것
+// 수업 패키지 계산 (저장하지 않음): 소진 = 취소되지 않은 수업 중 끝난 것, 예정 = 아직 안 끝난 것.
+// 횟수제(count)만 남은 횟수가 있음. 기간제(period)는 수업 예약에 쓰면 제한 없이 잡고, 대여권(rental)은 수업에 안 씀. live = 지금 쓸 수 있음
+const isCount = (p) => p.kind === "count", isRental = (p) => p.kind === "rental";
+const leftText = (n) => (n === Infinity ? "제한 없음" : Math.max(0, n));
 function pkgStats(db, p, now = new Date()) {
   const ls = (db.schedules || []).filter((s) => s.packageId === p.id && s.kind === "lesson" && s.status !== "canceled");
   const used = ls.filter((s) => schEnd(s) <= now).length, future = ls.length - used;
   const expired = todayISO() > p.expiresOn;
-  return { ...p, used, future, remain: Math.max(0, p.total - used), canBook: p.total - used - future, expired, daysLeft: Math.round((new Date(p.expiresOn + "T00:00") - new Date(todayISO() + "T00:00")) / 864e5) };
+  const remain = isCount(p) ? Math.max(0, p.total - used) : 0;
+  return { ...p, used, future, remain, live: !expired && (!isCount(p) || remain > 0), canBook: isCount(p) ? p.total - used - future : p.bookable && !expired ? Infinity : 0, expired, daysLeft: Math.round((new Date(p.expiresOn + "T00:00") - new Date(todayISO() + "T00:00")) / 864e5) };
 }
 // 이 강사가 이 회원을 맡는 센터들. 같은 센터 강사라면 누가 수업해도 같은 상품에서 세션이 빠짐 (서버 teach_in·pick_package와 같은 규칙)
 function teachCenters(db, tid, mid) {
@@ -3603,17 +3608,20 @@ function teachCenters(db, tid, mid) {
 // 상품 묶음의 합계. first: 이 강사가 판 상품을 먼저 씀
 function poolStats(db, packs, loose, first) {
   const pk = [...packs].sort((a, b) => (a.startsOn + a.createdAt).localeCompare(b.startsOn + b.createdAt)).map((p) => pkgStats(db, p));
-  const live = pk.filter((p) => !p.expired || p.future > 0);
+  const live = pk.filter((p) => isCount(p) && (!p.expired || p.future > 0));
   const sum = (k, L = live) => L.reduce((a, p) => a + p[k], 0);
   const open = pk.filter((p) => !p.expired && p.canBook > 0);
-  const cur = open.find((p) => p.trainerId === first) || open[0] || pk[pk.length - 1] || null;
-  return { list: pk, cur, total: sum("total"), used: sum("used"), future: sum("future"), remain: sum("remain"), canBook: sum("canBook") - loose, loose, expiresOn: cur ? cur.expiresOn : null, expired: cur ? cur.expired : false };
+  const cur = open.find((p) => isCount(p) && p.trainerId === first) || open.find(isCount) || open[0] || pk[pk.length - 1] || null;
+  return { list: pk, cur, total: sum("total"), used: sum("used"), future: sum("future"), remain: sum("remain"), canBook: open.some((p) => !isCount(p)) ? Infinity : sum("canBook") - loose, loose, expiresOn: cur ? cur.expiresOn : null, expired: cur ? cur.expired : false };
 }
 const looseOf = (db, mid, fits) => (db.schedules || []).filter((s) => s.memberId === mid && s.kind === "lesson" && s.status !== "canceled" && !s.packageId && fits(s.trainerId)).length;
+// 이 강사와 이어진 이 회원의 상품 (판 강사이거나 같은 센터)
+const pairPacks = (db, tid, mid, cs = teachCenters(db, tid, mid)) => (db.packages || []).filter((p) => p.memberId === mid && (p.trainerId === tid || cs.includes(p.centerId)));
+const forLesson = (p) => isCount(p) || p.bookable; // 수업에 쓸 수 있는 상품 (서버 pkg_fits와 같음)
 // 이 강사의 수업에서 쓸 수 있는 이 회원의 상품
 function pairStats(db, tid, mid) {
   const cs = teachCenters(db, tid, mid);
-  return poolStats(db, (db.packages || []).filter((p) => p.memberId === mid && (p.trainerId === tid || cs.includes(p.centerId))),
+  return poolStats(db, pairPacks(db, tid, mid, cs).filter(forLesson),
     looseOf(db, mid, (t) => t === tid || teachCenters(db, t, mid).some((c) => cs.includes(c))), tid);
 }
 // 재등록 예상 (저장하지 않음, 2026-11-29): 남은 세션 · 소진 속도 · 예상 소진일 → 재등록 달
@@ -3622,24 +3630,28 @@ const dayDiff = (a, b) => Math.round((new Date(b + "T00:00") - new Date(a + "T00
 const monthEnd = (date) => { const x = new Date(date.slice(0, 7) + "-01T00:00"); x.setMonth(x.getMonth() + 1); x.setDate(0); return iso(x); };
 function renewalOf(db, tid, mid, now = new Date()) {
   const today = iso(now);
-  const st = pairStats(db, tid, mid);
-  if (!st.list.length) return { mid, state: "none", bucket: "none" };
-  const live = st.list.filter((p) => !p.expired && p.remain > 0);
-  const base = live.length ? live : [st.list[st.list.length - 1]];
+  const st = pairStats(db, tid, mid), cl = st.list.filter(isCount), pl = pairPacks(db, tid, mid).filter((p) => p.kind === "period").map((p) => pkgStats(db, p));
+  if (!cl.length && !pl.length) return { mid, state: "none", bucket: "none" };
+  const live = cl.filter((p) => p.live), lp = pl.filter((p) => p.live);
+  if (!live.length && (lp.length || !cl.length)) { // 기간제만 쓰는 회원: 종료일로 재등록 달을 정함
+    const p = (lp.length ? lp : pl).reduce((a, x) => (x.expiresOn > a.expiresOn ? x : a)), due = p.live ? p.expiresOn : today, end = monthEnd(today);
+    return { mid, period: p, state: p.live ? "live" : "expired", used: p.used, deadline: p.expiresOn, due, future: p.future, bucket: !p.live ? "now" : due <= end ? "this" : due <= monthEnd(addDays(end, 1)) ? "next" : "later" };
+  }
+  const base = live.length ? live : [cl[cl.length - 1]];
   const total = base.reduce((a, p) => a + p.total, 0), used = base.reduce((a, p) => a + p.used, 0), remain = base.reduce((a, p) => a + p.remain, 0);
-  const ids = new Set(base.map((p) => p.id)), every = new Set(st.list.map((p) => p.id));
+  const ids = new Set(base.map((p) => p.id)), every = new Set(cl.map((p) => p.id));
   const lessons = (db.schedules || []).filter((s) => (s.trainerId === tid || every.has(s.packageId)) && s.memberId === mid && s.kind === "lesson" && s.status !== "canceled");
   // 최근 4주 끝난 수업 수 (시작한 지 4주가 안 됐으면 시작일부터, 최소 7일)
   const first = lessons.filter((s) => ids.has(s.packageId)).reduce((a, s) => (dayOf(s.at) < a ? dayOf(s.at) : a), base.reduce((a, p) => (p.startsOn < a ? p.startsOn : a), today));
   const from = addDays(today, -PACE_DAYS) > first ? addDays(today, -PACE_DAYS) : first;
   const span = Math.max(7, dayDiff(from, today));
   const done = lessons.filter((s) => schEnd(s) <= now && dayOf(s.at) >= from).length;
-  const perDays = (st.cur || base[0]).perDays || 7;
+  const perDays = (st.cur && isCount(st.cur) ? st.cur : base[0]).perDays || 7;
   const pace = (done / span) * 7, plan = 7 / perDays;
   const paceTag = !done ? "none" : pace >= plan * 1.15 ? "fast" : pace <= plan * 0.85 ? "slow" : "ok";
   const deadline = base.reduce((a, p) => (p.expiresOn > a ? p.expiresOn : a), base[0].expiresOn);
   const out = { mid, total, used, remain, pct: total ? used / total : 0, pace, plan, paceTag, deadline, future: 0 };
-  if (!live.length) return { ...out, state: st.list[st.list.length - 1].remain > 0 ? "expired" : "done", bucket: "now", due: today };
+  if (!live.length) return { ...out, state: cl[cl.length - 1].remain > 0 ? "expired" : "done", bucket: "now", due: today };
   // 예상 소진일: 잡아 둔 수업으로 채우고, 모자라면 마지막 수업 뒤로 속도대로
   const fut = lessons.filter((s) => schEnd(s) > now && ids.has(s.packageId)).sort((a, b) => a.at - b.at);
   out.future = Math.min(fut.length, remain);
@@ -3709,7 +3721,7 @@ function UsageTab() {
         <li key={r.mid} data-member={r.m.name} data-bucket={r.bucket}>
           <button type="button" className="urow" onClick={() => openMember(r.mid)} aria-label={(r.m.name || "회원") + " 회원 화면 열기"}>
             <span className="uhead"><b className="uname">{r.m.name || "(이름 없음)"}</b><span className="pill">{GOALS[r.m.goal]?.name || "목표 없음"}</span><span className={"pill ub-" + r.bucket}>{RB_NAME[r.bucket]}</span></span>
-            {r.bucket === "none" ? <span className="ufacts small muted"><span className="nw">판매한 상품이 없어요</span><span className="nw">레슨 상품에서 판매</span></span> : <>
+            {r.bucket === "none" ? <span className="ufacts small muted"><span className="nw">판매한 상품이 없어요</span><span className="nw">‘상품 판매’에서 넣을 수 있어요</span></span> : r.period ? <span className="ufacts small" data-k="period"><span className="nw"><b className="gold">{r.period.productName}</b> 기간제</span><span className="nw">{r.state === "live" ? `${r.period.daysLeft}일 남음 · ${mdText(r.deadline)}까지` : `기한 ${mdText(r.deadline)} 지남`}</span><span className="nw muted">이용 {r.used}회</span></span> : <>
               <Bar pct={r.pct} />
               <span className="ufacts small"><span className="nw" data-k="used">소진 {r.used}/{r.total}회 ({Math.round(r.pct * 100)}%)</span><span className="nw" data-k="remain">남은 세션 <b className="gold">{r.remain}</b>회{r.future ? ` (잡은 수업 ${r.future})` : ""}</span></span>
               <span className="ufacts small muted"><span className="nw" data-k="pace">속도 주 {wk(r.pace)}회 · 계획 주 {wk(r.plan)}회</span><span className={"nw up-" + r.paceTag}>{PACE_TAG[r.paceTag]}</span></span>
@@ -4152,12 +4164,12 @@ function useTeacher(mid, init) {
 const pkgName = (p) => p.productName || (/회 남음 \(.*기준\)/.test(p.note) ? p.note.split(" · ")[0].replace(/^스튜디오메이트 /, "") : "") || p.total + "회 수업";
 function usePkgPick(st, date, init, cur) {
   const [pick, setPick] = useState(init || "");
-  const all = st ? [...st.list].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.startsOn.localeCompare(a.startsOn)) : [];
-  const can = all.filter((p) => p.id === cur || (p.canBook > 0 && p.expiresOn >= date)), list = can.length ? can : all.slice(0, 1);
+  const all = st ? [...st.list].sort((a, b) => isCount(b) - isCount(a) || b.createdAt.localeCompare(a.createdAt) || b.startsOn.localeCompare(a.startsOn)) : []; // 횟수제 먼저
+  const can = all.filter((p) => p.id === cur || (p.canBook > 0 && p.expiresOn >= date && (isCount(p) || p.startsOn <= date))), list = can.length ? can : all.slice(0, 1);
   const p = list.find((x) => x.id === pick) || list.find((x) => x.id === cur) || list[0] || null;
   const box = list.length > 0 && <div className="field"><span>수강권</span>
     <div className="pkpick" id="pkg-pick" role="radiogroup" aria-label="수강권">{list.map((x) => <button key={x.id} type="button" role="radio" aria-checked={x === p} className={"pkopt" + (x === p ? " on" : "")} data-pkg={x.id} onClick={() => setPick(x.id)}>
-      <b>{pkgName(x)}</b><span className="small muted">더 잡을 수 있는 수 {Math.max(0, x.canBook)}회 · {mdText(x.startsOn)} ~ {mdText(x.expiresOn)}</span></button>)}</div>
+      <b>{pkgName(x)}</b><span className="small muted">{isCount(x) ? `더 잡을 수 있는 수 ${Math.max(0, x.canBook)}회` : "기간제 · 횟수 차감 없음"} · {mdText(x.startsOn)} ~ {mdText(x.expiresOn)}</span></button>)}</div>
   </div>;
   return { p, id: p ? p.id : null, box, st: p ? { ...p, list: [p], expired: p.expiresOn < date } : st };
 }
@@ -4203,9 +4215,10 @@ function QuickAdd({ date: date0, time, free, onClose, onMore, onBulk }) {
 // 이 강사가 그 시각에 이미 잡아 둔 일정 (내가 볼 수 있는 회원 것만)
 const clashOf = (db, tid, at, mins, skip) => (db.schedules || []).filter((x) => x.id !== skip && x.trainerId === tid && x.status === "planned" && x.at < new Date(at.getTime() + mins * 6e4) && schEnd(x) > at);
 function PkgLine({ st }) {
-  if (!st.list.length) return <p className="small warn" id="pkg-line">아직 판매한 상품이 없어요. 레슨 상품에서 먼저 판매하세요. (잡을 수는 있어요)</p>;
+  if (!st.list.length) return <p className="small warn" id="pkg-line">수업에 쓸 상품이 없어요. ‘상품 판매’에서 먼저 넣어 주세요. (잡을 수는 있어요)</p>;
+  if (!st.list.some(isCount)) return <p className={"small" + (st.expired ? " warn" : " muted")} id="pkg-line"><span className="nw">기간제 · 횟수 차감 없음</span> · <span className="nw">기한 {mdText(st.expiresOn)}</span>{st.expired ? " · 기한이 지났어요" : ""}</p>;
   return <p className={"small" + (st.canBook <= 0 || st.expired ? " warn" : " muted")} id="pkg-line">
-    <span className="nw">남은 세션 <b>{st.remain}</b></span> · <span className="nw">예정 {st.future}</span> · <span className="nw">더 잡을 수 있는 수 <b>{Math.max(0, st.canBook)}</b></span>{st.expiresOn ? <> · <span className="nw">기한 {mdText(st.expiresOn)}</span></> : ""}
+    <span className="nw">남은 세션 <b>{st.remain}</b></span> · <span className="nw">예정 {st.future}</span> · <span className="nw">더 잡을 수 있는 수 <b>{leftText(st.canBook)}</b></span>{st.expiresOn ? <> · <span className="nw">기한 {mdText(st.expiresOn)}</span></> : ""}
     {st.canBook <= 0 ? " · 남은 세션보다 많이 잡게 돼요" : ""}{st.expired ? " · 기한이 지났어요" : ""}</p>;
 }
 
@@ -4451,7 +4464,7 @@ function BulkSchedule({ memberId, trainerId, packageId, onClose }) {
   const setTime = (t) => { setPicked({ ...picked, [cur]: { ...picked[cur], time: t } }); };
   const taken = (d, t) => sch.some((s) => s.status === "planned" && dayOf(s.at) === d && atOf(d, t) < schEnd(s) && new Date(atOf(d, t).getTime() + mins * 6e4) > s.at);
   const shift = (n) => setYm(iso(new Date(+ym.slice(0, 4), +ym.slice(5, 7) - 1 + n, 1)).slice(0, 7));
-  const over = lessons - Math.max(0, st.canBook), rest = Math.max(0, st0.canBook - Math.max(0, st.canBook)); // rest: 다른 수강권에 남은 자리
+  const over = lessons - Math.max(0, st.canBook), rest = st.canBook === Infinity ? 0 : Math.max(0, st0.canBook - Math.max(0, st.canBook)); // rest: 다른 수강권에 남은 자리
   const late = st.expiresOn ? ready.filter((d) => d > st.expiresOn && picked[d].kind === "lesson") : [];
   const go = async () => {
     setBusy(true);
@@ -4493,8 +4506,8 @@ function BulkSchedule({ memberId, trainerId, packageId, onClose }) {
   );
 }
 
-/* ───────── 레슨 상품 ─────────
-   상품(products)은 상품 관리 › 상품 생성에서 만들고, 레슨 상품(관리자: 상품 관리, 강사: 회원 관리)과 회원 목록·회원 정보에서 같은 판매 창(SellSheet)으로 팖. 판매하면 그 회원의 수업 패키지(packages)가 생김 */
+/* ───────── 상품 ─────────
+   상품(products)은 상품 관리 › 상품 생성에서 만들고, 상품 판매(관리자: 상품 관리, 강사: 회원 관리)과 회원 목록·회원 정보에서 같은 판매 창(SellSheet)으로 팖. 판매하면 그 회원의 수업 패키지(packages)가 생김 */
 const isInt = (v, lo, hi) => /^\d+$/.test(String(v).trim()) && +v >= lo && +v <= hi;
 const DAYS_PER = 5; // 수업 기한 기본값: 1회당 5일 (센터 기준). 따로 고친 기한은 그대로 둠
 const daysFor = (total, old, days) => (isInt(total, 1, 500) && (String(days).trim() === "" || !isInt(old, 1, 500) || +days === +old * DAYS_PER) ? +total * DAYS_PER : days);
@@ -4507,7 +4520,13 @@ const shareText = (p) => (SHARE[p.share] ? `${SHARE[p.share]} ${p.shareN}명` : 
 const isPrice = (v) => v != null && String(v).trim() !== "" && priceOk(v);
 const shareSum = (p) => (p.share === "lesson" && isPrice(p.price) && isInt(p.shareN, 2, SHARE_MAX) ? +p.price * +p.shareN : null);
 const priceText = (p) => (p.price == null ? "가격 미정" : shareSum(p) != null ? `1인 ${won(p.price)} · 총 ${won(shareSum(p))}` : won(p.price));
-const prodLine = (p) => [`수업 ${p.total}회`, `기한 ${p.days}일`, shareText(p), priceText(p)].filter(Boolean).join(" · ");
+const MONTHS = [1, 3, 6, 12]; // 기간제·대여권의 기간 단추. 한 달 = 30일
+const daysText = (d) => (MONTHS.includes(d / 30) ? `${d / 30}개월 (${d}일)` : d + "일");
+const specText = (p) => (isCount(p) ? `수업 ${p.total}회 · 기한 ${p.days}일` : `${isRental(p) ? "대여" : "기간제"} ${daysText(+p.days)}`);
+const prodLine = (p) => [specText(p), shareText(p), priceText(p)].filter(Boolean).join(" · ");
+// 회원권에 연결한 대여권 [{...대여권, own}]. 지웠거나 판매를 멈춘 대여권은 빠짐
+const rentalsOf = (db, p) => (isRental(p) ? [] : (p.rentals || []).map((x) => { const g = (db.products || []).find((y) => y.id === x.id && isRental(y) && y.active); return g && { ...g, own: !!x.own }; }).filter(Boolean));
+const rentalLine = (db, p) => { const L = rentalsOf(db, p); return L.length ? "대여 포함: " + L.map((x) => x.name).join(", ") : ""; };
 // 총 결제 금액 줄 (레슨 공유일 때만)
 function ShareSum({ p }) {
   if (p.share !== "lesson") return null;
@@ -4530,22 +4549,22 @@ function PriceInput({ value, onChange, ...rest }) {
   }} />;
 }
 const byKo = (a, b) => a.name.localeCompare(b.name, "ko", { numeric: true }); // 11회, 22회, 100회 순
-// 종목 카테고리별로 묶기 (만든 순서, 종목 없는 상품은 끝)
-function prodGroups(db, list, cids) {
-  const cats = (db.prodCats || []).filter((c) => cids.includes(c.centerId));
-  return [...cats, { id: "", name: "종목 없음" }].map((c) => ({ ...c, items: list.filter((p) => (c.id ? p.cat === c.id : !cats.some((x) => x.id === p.cat))).sort(byKo) }));
+// 카테고리별로 묶기 (만든 순서, 없는 상품은 끝). 회원권은 종목, rental이면 대여권을 대여 종류로
+function prodGroups(db, list0, cids, rental = false) {
+  const cats = (db.prodCats || []).filter((c) => cids.includes(c.centerId) && c.rental === rental), list = list0.filter((p) => isRental(p) === rental);
+  return [...cats, { id: "", name: rental ? "종류 없음" : "종목 없음" }].map((c) => ({ ...c, items: list.filter((p) => (c.id ? p.cat === c.id : !cats.some((x) => x.id === p.cat))).sort(byKo) }));
 }
 // 이 회원의 상품 중 내가 보는 것: 내가 판 것과 내 센터의 것(센터 강사 누구의 수업에서든 빠지므로 강사에게도 보임). 마스터는 모두
 const pkgSeen = (db, srv, mid) => (db.packages || []).filter((p) => p.memberId === mid && (p.trainerId === srv.user.id || srv.master || srv.myCenters.some((c) => c.id === p.centerId)));
 // 고치고 지우기: 판 강사 본인과 그 센터 관리자 (서버 can_manage_package와 같음)
 const pkgMine = (srv, p) => p.trainerId === srv.user.id || srv.master || srv.myCenters.some((c) => c.role === "admin" && c.id === p.centerId);
 
-/* 상품 판매 창. product: 레슨 상품에서 누른 상품, member: 회원 정보에서 연 회원 (없는 쪽을 창에서 고름) */
+/* 상품 판매 창. product: 상품 판매에서 누른 상품, member: 회원 정보에서 연 회원 (없는 쪽을 창에서 고름) */
 function SellSheet({ product, member, onClose }) {
   const { db, srv, openMember } = useStore();
   const [mid, setMid] = useState(member ? member.id : ""), [q, setQ] = useState(""), [busy, setBusy] = useState(false), [done, setDone] = useState(false);
-  const fill = (p, start) => ({ productId: p ? p.id : "", total: p ? p.total : 10, days: p ? p.days : 10 * DAYS_PER, price: p && p.price != null ? p.price : "", startsOn: start, expiresOn: addDays(start, p ? p.days : 10 * DAYS_PER) });
-  const [f, setF] = useState(() => ({ ...fill(product, todayISO()), note: "" })), [tid, setTid] = useState("");
+  const fill = (p, start) => ({ productId: p ? p.id : "", total: !p ? 10 : isCount(p) ? p.total : "", days: p ? p.days : 10 * DAYS_PER, price: p && p.price != null ? p.price : "", startsOn: start, expiresOn: addDays(start, p ? p.days : 10 * DAYS_PER) });
+  const [f, setF] = useState(() => ({ ...fill(product, todayISO()), note: "" })), [tid, setTid] = useState(""), [skip, setSkip] = useState([]); // skip: 이번 판매에서 뺀 대여권
   const m = db.members.find((x) => x.id === mid);
   const can = db.members.filter((x) => isMyMember(srv, x) && may(srv, "lesson.sell", x) && (!product || (x.centers || []).includes(product.centerId)));
   const hits = q.trim() ? sortMembers(can.filter((x) => matchMember(x, q))) : [];
@@ -4555,36 +4574,45 @@ function SellSheet({ product, member, onClose }) {
   const owner = owners.includes(tid) ? tid : owners[0] || srv.user.id;
   const upd = (k, v) => setF((x) => { const n = { ...x, [k]: v }; if (k === "total" && !x.productId) n.days = daysFor(v, x.total, x.days); if ((k === "total" || k === "days" || k === "startsOn") && isInt(n.days, 1, 3650) && n.startsOn) n.expiresOn = addDays(n.startsOn, +n.days); if (k === "expiresOn" && v && n.startsOn) n.days = Math.max(0, dayDiff(n.startsOn, v)); return n; });
   const sold = product || prods.find((p) => p.id === f.productId); // 고른 상품 (직접 입력이면 없음)
-  const good = m && isInt(f.total, 1, 500) && f.startsOn && f.expiresOn && f.expiresOn >= f.startsOn && priceOk(f.price);
+  const cnt = !sold || isCount(sold), links = sold ? rentalsOf(db, sold) : [], inc = links.filter((x) => !skip.includes(x.id));
+  const rentEnd = (x) => (x.own ? addDays(f.startsOn, +x.days) : f.expiresOn); // 포함된 대여권의 종료일
+  const good = m && (!cnt || isInt(f.total, 1, 500)) && f.startsOn && f.expiresOn && f.expiresOn >= f.startsOn && priceOk(f.price);
   const sell = async () => {
     setBusy(true);
-    const ok = await runSrv(srv, () => srv.sb.from("packages").insert({ id: "p" + uid(), member_id: m.id, trainer_id: owner, total: +f.total, per_days: perDaysOf(f), starts_on: f.startsOn, expires_on: f.expiresOn, price: toPrice(f.price), note: f.note.trim(), product_id: f.productId || null }));
+    const row = { id: "p" + uid(), member_id: m.id, trainer_id: owner, total: cnt ? +f.total : null, per_days: cnt ? perDaysOf(f) : 7, starts_on: f.startsOn, expires_on: f.expiresOn, price: toPrice(f.price), note: f.note.trim(), product_id: f.productId || null, bundle_id: null, bundle_same: false };
+    // 포함된 대여권도 한 번에 넣음 (하나라도 안 되면 모두 안 들어감). 금액은 회원권에 들어 있어 0원
+    const rents = inc.map((x) => ({ ...row, id: "p" + uid(), total: null, per_days: 7, expires_on: rentEnd(x), price: 0, note: "", product_id: x.id, bundle_id: row.id, bundle_same: !x.own }));
+    const ok = await runSrv(srv, () => srv.sb.from("packages").insert(rents.length ? [row, ...rents] : row));
     setBusy(false); if (!ok) return;
     if (member) { alertMsg("상품을 넣었어요."); onClose(); } else setDone(true);
   };
   if (done) return <Modal title="판매 완료" id="sell" onClose={onClose}>
     <p id="sell-done"><b>{m ? m.name : "회원"}</b> 회원 정보에 <b className="gold">{product.name}</b> 상품을 넣었어요.</p>
-    <p className="small muted">{f.startsOn.replace(/-/g, ".")} ~ {f.expiresOn.replace(/-/g, ".")} · 수업 {f.total}회</p>
+    <p className="small muted">{f.startsOn.replace(/-/g, ".")} ~ {f.expiresOn.replace(/-/g, ".")}{cnt ? ` · 수업 ${f.total}회` : ""}</p>
+    {inc.length > 0 && <p className="small muted" id="sell-done-rent">함께 들어간 대여권: {inc.map((x) => x.name).join(", ")}</p>}
     <div className="row"><button className="btn" id="sell-open" onClick={() => { onClose(); openMember(mid); }}>회원 정보 보기</button><button className="btn ghost small" onClick={onClose}>닫기</button></div>
   </Modal>;
   return (
     <Modal title="상품 판매" id="sell" onClose={onClose}>
       {product ? <p id="sell-product"><b className="gold">{product.name}</b><br /><span className="small muted">{prodLine(product)}</span></p>
-        : <Field label="상품"><select id="pkg-product" value={f.productId} onChange={(e) => { const p = prods.find((x) => x.id === e.target.value); setF(p ? { ...f, ...fill(p, f.startsOn) } : { ...f, productId: "" }); }}><option value="">직접 입력</option>{prodGroups(db, prods, member.centers || []).filter((g) => g.items.length).map((g) => <optgroup key={g.id} label={g.name}>{g.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>)}</select></Field>}
+        : <Field label="상품"><select id="pkg-product" value={f.productId} onChange={(e) => { const p = prods.find((x) => x.id === e.target.value); setSkip([]); setF(p ? { ...f, ...fill(p, f.startsOn) } : cnt ? { ...f, productId: "" } : { ...f, ...fill(null, f.startsOn) }); }}><option value="">직접 입력</option>{[false, true].flatMap((rent) => prodGroups(db, prods, member.centers || [], rent).filter((g) => g.items.length).map((g) => ({ ...g, rent }))).map((g) => <optgroup key={g.rent + g.id} label={g.rent ? "대여권 · " + g.name : g.name}>{g.items.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</optgroup>)}</select></Field>}
       {m ? <div className="curbar" id="sell-member"><span><b>{m.name || "(이름 없음)"}</b> 회원{m.phone ? <span className="small muted"> · {m.phone}</span> : ""}</span>{!member && <button className="linkbtn small" onClick={() => setMid("")}>다시 고르기</button>}</div>
         : <>
           <Field label="회원 이름"><input id="sell-q" type="search" autoComplete="off" placeholder="이름이나 전화번호를 넣으세요" value={q} onChange={(e) => setQ(e.target.value)} /></Field>
           {hits.length > 0 && <div className="chips" id="sell-hits">{hits.slice(0, 20).map((x) => <button key={x.id} type="button" className="chip tog" data-member={x.name} onClick={() => { setMid(x.id); setQ(""); }}>{x.name || "(이름 없음)"}{x.phone ? " · " + x.phone.slice(-4) : ""}</button>)}</div>}
           {q.trim() && !hits.length && <p className="small warn" id="sell-none">이 이름의 회원이 없어요. 회원 관리에서 먼저 등록해 주세요.</p>}
         </>}
-      {owners.length > 1 && <Field label="판매 강사" hint="판매 실적이 이 강사에게 잡혀요. 세션은 담당 강사 누가 수업해도 빠져요"><select id="sell-owner" value={owner} onChange={(e) => setTid(e.target.value)}>{owners.map((t) => <option key={t} value={t}>{t === srv.user.id ? "나" : staffNames(srv.centerStaff, [t])}</option>)}</select></Field>}
+      {owners.length > 1 && <Field label="판매 강사" hint={sold && !sold.sales ? "매출 인정을 끈 상품이라 강사 판매 금액에는 안 들어가요" : cnt ? "판매 실적이 이 강사에게 잡혀요. 세션은 담당 강사 누가 수업해도 빠져요" : "판매 실적이 이 강사에게 잡혀요"}><select id="sell-owner" value={owner} onChange={(e) => setTid(e.target.value)}>{owners.map((t) => <option key={t} value={t}>{t === srv.user.id ? "나" : staffNames(srv.centerStaff, [t])}</option>)}</select></Field>}
       <div className="form cols">
-        <Field label="수업 수"><input id="pkg-total" type="number" inputMode="numeric" min="1" max="500" value={f.total} onChange={(e) => upd("total", e.target.value)} /></Field>
-        <Field label="수업 기한 (일)"><input id="pkg-days" type="number" inputMode="numeric" min="1" max="3650" value={f.days} onChange={(e) => upd("days", e.target.value)} /></Field>
+        {cnt && <Field label="수업 수"><input id="pkg-total" type="number" inputMode="numeric" min="1" max="500" value={f.total} onChange={(e) => upd("total", e.target.value)} /></Field>}
+        <Field label={cnt ? "수업 기한 (일)" : "기간 (일)"}><input id="pkg-days" type="number" inputMode="numeric" min="1" max="3650" value={f.days} onChange={(e) => upd("days", e.target.value)} /></Field>
         <Field label="시작일"><input id="pkg-start" type="date" value={f.startsOn} onChange={(e) => upd("startsOn", e.target.value)} /></Field>
         <Field label="종료일"><input id="pkg-exp" type="date" min={f.startsOn} value={f.expiresOn} onChange={(e) => upd("expiresOn", e.target.value)} /></Field>
         <Field label="판매 가격 (원)"><PriceInput id="pkg-price" value={f.price} onChange={(v) => upd("price", v)} placeholder="가격 미정" /></Field>
       </div>
+      {links.length > 0 && <div className="field" id="sell-rent"><span>함께 들어가는 대여권</span>
+        {links.map((x) => <label key={x.id} className="check small"><input type="checkbox" data-rent={x.name} checked={!skip.includes(x.id)} onChange={(e) => setSkip(e.target.checked ? skip.filter((i) => i !== x.id) : [...skip, x.id])} /><span>{x.name}{f.startsOn && f.expiresOn ? ` · ${mdText(rentEnd(x))}까지` : ""}</span></label>)}
+        <em>회원권 가격에 포함돼 추가 금액이 없어요.</em></div>}
       {sold && <ShareSum p={{ ...sold, price: f.price }} />}
       {sold && sold.share === "lesson" && <p className="small muted">이 회원에게는 1인 가격이 적혀요. 같이 듣는 회원에게도 각각 판매해 주세요.</p>}
       <Field label="메모 (선택)"><input id="pkg-note" value={f.note} onChange={(e) => upd("note", e.target.value)} placeholder="예: 재등록" /></Field>
@@ -4596,24 +4624,26 @@ function SellSheet({ product, member, onClose }) {
 // 소진 속도 계산에 쓰는 1회당 며칠
 const perDaysOf = (f) => Math.max(1, Math.min(365, Math.round(dayDiff(f.startsOn, f.expiresOn) / +f.total)));
 
-/* 레슨 상품 (관리자: 상품 관리 안, 강사: 회원 관리 안): 상품 생성에서 만든 상품을 종목별로 보고, 누르면 판매 창 */
+/* 상품 판매 (관리자: 상품 관리 안, 강사: 회원 관리 안): 상품 생성에서 만든 회원권과 대여권을 보고, 누르면 판매 창 */
+const KINDS = [["pass", "회원권"], ["rental", "대여권"]];
 function LessonTab() {
   const { db, srv } = useStore();
-  const [cat, setCat] = useState("all"), [sell, setSell] = useState(null);
+  const [cat, setCat] = useState("all"), [sell, setSell] = useState(null), [view, setView] = useState("pass");
   const sellOk = may(srv, "lesson.sell");
   const cids = srv.myCenters.map((c) => c.id);
-  const list = (db.products || []).filter((p) => p.active && cids.includes(p.centerId));
-  const groups = prodGroups(db, list, cids).filter((g) => g.items.length);
+  const list = (db.products || []).filter((p) => p.active && cids.includes(p.centerId)), both = list.some(isRental) && !list.every(isRental), rent = both ? view === "rental" : list.some(isRental);
+  const groups = prodGroups(db, list, cids, rent).filter((g) => g.items.length);
   const shown = groups.some((g) => g.id === cat) ? groups.filter((g) => g.id === cat) : groups;
   return (
-    <Card title={`레슨 상품 · ${list.length}개`}>
-      {!list.length ? <p className="small muted" id="lesson-empty">{!cids.length ? (srv.master ? "오른쪽 위에서 센터를 먼저 골라 주세요." : "센터에 들어가면 센터의 레슨 상품이 여기에 보여요.") : srv.admin ? "아직 상품이 없어요. ‘상품 생성’에서 종목과 상품을 만들면 여기에 보여요." : "아직 상품이 없어요. 센터 관리자가 상품을 만들면 여기에 보여요."}</p> : <>
+    <Card title={`상품 판매 · ${list.length}개`}>
+      {both && <div id="lesson-kind"><Seg value={view} options={KINDS} onChange={(v) => { setView(v); setCat("all"); }} small /></div>}
+      {!list.length ? <p className="small muted" id="lesson-empty">{!cids.length ? (srv.master ? "오른쪽 위에서 센터를 먼저 골라 주세요." : "센터에 들어가면 센터의 상품이 여기에 보여요.") : srv.admin ? "아직 상품이 없어요. ‘상품 생성’에서 종목과 상품을 만들면 여기에 보여요." : "아직 상품이 없어요. 센터 관리자가 상품을 만들면 여기에 보여요."}</p> : <>
         <p className="small muted" id="lesson-hint">{!sellOk ? offText("상품 판매") : "상품을 누르면 판매 창이 열려요. 회원을 고르면 그 회원 정보에 상품이 들어가요."}</p>
         {groups.length > 1 && <div className="chips" id="lesson-cats">{[{ id: "all", name: "전체" }, ...groups].map((g) => <button key={g.id} type="button" className={"chip tog" + ((shown.length > 1 || cat === "all" ? "all" : cat) === g.id ? " on" : "")} aria-pressed={cat === g.id} onClick={() => setCat(g.id)}>{g.name}</button>)}</div>}
         {shown.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}>
           <h4>{g.name}{cids.length > 1 && g.id ? <span className="small muted"> · {srv.centerNames[g.centerId]}</span> : ""}</h4>
           <div className="lesson-grid">{g.items.map((p) => <button key={p.id} type="button" className="lesson" data-lesson={p.name} disabled={!sellOk} onClick={() => setSell(p)}>
-            <b>{p.name}</b><span className="small muted">수업 {p.total}회 · 기한 {p.days}일</span>{p.share && <span className="small muted">{shareText(p)}</span>}<span className="lesson-price">{p.price == null ? "가격 미정" : shareSum(p) != null ? "총 " + won(shareSum(p)) : won(p.price)}</span>{shareSum(p) != null && <span className="small muted">1인 {won(p.price)}</span>}{p.note && <span className="small muted">{p.note}</span>}
+            <b>{p.name}</b><span className="small muted">{specText(p)}</span>{rentalsOf(db, p).length > 0 && <span className="small muted">{rentalLine(db, p)}</span>}{p.share && <span className="small muted">{shareText(p)}</span>}<span className="lesson-price">{p.price == null ? "가격 미정" : shareSum(p) != null ? "총 " + won(shareSum(p)) : won(p.price)}</span>{shareSum(p) != null && <span className="small muted">1인 {won(p.price)}</span>}{p.note && <span className="small muted">{p.note}</span>}
           </button>)}</div>
         </div>)}
       </>}
@@ -4671,7 +4701,7 @@ function ContractDoc({ doc }) {
   return (
     <div className="cdoc" id="k-doc">
       <table><tbody>
-        {row("상품", p.name)}{row("수업 수", movedPkg(p) ? `${p.firstTotal}회 (옮길 때 ${p.total}회 남음)` : p.total + "회")}{row("기간", `${dotDate(p.startsOn)} ~ ${dotDate(p.expiresOn)}`)}
+        {row("상품", p.name)}{p.kind === "period" ? row("이용 방식", "기간제") : row("수업 수", movedPkg(p) ? `${p.firstTotal}회 (옮길 때 ${p.total}회 남음)` : p.total + "회")}{row("기간", `${dotDate(p.startsOn)} ~ ${dotDate(p.expiresOn)}`)}{(doc.product.rentals || []).map((x, i) => <React.Fragment key={i}>{row(i ? " " : "포함된 대여권", `${x.name} · ${dotDate(x.startsOn)} ~ ${dotDate(x.expiresOn)}`)}</React.Fragment>)}
         {row(p.share === "lesson" ? "결제 금액 (1인)" : "결제 금액", p.price == null ? "아직 정하지 않음" : won(p.price))}{t.cancel != null && row("취소·변경", <><mark>{t.cancel ? `최대 ${t.cancel}회` : "없음"}</mark>{of}</>)}{t.hold != null && row("홀딩", <><mark>{t.hold ? `최대 ${t.hold}일` : "없음"}</mark>{of}</>)}{row("공유", shareText(p))}{row("판매일", dotDate(doc.soldOn))}
         {row("회원", [m.name, m.phone].filter(Boolean).join(" · "))}{row("센터", c.center)}{CONTRACT_INFO.map(([k, l]) => <React.Fragment key={k}>{row(l, c[k])}</React.Fragment>)}
       </tbody></table>
@@ -4701,17 +4731,19 @@ function SignPad({ onChange }) {
   );
 }
 // 서명한 뒤 상품에서 바뀐 것 (계약서는 그대로 두고 알려만 줌)
-function changedSince(doc, p) {
+function changedSince(doc, p, db) {
   const q = doc.product || {}, out = [];
-  if (q.total !== p.total) out.push(`수업 수 ${p.total}회`);
+  if (isCount(p) && q.total !== p.total) out.push(`수업 수 ${p.total}회`);
   if (q.startsOn !== p.startsOn) out.push(`시작일 ${dotDate(p.startsOn)}`);
   if (q.expiresOn !== p.expiresOn) out.push(`종료일 ${dotDate(p.expiresOn)}`);
   if (q.price !== p.price) out.push("금액 " + (p.price == null ? "미정" : won(p.price)));
+  const now = (db.packages || []).filter((x) => x.bundleId === p.id).map((x) => x.productName), gone = (q.rentals || []).filter((x) => !now.includes(x.name));
+  if (gone.length) out.push("지운 대여권 " + gone.map((x) => x.name).join(", "));
   return out;
 }
 /* 계약서 창. p: 상품(서명 전이면 필수), k: 서명한 계약서. 회원 본인이고 서명 전이면 아래에 서명 칸 */
 function ContractSheet({ p, k, mine, onVoid, onClose }) {
-  const { srv } = useStore();
+  const { db, srv } = useStore();
   const [v, setV] = useState(null), [err, setErr] = useState(""), [agree, setAgree] = useState(false), [sig, setSig] = useState(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false), [n, setN] = useState(0);
   useEffect(() => {
     let live = true; setV(null); setErr("");
@@ -4723,7 +4755,7 @@ function ContractSheet({ p, k, mine, onVoid, onClose }) {
     if (error) { setBusy(false); alertMsg(errMsg(error)); if (/contract_changed/.test(error.message || "")) { setAgree(false); setSig(null); setN(n + 1); srv.reload(); } return; }
     await srv.reload(); alertMsg("계약서에 서명했어요. 내 정보에서 언제든 다시 볼 수 있어요."); onClose();
   };
-  const diff = k && p && !k.voidedAt && v ? changedSince(v.doc, p) : [];
+  const diff = k && p && !k.voidedAt && v ? changedSince(v.doc, p, db) : [];
   return (
     <Modal title="계약서" id="contract" wide onClose={onClose}>
       {err ? <p className="small warn" id="k-err">{err}</p> : !v ? <p className="small muted">불러오는 중…</p> : <>
@@ -4780,11 +4812,12 @@ function ContractForm() {
         <p className="small muted" id="cf-state">{!f.saved ? "양식을 저장하면 새로 파는 상품에 계약서가 붙고, 회원이 앱에서 확인하고 서명해요." : f.active ? "새로 파는 상품에 계약서가 붙어요. 이미 서명한 계약서는 양식을 고쳐도 바뀌지 않아요." : "새로 파는 상품에 계약서가 붙지 않아요. 이미 요청한 계약서는 서명할 수 있어요."}</p>
         {ed && <span className="row nowrap textbtns"><button className="textbtn" id="cf-edit" onClick={() => setEdit(true)}>{f.saved ? "수정" : "초안 보고 만들기"}</button>{f.saved && <button className="textbtn sub" id="cf-active" disabled={busy} onClick={() => save({ ...f, active: !f.active })}>{f.active ? "사용 안 하기" : "다시 사용"}</button>}</span>}
       </> : <div className="form" id="cf-form">
-        <p className="small muted">상품 이름, 수업 수, 기간, 결제 금액, 회원 이름은 계약서 맨 위에 자동으로 들어가요.</p>
+        <p className="small muted">상품 이름, 수업 수, 기간, 결제 금액, 포함된 대여권, 회원 이름은 계약서 맨 위에 자동으로 들어가요.</p>
         <div className="form cols">{CONTRACT_INFO.map(([k, l]) => <Field key={k} label={l}><input id={"cf-" + k} maxLength={120} value={f.info[k] || ""} onChange={(e) => setF({ ...f, info: { ...f.info, [k]: e.target.value } })} /></Field>)}</div>
         <div className="field"><span>횟수마다 다른 기준 (계약서 표에 상품에 맞게 계산해서 보여요)</span>
           <div className="cfrule"><span>취소·변경은 전체 횟수의</span><input id="cf-cancel" inputMode="numeric" maxLength={3} aria-label="취소·변경 비율" value={f.rules.cancelPct ?? ""} onChange={(e) => rule({ cancelPct: e.target.value.replace(/\D/g, "") })} /><span>%까지</span></div>
           {holds.map((h, i) => <div className="cfrule" key={i}><span>홀딩은</span><input data-hold={i + "-n"} inputMode="numeric" maxLength={3} aria-label="홀딩 기준 횟수" value={h[0]} onChange={setHold(i, 0)} /><span>회부터</span><input data-hold={i + "-d"} inputMode="numeric" maxLength={3} aria-label="홀딩 일수" value={h[1]} onChange={setHold(i, 1)} /><span>일</span></div>)}
+          <em>기간제 상품에는 이 두 기준이 들어가지 않아요. 기간제를 팔면 아래 계약 내용에 기간제의 홀딩·환불 기준을 적어 주세요.</em>
           {holds.length < 10 && <button type="button" className="textbtn sub" id="cf-hold-add" onClick={() => rule({ hold: [...holds, ["", ""]] })}>홀딩 기준 추가</button>}</div>
         <div className="field"><label htmlFor="cf-body">계약 내용</label>
           <span className="row nowrap textbtns">{!pre && <button type="button" className="textbtn" id="cf-mark" onMouseDown={(e) => e.preventDefault()} onClick={mark}>고른 글 강조</button>}<button type="button" className="textbtn sub" id="cf-pre" onClick={() => setPre(!pre)}>{pre ? "글 고치기" : "회원 화면으로 보기"}</button></span>
@@ -4800,22 +4833,24 @@ function ContractForm() {
 
 /* 회원 본인 › 내 정보 맨 위: 내 상품 (보기만). 숫자는 직원의 보유 상품과 같은 pkgStats */
 const myPacks = (db, m) => (db.packages || []).filter((p) => p.memberId === m.id).map((p) => pkgStats(db, p)).sort((a, b) => b.startsOn.localeCompare(a.startsOn) || String(b.createdAt).localeCompare(String(a.createdAt)));
-const packLive = (p) => !p.expired && p.remain > 0;
+const packLive = (p) => p.live;
 function MyProducts({ m }) {
   const { db, srv } = useStore();
   const all = myPacks(db, m), live = all.filter((p) => packLive(p) || needSign(db, p)), done = all.filter((p) => !live.includes(p));
   const [open, setOpen] = useState(null), [old, setOld] = useState(false), many = new Set(all.map((p) => p.centerId)).size > 1;
   useTabCmd("tempt-contract", (x) => { const p = (db.packages || []).find((q) => q.id === x.id); if (p && (p.contractOn || kOf(db, p))) setOpen({ p, k: kOf(db, p) }); });
+  const passes = live.filter((p) => !isRental(p)), rents = live.filter(isRental);
   const row = (p) => <li key={p.id} data-my={p.id}><span>
-    <b className="gold">{pkgName(p)}</b>{p.expired ? <span className="pill bad ml1">기한 만료</span> : !p.remain ? <span className="pill ml1">다 씀</span> : p.daysLeft <= 7 ? <span className="pill ml1">D-{p.daysLeft}</span> : null}
+    <b className="gold">{pkgName(p)}</b>{p.expired ? <span className="pill bad ml1">기한 만료</span> : isCount(p) && !p.remain ? <span className="pill ml1">다 씀</span> : p.daysLeft <= 7 ? <span className="pill ml1">D-{p.daysLeft}</span> : null}
     <span className="small pkg-dates">{dotDate(p.startsOn)} ~ {dotDate(p.expiresOn)}</span>
-    <span className="small muted">{movedPkg(p) ? `처음 ${p.firstTotal}회 중 옮길 때 ${p.total}회 남음` : `전체 ${p.total}회`} · 이용 {p.used}회{p.future ? ` · 예정 ${p.future}회` : ""}{p.price != null ? " · " + won(p.price) : ""}{many && srv.centerNames[p.centerId] ? " · " + srv.centerNames[p.centerId] : ""}</span></span>
-    <b className="nowrap myleft">{p.remain}회 남음</b><ContractBtn p={p} mine onOpen={setOpen} />
+    <span className="small muted">{isRental(p) ? "대여권" : isCount(p) ? (movedPkg(p) ? `처음 ${p.firstTotal}회 중 옮길 때 ${p.total}회 남음` : `전체 ${p.total}회`) : "기간제"}{!isRental(p) && (isCount(p) || p.bookable) ? ` · 이용 ${p.used}회` : ""}{p.future ? ` · 예정 ${p.future}회` : ""}{p.bundleId ? " · 회원권에 포함" : p.price != null ? " · " + won(p.price) : ""}{many && srv.centerNames[p.centerId] ? " · " + srv.centerNames[p.centerId] : ""}</span></span>
+    <b className="nowrap myleft">{isCount(p) ? `${p.remain}회 남음` : p.expired ? "끝남" : `${p.daysLeft}일 남음`}</b><ContractBtn p={p} mine onOpen={setOpen} />
   </li>;
   return (
     <Card title="내 상품">
       {!all.length && <p className="small muted" id="my-empty">등록한 상품이 없어요. 센터에서 상품을 등록하면 여기에 보여요.</p>}
-      {live.length > 0 && <ul className="clist pkglist" id="my-list">{live.map(row)}</ul>}
+      {passes.length > 0 && <ul className="clist pkglist" id="my-list">{passes.map(row)}</ul>}
+      {rents.length > 0 && <><p className="small muted pkg-sub">대여권</p><ul className="clist pkglist" id="my-rents">{rents.map(row)}</ul></>}
       {all.length > 0 && !live.length && <p className="small muted">지금 쓰는 상품이 없어요.</p>}
       {done.length > 0 && <><button type="button" className="textbtn sub" id="my-done" aria-expanded={old} onClick={() => setOld(!old)}>{old ? "끝난 상품 접기" : `끝난 상품 ${done.length}개 보기`}</button>{old && <ul className="clist pkglist" id="my-done-list">{done.map(row)}</ul>}</>}
       <OldContracts mid={m.id} onOpen={setOpen} />
@@ -4825,53 +4860,53 @@ function MyProducts({ m }) {
 }
 /* 회원 홈의 한 줄: 먼저 끝나는 상품과 서명할 계약서. 누르면 내 정보 */
 function MyProductLine({ m, go }) {
-  const { db } = useStore(), all = myPacks(db, m), live = all.filter(packLive).sort((a, b) => a.expiresOn.localeCompare(b.expiresOn)), p = live[0], n = all.filter((x) => needSign(db, x) && x.price != null).length;
+  const { db } = useStore(), all = myPacks(db, m), live = all.filter((x) => packLive(x) && !isRental(x)).sort((a, b) => a.expiresOn.localeCompare(b.expiresOn)), p = live[0], n = all.filter((x) => needSign(db, x) && x.price != null).length;
   if (!p && !n) return null;
   return <button type="button" className={"myline" + (n ? " todo" : "")} id="home-product" onClick={() => go("member")}>
-    <span>{p && <span className="ml-a"><b>{pkgName(p)}</b> {p.remain}회 남음 · {mdText(p.expiresOn)}까지{live.length > 1 ? ` 외 ${live.length - 1}개` : ""}</span>}{n > 0 && <span className="ml-b">서명할 계약서가 {n}개 있어요</span>}</span><i aria-hidden="true">›</i></button>;
+    <span>{p && <span className="ml-a"><b>{pkgName(p)}</b> {isCount(p) ? `${p.remain}회` : `${p.daysLeft}일`} 남음 · {mdText(p.expiresOn)}까지{live.length > 1 ? ` 외 ${live.length - 1}개` : ""}</span>}{n > 0 && <span className="ml-b">서명할 계약서가 {n}개 있어요</span>}</span><i aria-hidden="true">›</i></button>;
 }
 
 /* 회원 정보 › 보유 상품: 판매한 상품, 남은 세션, 시작일·종료일 고치기 */
 function PackageCard({ m }) {
   const { db, srv } = useStore();
-  const me = srv.user.id, st = poolStats(db, pkgSeen(db, srv, m.id), looseOf(db, m.id, (t) => t === me || srv.master || teachCenters(db, t, m.id).some((c) => srv.myCenters.some((x) => x.id === c))), me);
-  const list = [...st.list].reverse(), late = st.expired ? st.remain : 0, { loose, canBook } = st;
+  const me = srv.user.id, seen = pkgSeen(db, srv, m.id), st = poolStats(db, seen.filter(forLesson), looseOf(db, m.id, (t) => t === me || srv.master || teachCenters(db, t, m.id).some((c) => srv.myCenters.some((x) => x.id === c))), me);
+  const byStart = (a, b) => (b.startsOn + b.createdAt).localeCompare(a.startsOn + a.createdAt), list = seen.filter((p) => !isRental(p)).map((p) => pkgStats(db, p)).sort(byStart), rents = seen.filter(isRental).map((p) => pkgStats(db, p)).sort(byStart), late = st.expired ? st.remain : 0, { loose, canBook } = st;
   const [sell, setSell] = useState(false), [busy, setBusy] = useState(false), [edit, setEdit] = useState(null), [ask, setAsk] = useState(null), [kon, setKon] = useState(null);
   const see = (k) => may(srv, k, m);
   const set = (k) => (e) => setEdit({ ...edit, [k]: e.target.value });
-  const good = edit && isInt(edit.total, 1, 500) && edit.startsOn && edit.expiresOn && edit.expiresOn >= edit.startsOn && priceOk(edit.price);
+  const good = edit && (!edit.cnt || isInt(edit.total, 1, 500)) && edit.startsOn && edit.expiresOn && edit.expiresOn >= edit.startsOn && priceOk(edit.price);
   // 종료일만 늘릴 때는 처음 계획한 소진 속도를 그대로 둠
-  const save = async (p) => { setBusy(true); const plan = edit.startsOn !== p.startsOn || +edit.total !== p.total ? { per_days: perDaysOf(edit) } : {}; const ok = await runSrv(srv, () => srv.sb.from("packages").update({ starts_on: edit.startsOn, expires_on: edit.expiresOn, total: +edit.total, price: toPrice(edit.price), ...plan }).eq("id", p.id)); setBusy(false); if (ok) setEdit(null); };
+  const save = async (p) => { setBusy(true); const plan = isCount(p) ? { total: +edit.total, ...(edit.startsOn !== p.startsOn || +edit.total !== p.total ? { per_days: perDaysOf(edit) } : {}) } : {}; const ok = await runSrv(srv, () => srv.sb.from("packages").update({ starts_on: edit.startsOn, expires_on: edit.expiresOn, ...(p.bundleId ? {} : { price: toPrice(edit.price) }), ...plan }).eq("id", p.id)); setBusy(false); if (ok) setEdit(null); };
   const del = async (p) => { setBusy(true); await runSrv(srv, () => srv.sb.from("packages").delete().eq("id", p.id)); setBusy(false); setAsk(null); };
   const askSign = async (p) => { setBusy(true); const ok = await runSrv(srv, () => srv.sb.from("packages").update({ contract_on: true }).eq("id", p.id)); setBusy(false); if (ok) alertMsg(p.price == null ? "계약서를 붙였어요. 판매 가격을 적으면 회원에게 서명 요청이 가요." : "회원에게 서명을 요청했어요."); };
   const voidK = (k) => runSrv(srv, () => srv.sb.rpc("void_contract", { kid: k.id }));
   return (
     <Card title="보유 상품" right={see("lesson.sell") && <AddText id="pkg-new" aria-label="상품 추가" onClick={() => setSell(true)} />}>
-      {list.length ? <div className="kv3" id="pkg-sum">
+      {st.list.length ? <div className="kv3" id="pkg-sum">
         <div><b>{st.remain}</b><span>남은 세션</span></div>
         <div><b>{st.future}</b><span>예정 수업</span></div>
-        <div><b className={canBook <= 0 ? "warnc" : ""}>{Math.max(0, canBook)}</b><span>더 잡을 수 있는 수</span></div>
-      </div> : <p className="small muted">아직 판매한 상품이 없어요. 상품을 판매하면 수업 일정이 지날 때마다 1회씩 자동으로 소진돼요.</p>}
-      {list.length > 0 && <ul className="clist pkglist" id="pkg-list">{list.map((p) => <li key={p.id} data-pkg={p.total}>
+        <div><b className={canBook <= 0 ? "warnc" : ""}>{leftText(canBook)}</b><span>더 잡을 수 있는 수</span></div>
+      </div> : list.length || rents.length ? null : <p className="small muted">아직 판매한 상품이 없어요. 상품을 판매하면 수업 일정이 지날 때마다 1회씩 자동으로 소진돼요.</p>}
+      {[["pkg-list", list], ["rent-list", rents]].map(([lid, L]) => L.length > 0 && <React.Fragment key={lid}>{lid === "rent-list" && <p className="small muted pkg-sub">대여권</p>}<ul className="clist pkglist" id={lid}>{L.map((p) => <li key={p.id} data-pkg={p.total} data-name={p.productName}>
         {edit && edit.id === p.id ? <div className="pkgform" id="pkg-edit">
           <b className="gold">{p.productName || p.total + "회 수업"}</b>
           <div className="form cols">
             <Field label="시작일"><input id="pe-start" type="date" value={edit.startsOn} onChange={set("startsOn")} /></Field>
             <Field label="종료일"><input id="pe-exp" type="date" min={edit.startsOn} value={edit.expiresOn} onChange={set("expiresOn")} /></Field>
-            <Field label="수업 수"><input id="pe-total" type="number" inputMode="numeric" min="1" max="500" value={edit.total} onChange={set("total")} /></Field>
-            <Field label="판매 가격 (원)"><PriceInput id="pe-price" value={edit.price} onChange={(v) => setEdit({ ...edit, price: v })} placeholder="가격 미정" /></Field>
+            {isCount(p) && <Field label="수업 수"><input id="pe-total" type="number" inputMode="numeric" min="1" max="500" value={edit.total} onChange={set("total")} /></Field>}
+            {!p.bundleId && <Field label="판매 가격 (원)"><PriceInput id="pe-price" value={edit.price} onChange={(v) => setEdit({ ...edit, price: v })} placeholder="가격 미정" /></Field>}
           </div>
           {edit.startsOn && edit.expiresOn && edit.expiresOn < edit.startsOn && <p className="small warn">종료일이 시작일보다 빨라요.</p>}
           <div className="row"><button className="btn small" id="pe-save" disabled={busy || !good} onClick={() => save(p)}>저장</button><button className="btn ghost small" onClick={() => setEdit(null)}>취소</button></div>
         </div> : <>
-          <span>{p.productName && <b className="gold">{p.productName} </b>}<b>{p.total}회</b>{p.expired ? <span className="pill bad ml1">기한 만료</span> : p.daysLeft <= 7 ? <span className="pill ml1">D-{p.daysLeft}</span> : null}
+          <span>{p.productName && <b className="gold">{p.productName} </b>}<b>{isCount(p) ? p.total + "회" : isRental(p) ? "" : "기간제"}</b>{p.expired ? <span className="pill bad ml1">기한 만료</span> : p.daysLeft <= 7 ? <span className="pill ml1">D-{p.daysLeft}</span> : null}
             <span className="small pkg-dates">{p.startsOn.replace(/-/g, ".")} ~ {p.expiresOn.replace(/-/g, ".")}</span>
-            <span className="small muted">소진 {p.used} · 남은 {p.remain}{p.price != null ? " · " + won(p.price) : ""}{p.trainerId !== me ? ` · 판매 ${staffNames(srv.centerStaff, [p.trainerId])} 강사` : ""}{p.note ? " · " + p.note : ""}</span></span>
-          {ask === p.id ? <span className="row wrap"><span className="small">이 상품을 회원 정보에서 지워요. 붙어 있던 일정{kOf(db, p) ? "과 서명한 계약서는" : "은"} 남아요.</span><button className="btn danger small" disabled={busy} onClick={() => del(p)}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
-            : <span className="row nowrap">{see("lesson.edit") && pkgMine(srv, p) && <button className="btn ghost small" data-act="pkg-edit" onClick={() => { setAsk(null); setEdit({ id: p.id, total: p.total, startsOn: p.startsOn, expiresOn: p.expiresOn, price: p.price == null ? "" : p.price }); }}>{p.expired ? "기한 연장" : "수정"}</button>}{see("lesson.del") && pkgMine(srv, p) && <button className="x" aria-label="삭제" onClick={() => setAsk(p.id)}>×</button>}</span>}
-          {see("lesson.view") && <ContractBtn p={p} onOpen={setKon} />}{p.centerId && !p.contractOn && !kOf(db, p) && see("lesson.edit") && pkgMine(srv, p) && <button type="button" className="textbtn sub" data-act="ask-sign" disabled={busy} onClick={() => askSign(p)}>계약서 서명 요청</button>}
+            <span className="small muted">{[isCount(p) ? `소진 ${p.used} · 남은 ${p.remain}` : p.expired ? "기간 끝남" : `${p.daysLeft}일 남음`, p.kind === "period" && (p.bookable ? `이용 ${p.used}` : "수업 예약 안 씀"), p.bundleId ? `${pkgName(seen.find((x) => x.id === p.bundleId) || { productName: "회원권" })}에 포함` : p.price != null && won(p.price), !p.sales && !p.bundleId && "매출 제외"].filter(Boolean).join(" · ")}{p.trainerId !== me ? ` · 판매 ${staffNames(srv.centerStaff, [p.trainerId])} 강사` : ""}{p.note ? " · " + p.note : ""}</span></span>
+          {ask === p.id ? <span className="row wrap"><span className="small">이 상품을 회원 정보에서 지워요.{(n => n ? ` 포함된 대여권 ${n}개도 같이 지워져요.` : "")(rents.filter((x) => x.bundleId === p.id).length)}{isRental(p) ? "" : ` 붙어 있던 일정${kOf(db, p) ? "과 서명한 계약서는" : "은"} 남아요.`}</span><button className="btn danger small" disabled={busy} onClick={() => del(p)}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
+            : <span className="row nowrap">{see("lesson.edit") && pkgMine(srv, p) && !p.bundleSame && <button className="btn ghost small" data-act="pkg-edit" onClick={() => { setAsk(null); setEdit({ id: p.id, cnt: isCount(p), total: p.total, startsOn: p.startsOn, expiresOn: p.expiresOn, price: p.price == null ? "" : p.price }); }}>{p.expired ? "기한 연장" : "수정"}</button>}{see("lesson.del") && pkgMine(srv, p) && <button className="x" aria-label="삭제" onClick={() => setAsk(p.id)}>×</button>}</span>}
+          {see("lesson.view") && <ContractBtn p={p} onOpen={setKon} />}{p.centerId && !isRental(p) && !p.contractOn && !kOf(db, p) && see("lesson.edit") && pkgMine(srv, p) && <button type="button" className="textbtn sub" data-act="ask-sign" disabled={busy} onClick={() => askSign(p)}>계약서 서명 요청</button>}
         </>}
-      </li>)}</ul>}
+      </li>)}</ul></React.Fragment>)}
       {see("lesson.view") && <OldContracts mid={m.id} onOpen={setKon} />}
       {late > 0 && <p className="small warn" id="pkg-expired">종료일이 지났는데 세션이 {late}회 남아 있어요. 기한을 연장할지 정해 주세요.</p>}
       {loose > 0 && <p className="small muted">판매한 상품 밖에서 잡은 수업이 {loose}회 있어요.</p>}
@@ -5052,7 +5087,7 @@ function MyTrainers() {
           <li key={t.id} className="mlrow" data-trainer={t.name}>
             <button type="button" className="minfo" onClick={() => setOpen(t.id)}>
               <span className="mname"><TrainerPhoto path={(t.p.tprofile || {}).photo} name={t.name} />{t.name}</span>
-              <span className="muted small ml1">{st.list.length ? `남은 세션 ${st.remain}회` : "남은 상품 없음"}</span>
+              <span className="muted small ml1">{st.list.some(isCount) ? `남은 세션 ${st.remain}회` : st.list.length ? (st.expired ? "기간제 기한 지남" : `기간제 · ${mdText(st.expiresOn)}까지`) : "남은 상품 없음"}</span>
               <span className="muted small ml1">{nx ? `다음 수업 ${mdText(dayOf(nx.at))} ${hm(nx.at)}` : "잡힌 수업 없음"}</span>
             </button>
             <div className="mbtns"><button type="button" className="btn small" onClick={() => setOpen(t.id)}>프로필</button><button type="button" className="btn ghost small" onClick={() => setReq(t.id)}>수업 요청</button></div>
@@ -5079,9 +5114,9 @@ function TrainerProfile({ t, me, onBack }) {
         <ProfileBody name={t.name} realName={t.p.realName} tp={tp} />
       </Card>}
       <Card title="이 강사와의 수업" right={mayReq(srv, t.id) && <button className="btn small" id="tp-req" onClick={() => setReq(true)}>수업 일정 요청</button>}>
-        {st.list.length ? <div className="kv3"><div><b>{st.remain}</b><span>남은 세션</span></div><div><b>{st.future}</b><span>예정 수업</span></div><div><b>{st.expiresOn ? mdText(st.expiresOn) : "—"}</b><span>소진 기한</span></div></div>
+        {st.list.length ? <div className="kv3">{st.list.some(isCount) ? <div><b>{st.remain}</b><span>남은 세션</span></div> : <div><b>기간제</b><span>횟수 차감 없음</span></div>}<div><b>{st.future}</b><span>예정 수업</span></div><div><b>{st.expiresOn ? mdText(st.expiresOn) : "—"}</b><span>소진 기한</span></div></div>
           : <p className="small muted">아직 구매한 상품이 없어요.</p>}
-        {st.list.some((p) => p.centerId) && (me.trainerIds || []).length > 1 && <p className="small muted">같은 센터 강사 누구와 수업해도 이 세션에서 1회씩 줄어요.</p>}
+        {st.list.some((p) => isCount(p) && p.centerId) && (me.trainerIds || []).length > 1 && <p className="small muted">같은 센터 강사 누구와 수업해도 이 세션에서 1회씩 줄어요.</p>}
         {upcoming.length > 0 && <ul className="clist">{upcoming.map((s) => <li key={s.id}><span><b>{mdText(dayOf(s.at))} {wdOf(dayOf(s.at))} {hm(s.at)}</b> <span className="small">{SCH_KIND[s.kind]} · {s.minutes}분</span></span></li>)}</ul>}
       </Card>
       <div className="danger-zone">{!ask ? <button className="btn ghost small" onClick={() => setAsk(true)}>이 강사와 연결 해제</button> :
@@ -5512,53 +5547,67 @@ function SignupCode({ onClose }) {
 // 마스터가 센터를 고르지 않았을 때 (상품 관리·직원 관리)
 const PickCenter = ({ what }) => <Card title="센터를 골라 주세요"><p className="small muted">오른쪽 위 ‘센터 없음’을 눌러 {what} 센터를 고르세요.</p></Card>;
 
-/* 상품 관리 › 상품 생성 (관리자): 종목 카테고리와 상품을 만들고 고치고 지움. 판매는 레슨 상품 */
-function ProductCats({ cats, count, run, busy }) {
+/* 상품 관리 › 상품 생성 (관리자): 회원권(횟수제·기간제)과 대여권을 나눠서 만들고 고치고 지움. 판매는 상품 판매. 카테고리는 회원권이면 종목, 대여권이면 대여 종류 */
+function ProductCats({ cats, count, run, busy, rent }) {
+  const noun = rent ? "대여 종류" : "종목", [ga, eul] = rent ? ["가", "를"] : ["이", "을"];
   const { srv } = useStore();
   const ed = may(srv, "prod.edit"), rm = may(srv, "prod.del");
   const [nm, setNm] = useState(""), [on, setOn] = useState(null), [open, setOpen] = useState(false);
   const t = () => srv.sb.from("product_categories"), sel = on && cats.find((c) => c.id === on.id);
-  const add = async () => { if (nm.trim() && await run(() => t().insert({ id: "k" + uid(), center_id: srv.act, name: nm.trim() }))) { setNm(""); setOpen(false); } };
+  const add = async () => { if (nm.trim() && await run(() => t().insert({ id: "k" + uid(), center_id: srv.act, name: nm.trim(), kind: rent ? "rental" : "pass" }))) { setNm(""); setOpen(false); } };
   const rename = async () => { if (on.name.trim() && await run(() => t().update({ name: on.name.trim() }).eq("id", on.id))) setOn(null); };
   return (
-    <Card title="종목" right={may(srv, "prod.add") && <AddText id="cat-open" open={open} onClick={() => setOpen(!open)} />}>
-      {!cats.length && !open && <p className="small muted">아직 종목이 없어요.</p>}
+    <Card title={noun} right={may(srv, "prod.add") && <AddText id="cat-open" open={open} onClick={() => setOpen(!open)} />}>
+      {!cats.length && !open && <p className="small muted">아직 {noun}{ga} 없어요.</p>}
       {cats.length > 0 && <div className="chips" id="cat-list">{cats.map((c) => <button key={c.id} type="button" data-cat={c.name} className={"chip tog" + (sel && on.id === c.id ? " on" : "")} disabled={!ed && !rm} aria-pressed={!!sel && on.id === c.id} onClick={() => setOn(sel && on.id === c.id ? null : { id: c.id, name: c.name })}>{c.name} · {count(c.id)}개</button>)}</div>}
       {sel && <div className="pkgform" id="cat-edit">
-        <Field label="종목 이름"><input id="cat-name" value={on.name} maxLength={20} disabled={!ed} onChange={(e) => setOn({ ...on, name: e.target.value })} /></Field>
-        {on.ask ? <div className="row wrap"><span className="small">‘{sel.name}’ 종목을 지워요.{count(sel.id) ? ` 상품 ${count(sel.id)}개는 ‘종목 없음’으로 남아요.` : ""}</span><button className="btn danger small" id="cat-del-ok" disabled={busy} onClick={async () => { if (await run(() => t().delete().eq("id", on.id))) setOn(null); }}>삭제</button><button className="btn ghost small" onClick={() => setOn({ ...on, ask: false })}>취소</button></div>
-          : <div className="row">{ed && <button className="btn small" id="cat-save" disabled={busy || !on.name.trim() || on.name.trim() === sel.name} onClick={rename}>이름 저장</button>}{rm && <button className="btn ghost small" id="cat-del" onClick={() => setOn({ ...on, ask: true })}>종목 삭제</button>}</div>}
+        <Field label={noun + " 이름"}><input id="cat-name" value={on.name} maxLength={20} disabled={!ed} onChange={(e) => setOn({ ...on, name: e.target.value })} /></Field>
+        {on.ask ? <div className="row wrap"><span className="small">‘{sel.name}’ {noun}{eul} 지워요.{count(sel.id) ? ` 상품 ${count(sel.id)}개는 ‘${rent ? "종류" : "종목"} 없음’으로 남아요.` : ""}</span><button className="btn danger small" id="cat-del-ok" disabled={busy} onClick={async () => { if (await run(() => t().delete().eq("id", on.id))) setOn(null); }}>삭제</button><button className="btn ghost small" onClick={() => setOn({ ...on, ask: false })}>취소</button></div>
+          : <div className="row">{ed && <button className="btn small" id="cat-save" disabled={busy || !on.name.trim() || on.name.trim() === sel.name} onClick={rename}>이름 저장</button>}{rm && <button className="btn ghost small" id="cat-del" onClick={() => setOn({ ...on, ask: true })}>{noun} 삭제</button>}</div>}
       </div>}
-      {open && <div className="addbar flat"><input id="cat-new" autoFocus placeholder="새 종목 (예: 1:1 PT, 필라테스)" value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="cat-add" disabled={busy || !nm.trim()} onClick={add}>저장</button></div>}
+      {open && <div className="addbar flat"><input id="cat-new" autoFocus placeholder={rent ? "새 대여 종류 (예: 수건)" : "새 종목 (예: 1:1 PT, 필라테스)"} value={nm} maxLength={20} onChange={(e) => setNm(e.target.value)} onKeyDown={(e) => e.key === "Enter" && !e.nativeEvent.isComposing && add()} /><button className="btn" id="cat-add" disabled={busy || !nm.trim()} onClick={add}>저장</button></div>}
     </Card>
   );
 }
 function ProductAdmin() {
   const { db, srv } = useStore();
   const ed = may(srv, "prod.edit");
-  const [f, setF] = useState(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(null), [open, setOpen] = useState(null);
-  const list = (db.products || []).filter((p) => p.centerId === srv.act), cats = (db.prodCats || []).filter((c) => c.centerId === srv.act);
-  const groups = prodGroups(db, list, [srv.act]).filter((g) => g.items.length);
+  const [f, setF] = useState(null), [busy, setBusy] = useState(false), [ask, setAsk] = useState(null), [open, setOpen] = useState(null), [view, setView] = useState("pass"), rent = view === "rental";
+  const mine = (db.products || []).filter((p) => p.centerId === srv.act), list = mine.filter((p) => isRental(p) === rent), cats = (db.prodCats || []).filter((c) => c.centerId === srv.act && c.rental === rent);
+  const groups = prodGroups(db, list, [srv.act], rent).filter((g) => g.items.length);
   const used = (id) => (db.packages || []).filter((x) => x.productId === id).length;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
-  const good = f && f.name.trim() && isInt(f.total, 1, 500) && isInt(f.days, 1, 3650) && priceOk(f.price) && (!f.share || isInt(f.shareN, 2, SHARE_MAX));
+  const cnt = f && isCount(f), linkable = mine.filter((p) => isRental(p) && (p.active || (f && (f.rentals || []).some((x) => x.id === p.id)))).sort(byKo), own = (id) => (f.rentals || []).find((x) => x.id === id);
+  const blank = () => ({ name: "", cat: (cats[0] || {}).id || "", kind: rent ? "rental" : "count", total: 10, days: rent ? 30 : 10 * DAYS_PER, price: "", note: "", share: "", shareN: "", bookable: false, sales: !rent, rentals: [] });
+  const good = f && f.name.trim() && (!cnt || isInt(f.total, 1, 500)) && isInt(f.days, 1, 3650) && priceOk(f.price) && (!f.share || isInt(f.shareN, 2, SHARE_MAX));
   const run = async (fn) => { setBusy(true); const r = await runSrv(srv, fn); setBusy(false); return r; };
   const save = async () => {
-    const row = { name: f.name.trim(), category_id: cats.some((c) => c.id === f.cat) ? f.cat : null, total: +f.total, valid_days: +f.days, price: toPrice(f.price), note: f.note.trim(), share: f.share, share_count: f.share ? +f.shareN : null };
+    const row = { name: f.name.trim(), category_id: cats.some((c) => c.id === f.cat) ? f.cat : null, kind: f.kind, total: cnt ? +f.total : null, valid_days: +f.days, bookable: f.kind === "period" && f.bookable, counts_sales: f.sales, rentals: isRental(f) ? [] : (f.rentals || []).filter((x) => linkable.some((p) => p.id === x.id)).map(({ id, own }) => ({ id, own: !!own })), price: toPrice(f.price), note: f.note.trim(), share: f.share, share_count: f.share ? +f.shareN : null };
     const t = () => srv.sb.from("products");
     if (await run(() => (f.id ? t().update(row).eq("id", f.id) : t().insert({ id: "g" + uid(), center_id: srv.act, ...row })))) { setF(null); alertMsg("상품을 저장했어요."); }
   };
+  const months = f && !cnt && <div className="chips" id="prod-months">{MONTHS.map((n) => <button key={n} type="button" className={"chip tog" + (+f.days === n * 30 ? " on" : "")} aria-pressed={+f.days === n * 30} onClick={() => setF({ ...f, days: n * 30 })}>{n}개월</button>)}</div>;
   const form = f && <div className="pkgform" id="prod-form">
-    <Field label="종목"><select id="prod-cat" value={cats.some((c) => c.id === f.cat) ? f.cat : ""} onChange={set("cat")}><option value="">종목 없음</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-    <Field label="공유"><select id="prod-share" value={f.share} onChange={(e) => setF({ ...f, share: e.target.value, shareN: e.target.value ? f.shareN || 2 : "" })}><option value="">공유 안 함</option>{Object.entries(SHARE).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>
+    {!rent && <div className="field" id="prod-kind"><span>이용 방식</span>{f.id && used(f.id) ? <b>{cnt ? "횟수제" : "기간제"} <span className="small muted">이미 판매해서 바꿀 수 없어요</span></b>
+      : <Seg small value={f.kind} options={[["count", "횟수제"], ["period", "기간제"]]} onChange={(k) => k !== f.kind && setF({ ...f, kind: k, total: 10, days: k === "count" ? 10 * DAYS_PER : 30, ...(k === "period" && f.share === "session" ? { share: "", shareN: "" } : {}) })} />}</div>}
+    <Field label={rent ? "대여 종류" : "종목"}><select id="prod-cat" value={cats.some((c) => c.id === f.cat) ? f.cat : ""} onChange={set("cat")}><option value="">{rent ? "종류 없음" : "종목 없음"}</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+    {!rent && <Field label="공유"><select id="prod-share" value={f.share} onChange={(e) => setF({ ...f, share: e.target.value, shareN: e.target.value ? f.shareN || 2 : "" })}><option value="">공유 안 함</option>{Object.entries(SHARE).filter(([k]) => cnt || k !== "session").map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></Field>}
     {f.share && <Field label="공유 인원 (명)" hint={f.share === "lesson" ? "수업을 같이 듣는 인원" : "세션을 나눠 쓰는 인원"}><input id="prod-share-n" type="number" inputMode="numeric" min="2" max={SHARE_MAX} value={f.shareN} onChange={set("shareN")} /></Field>}
-    <Field label="상품 이름"><input id="prod-name" value={f.name} maxLength={40} onChange={set("name")} placeholder="예: 1:1 PT 20회" /></Field>
+    <Field label="상품 이름"><input id="prod-name" value={f.name} maxLength={40} onChange={set("name")} placeholder={rent ? "예: 개인 락커 1개월" : cnt ? "예: 1:1 PT 20회" : "예: 3개월 회원권"} /></Field>
+    {months}
     <div className="form cols">
-      <Field label="수업 수"><input id="prod-total" type="number" inputMode="numeric" min="1" max="500" value={f.total} onChange={(e) => setF({ ...f, total: e.target.value, days: daysFor(e.target.value, f.total, f.days) })} /></Field>
-      <Field label="수업 기한 (일)" hint="1회당 5일로 자동 계산, 고쳐도 돼요"><input id="prod-days" type="number" inputMode="numeric" min="1" max="3650" value={f.days} onChange={set("days")} /></Field>
+      {cnt && <Field label="수업 수"><input id="prod-total" type="number" inputMode="numeric" min="1" max="500" value={f.total} onChange={(e) => setF({ ...f, total: e.target.value, days: daysFor(e.target.value, f.total, f.days) })} /></Field>}
+      <Field label={cnt ? "수업 기한 (일)" : "기간 (일)"} hint={cnt ? "1회당 5일로 자동 계산, 고쳐도 돼요" : "한 달은 30일로 계산해요"}><input id="prod-days" type="number" inputMode="numeric" min="1" max="3650" value={f.days} onChange={set("days")} /></Field>
       <Field label={f.share === "lesson" ? "가격 (1인, 원)" : "가격 (원)"} hint="비워 두면 가격 미정"><PriceInput id="prod-price" value={f.price} onChange={(v) => setF({ ...f, price: v })} /></Field>
     </div>
     <ShareSum p={f} />
+    {f.kind === "period" && <label className="check"><input type="checkbox" id="prod-book" checked={f.bookable} onChange={(e) => setF({ ...f, bookable: e.target.checked })} /><span>수업 예약에 쓰기</span><em className="small muted">켜면 이 회원권으로 수업을 잡을 수 있어요. 횟수는 줄지 않아요.</em></label>}
+    <label className="check"><input type="checkbox" id="prod-sales" checked={f.sales} onChange={(e) => setF({ ...f, sales: e.target.checked })} /><span>매출 인정</span><em className="small muted">켜면 판매 금액이 강사의 월 판매 금액(인센티브)에 들어가요.{f.id && used(f.id) ? " 이미 판매한 것은 그대로예요." : ""}</em></label>
+    {!rent && <div className="field" id="prod-rent"><span>대여상품 연결하기</span>
+      {linkable.length ? linkable.map((p) => { const x = own(p.id); return <div key={p.id} className="rentpick"><label className="check small"><input type="checkbox" data-rent={p.name} checked={!!x} onChange={(e) => setF({ ...f, rentals: e.target.checked ? [...(f.rentals || []), { id: p.id, own: false }] : f.rentals.filter((y) => y.id !== p.id) })} /><span>{p.name}{!p.active ? " (판매 중지)" : ""}</span></label>
+        {x && <Seg small value={x.own ? "own" : "same"} options={[["same", "회원권과 같은 기간"], ["own", daysText(p.days).replace(/ \(.*/, "")]]} onChange={(v) => setF({ ...f, rentals: f.rentals.map((y) => (y.id === p.id ? { ...y, own: v === "own" } : y)) })} />}</div>; })
+        : <em id="prod-rent-none">연결할 대여권이 없어요. 위의 ‘대여권’에서 먼저 만들어 주세요.</em>}
+      {linkable.length > 0 && <em>고른 대여권은 추가 금액 없이 회원권과 함께 판매돼요.</em>}</div>}
     <Field label="메모 (선택)"><input id="prod-note" value={f.note} maxLength={200} onChange={set("note")} placeholder="예: 평일 낮 전용" /></Field>
     <div className="row"><button className="btn" id="prod-save" disabled={busy || !good} onClick={save}>저장</button><button className="btn ghost small" onClick={() => setF(null)}>취소</button></div>
   </div>;
@@ -5566,19 +5615,20 @@ function ProductAdmin() {
     {f && f.id === p.id ? form : <>
       <button type="button" className="mrow prow" aria-expanded={open === p.id} onClick={() => { setAsk(null); setOpen(open === p.id ? null : p.id); }}>
         <span className="mname">{p.name}{!p.active && <> <span className="pill">판매 중지</span></>}</span><span className="mlast"><b className="gold">{p.price == null ? "가격 미정" : won(shareSum(p) != null ? shareSum(p) : p.price)}</b><i className="chev" aria-hidden="true">⌄</i></span>
-        <span className="muted small">{p.total}회 · 기한 {p.days}일{p.share ? " · " + shareText(p) : ""}{used(p.id) ? ` · 판매 ${used(p.id)}건` : ""}</span></button>
-      {open === p.id && <div className="prowx">{(p.share || p.note) && <p className="small muted">{[prodLine(p), p.note].filter(Boolean).join(" · ")}</p>}
-        {ask === p.id ? <span className="row wrap"><span className="small">상품을 지워요. 이미 판매한 회원의 상품은 남아요.</span><button className="btn danger small" disabled={busy} onClick={async () => { await run(() => srv.sb.from("products").delete().eq("id", p.id)); setAsk(null); }}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
+        <span className="muted small">{isCount(p) ? `${p.total}회 · 기한 ${p.days}일` : specText(p)}{p.share ? " · " + shareText(p) : ""}{p.sales ? "" : " · 매출 제외"}{used(p.id) ? ` · 판매 ${used(p.id)}건` : ""}</span></button>
+      {open === p.id && <div className="prowx">{(p.share || p.note || p.bookable || rentalsOf(db, p).length > 0) && <p className="small muted">{[prodLine(p), p.bookable && "수업 예약에 씀", rentalLine(db, p), p.note].filter(Boolean).join(" · ")}</p>}
+        {ask === p.id ? <span className="row wrap"><span className="small">상품을 지워요. 이미 판매한 회원의 상품은 남아요.{rent && mine.some((x) => (x.rentals || []).some((y) => y.id === p.id)) ? " 연결한 회원권에서는 빠져요." : ""}</span><button className="btn danger small" disabled={busy} onClick={async () => { await run(() => srv.sb.from("products").delete().eq("id", p.id)); setAsk(null); }}>삭제</button><button className="btn ghost small" onClick={() => setAsk(null)}>취소</button></span>
         : <span className="row nowrap textbtns">{ed && <><button className="textbtn" disabled={busy} onClick={() => setF({ ...p, price: p.price == null ? "" : p.price })}>수정</button><button className="textbtn sub" disabled={busy} onClick={() => run(() => srv.sb.from("products").update({ active: !p.active }).eq("id", p.id))}>{p.active ? "판매 중지" : "다시 판매"}</button></>}{may(srv, "prod.del") && <button className="textbtn sub" aria-label="상품 삭제" onClick={() => setAsk(p.id)}>삭제</button>}</span>}</div>}
     </>}
   </li>;
   return (
     <>
-      <ProductCats cats={cats} count={(id) => list.filter((p) => p.cat === id).length} run={run} busy={busy} />
-      <Card title={`상품 · ${list.length}개`} right={may(srv, "prod.add") && <AddText id="prod-new" open={f && !f.id} onClick={() => { setAsk(null); setF(f && !f.id ? null : { name: "", cat: (cats[0] || {}).id || "", total: 10, days: 10 * DAYS_PER, price: "", note: "", share: "", shareN: "" }); }} />}>
+      <div id="prod-view"><Seg value={view} options={KINDS} onChange={(v) => { setView(v); setF(null); setAsk(null); setOpen(null); }} /></div>
+      <ProductCats key={view} rent={rent} cats={cats} count={(id) => list.filter((p) => p.cat === id).length} run={run} busy={busy} />
+      <Card title={`${rent ? "대여권" : "회원권"} · ${list.length}개`} right={may(srv, "prod.add") && <AddText id="prod-new" open={f && !f.id} onClick={() => { setAsk(null); setF(f && !f.id ? null : blank()); }} />}>
         {f && !f.id && form}
         {groups.map((g) => <div key={g.id} className="lesson-g" data-cat={g.name}><h4>{g.name}</h4><ul className="mlist">{g.items.map(row)}</ul></div>)}
-        {!list.length && !f && <p className="small muted">아직 상품이 없어요. 종목을 먼저 만들고 상품을 추가해 보세요.</p>}
+        {!list.length && !f && <p className="small muted">{rent ? "아직 대여권이 없어요. ‘추가+’를 눌러 운동복이나 락커 대여권을 만들어 보세요." : "아직 회원권이 없어요. 종목을 먼저 만들고 회원권을 추가해 보세요."}</p>}
       </Card>
       <ContractForm />
     </>
@@ -5743,7 +5793,7 @@ function PayForm({ value: v, onChange, ro }) {
         <PaySec no="02" title="인센티브" desc="그 달에 판매한 상품 금액이 기준을 넘으면 더해요.">
           <div className="form cols">
             <Field label="대상 상품"><select id="pay-inc-on" value={inc.on} disabled={!inc.how} onChange={(e) => set("inc", { ...inc, on: e.target.value })}><option value="all">전체</option><option value="private">1:1 ~ 1:3 상품</option><option value="group">그룹 상품 (4명부터)</option></select></Field>
-            <Field label="계산 방법"><select id="pay-inc-how" value={inc.how} onChange={(e) => set("inc", { ...inc, how: e.target.value })}><option value="">설정 안 함</option><option value="over">넘은 금액 기준</option><option value="total">판매 금액 전체 기준</option></select></Field>
+            <Field label="계산 방법" hint="판매 금액에는 ‘매출 인정’을 켠 상품만 들어가요"><select id="pay-inc-how" value={inc.how} onChange={(e) => set("inc", { ...inc, how: e.target.value })}><option value="">설정 안 함</option><option value="over">넘은 금액 기준</option><option value="total">판매 금액 전체 기준</option></select></Field>
           </div>
           {inc.how && <>
             <div className="payrow inc"><label htmlFor="pay-inc-min">월 판매 금액</label><PayWon id="pay-inc-min" value={inc.min} unit="원 초과 시" onChange={(x) => set("inc", { ...inc, min: x })} /></div>
@@ -6299,7 +6349,7 @@ function TrainerLock() {
         <p className="small">가입은 끝났어요. 구독하면 TEMPT PT 강사 기능을 모두 쓸 수 있어요.</p>
         <ul className="lockfeat small">
           <li>회원 등록 · 초대 코드로 회원과 연결</li>
-          <li>레슨 상품 판매 · 세션 자동 소진</li>
+          <li>회원권·대여권 판매 · 세션 자동 소진</li>
           <li>일정 일간·주간·월간 · 여러 날 한꺼번에 잡기</li>
           <li>회원 요청 승인 · 과제 주기와 도장</li>
         </ul>
@@ -6336,7 +6386,7 @@ function StoreLock({ srv }) {
         <p className="small" id="store-lock-line">{srv.profile.sub_until && !s.on ? `이 계정의 이용 기간이 ${s.label.replace("만료 · ", "")}에 끝났어요.` : "가입은 끝났어요."} 센터 관리자에게 받은 강사 코드를 아래에 넣으면 강사 기능이 바로 열려요.</p>
         <ul className="lockfeat small">
           <li>회원 등록 · 초대 코드로 회원과 연결</li>
-          <li>레슨 상품 판매 · 세션 자동 소진</li>
+          <li>회원권·대여권 판매 · 세션 자동 소진</li>
           <li>일정 일간·주간·월간 · 여러 날 한꺼번에 잡기</li>
           <li>회원 요청 승인 · 과제 주기와 도장</li>
         </ul>
@@ -6442,9 +6492,9 @@ const TABS_MEMBER = [["home", "홈"], ["schedule", "일정"], ["trainers", "강�
 const TABS_ADMIN = [...TABS_TRAINER.slice(0, 3), ["products", "상품 관리"], ["staff", "직원 관리"]]; // 센터 관리자
 const TABS_MASTER = [...TABS_ADMIN, ["admin", "권한 관리"]]; // 센터 관리자도 마스터가 꺼 두지 않았으면 권한 관리를 봄
 // 한 탭 안에서 위쪽 버튼으로 나눠 보는 화면 (아래 탭 수 줄이기). 회원 관리: 운동·영양·분석은 고른 회원의 기록, 소진률은 회원 전체.
-// 레슨 상품(판매)은 상품 관리 안에 있고, 상품 관리가 없는 강사만 회원 관리 안에서 봄
+// 상품 판매는 상품 관리 안에 있고, 상품 관리가 없는 강사만 회원 관리 안에서 봄
 const RECORD_TABS = [["workout", "운동"], ["nutrition", "영양"], ["stats", "분석"]];
-const SUBTABS = { schedule: [["schedule", "캘린더"], ["assign", "과제"]], memberT: [["member", "회원"], ...RECORD_TABS, ["lesson", "레슨 상품"], ["usage", "소진률"]], memberA: [["member", "회원"], ...RECORD_TABS, ["usage", "소진률"]], products: [["products", "레슨 상품"], ["prodmake", "상품 생성"]], staff: [["staff", "직원 목록"], ["pay", "급여 설정"]], memberL: [["member", "회원"], ...RECORD_TABS] };
+const SUBTABS = { schedule: [["schedule", "캘린더"], ["assign", "과제"]], memberT: [["member", "회원"], ...RECORD_TABS, ["lesson", "상품 판매"], ["usage", "소진률"]], memberA: [["member", "회원"], ...RECORD_TABS, ["usage", "소진률"]], products: [["products", "상품 판매"], ["prodmake", "상품 생성"]], staff: [["staff", "직원 목록"], ["pay", "급여 설정"]], memberL: [["member", "회원"], ...RECORD_TABS] };
 const PARENT = { assign: "schedule", workout: "member", nutrition: "member", stats: "member", usage: "member", lesson: "member", prodmake: "products", pay: "staff" };
 const ANA = [["heart", "심박"], ["recovery", "회복"]];
 /* 처음 쓰는 사람용 사용법 (첫 로그인 때 한 번 물어봄). 탭을 하나씩 열어 보여 주고, 하든 안 하든 마지막에 안내서 위치를 알려 줌.
@@ -6473,7 +6523,7 @@ const TOUR_STEPS = {
   ],
 };
 const TOUR_ADMIN = [
-  ["products", "상품 관리", "‘레슨 상품’에서 회원에게 판매하고, ‘상품 생성’에서 종목과 상품(수업 수·수업 기한·가격)을 만들고 고쳐요."],
+  ["products", "상품 관리", "‘상품 판매’에서 회원에게 판매하고, ‘상품 생성’에서 회원권(횟수제·기간제)과 대여권을 만들고 고쳐요."],
   ["staff", "직원 관리", "센터 직원의 정보와 담당 회원을 관리하고, 강사 가입 코드를 확인해요. ‘급여 설정’에서 근무 형태별 급여를 정해요."],
   ["admin", "권한 관리", "강사와 회원이 탭마다 무엇을 보고 고칠 수 있는지 켜고 꺼요. 직책을 여러 개 만들어 직책별로, 또 사람마다 따로 정할 수도 있어요."],
 ];

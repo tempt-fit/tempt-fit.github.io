@@ -231,7 +231,7 @@ check("상품을 지워도 수업은 남음", ok("삭제", "adminA", pkg("pa"), 
 cat = lambda i, c, n: f"insert into product_categories(id, center_id, name) values ('{i}','{c}','{n}')"
 no("강사는 종목을 못 만듦", "trA", cat("kx", A, "헬스")); no("다른 센터 종목 만들기", "adminA", cat("kx", B, "헬스"))
 sql(cat("ka", A, "헬스")); sql(cat("kb", B, "헬스"))
-check("종목은 자기 센터 것만 봄", [ids(w, "product_categories") for w in ("adminA", "trA", "trB", "mem")], ["ka", "ka", "kb", ""])
+check("종목은 자기 센터 것만 봄", [ids(w, "product_categories", "kind = 'pass'") for w in ("adminA", "trA", "trB", "mem")], ["ka", "ka", "kb", ""]); check("대여 종류는 처음부터 세 가지, 자기 센터 것만", [as_(w, "select count(*) from product_categories where kind='rental'")[0] for w in ("adminA", "trB", "mem")], ["3", "3", "0"])
 no("같은 이름 종목은 한 번만", "adminA", cat("kc", A, " 헬스 "), "product_categories_name_idx")
 no("다른 센터 종목으로 상품", "adminA", f"insert into products(id, center_id, name, total, category_id) values ('pc','{A}','PT',20,'kb')", "bad_category")
 check("기한 100일·20회 → 1회당 5일, 기한을 비우면 수업 수 × 7일", ok("기한", "adminA", f"insert into products(id, center_id, name, total, valid_days, category_id) values ('pc','{A}','PT',20,100,'ka')", f"insert into products(id, center_id, name, total) values ('pd','{A}','PT2',10)", "select string_agg(valid_days||'/'||per_days, ' ' order by id) from products where id in ('pc','pd')"), "100/5 70/7")
@@ -514,5 +514,35 @@ as_("trA", "delete from packages where id='k1'", keep=True); check("상품을 �
 form("adminA", "제1조", "false"); check("양식을 끄면 새 상품에는 안 붙고, 이미 요청한 것은 서명 가능", sell("k4", 1) + sql("select contract_on from packages where id='k4'") + sg("mem", "k2", hh("k2")[0]), "f")
 no("서버 안 함수는 앱에서 못 부름", "mem", "select contract_doc('k2')", "permission denied"); check("기록을 합칠 때 계약서도 옮김", sql("select count(*) from pg_proc where proname='claim_member' and prosrc like '%contracts set member_id = own%'"), "1")
 sql("delete from contracts"); sql("delete from packages; insert into packages select * from keep_p; drop table keep_p"); sql("delete from contract_forms"); sql("delete from notifications where kind='contract'")
+
+print("10. 회원권(횟수제·기간제)·대여권")
+sql("select seed_rental_cats(id) from centers"); check("대여 종류 세 가지가 센터마다 한 번씩", sql("select count(*) = 3 * (select count(*) from centers) from product_categories where kind='rental'"), "t"); check("예전 상품·보유 상품은 모두 횟수제", sql("select (select count(*) from products where kind<>'count') + (select count(*) from packages where kind<>'count')"), "0")
+sql("create table keep_p as select * from packages; create table keep_g as select * from products; delete from packages; delete from products")
+rc = sql(f"select id from product_categories where center_id='{A}' and name='락커'")
+P = lambda i, kind, extra="", vals="", total="null", days=30: f"insert into products(id, center_id, name, kind, total, valid_days, price{extra}) values ('{i}','{A}','{i}','{kind}',{total},{days},100000{vals})"
+ok("대여권 만들기", "adminA", P("gl", "rental", ", category_id, counts_sales", f",'{rc}',false"), P("gw", "rental", ", counts_sales, bookable, share, share_count", ",false,true,'lesson',2", days=60), keep=True)
+check("대여권은 수업 예약·공유 없음", sql("select bookable::text || share from products where id='gw'"), "false"); no("회원권에 대여 종류는 못 붙임", "adminA", P("gx", "period", ", category_id", f",'{rc}'"), "bad_category")
+no("횟수제는 수업 수가 있어야 함", "adminA", P("gx", "count"), "")
+LINK = """'[{"id":"gl","own":false},{"id":"gw","own":true},{"id":"none"},{"id":"gc"}]'"""
+ok("횟수제·기간제 만들기", "adminA", P("gc", "count", ", rentals", "," + LINK, 10, 50), P("gp", "period", ", bookable", ",true", 5, 90), P("gq", "period", ", counts_sales", ",false"), keep=True)
+check("연결은 대여권만, 기간제는 수업 수 없음", sql("select (select rentals::text from products where id='gc') || '|' || (select (total is null)::text from products where id='gp')"), '[{"id": "gl", "own": false}, {"id": "gw", "own": true}]|true')
+no("강사는 상품을 못 만듦", "trA", P("gx", "period"))
+S = lambda i, g, total="null", extra="", vals="", d="current_date", e="current_date + 50": f"insert into packages(id, member_id, product_id, total, starts_on, expires_on, price{extra}) values ('{i}','m1','{g}',{total},{d},{e},100000{vals})"
+sql("insert into contract_forms(center_id, info, body, active, rules) values ('%s', '{\"name\":\"템트\"}', '제1조', true, '{\"cancelPct\": 50, \"hold\": [[10, 7]]}')" % A)
+ok("회원권과 대여권을 함께 판매", "trA", S("xc", "gc", 10), S("xl", "gl", "null", ", bundle_id, bundle_same", ",'xc',true", e="current_date + 1"), S("xw", "gw", "null", ", bundle_id, bundle_same, kind", ",'xc',false,'count'", e="current_date + 60"), keep=True)
+check("포함된 대여권: 0원, 매출 제외, 같은 기간, 계약서 없음", sql("select string_agg(concat_ws('/', id, kind, price, counts_sales, contract_on, expires_on - current_date), ' ' order by id) from packages"), "xc/count/100000/t/t/50 xl/rental/0/f/f/50 xw/rental/0/f/f/60")
+check("계약서에 포함된 대여권과 횟수 기준", sql("select jsonb_array_length(d->'product'->'rentals') || '/' || (d->'terms'->>'cancel') from contract_doc('xc') d"), "2/5")
+ok("회원권 기간 고치기", "trA", "update packages set expires_on = current_date + 80 where id='xc'", keep=True); check("같은 기간 대여권만 따라감", sql("select string_agg((expires_on - current_date)::text, ' ' order by id) from packages"), "80 80 60")
+ok("종류·매출 인정·묶음 바꿔치기", "trA", "update packages set kind='count', counts_sales=true, bundle_id=null, price=5 where id='xl'", keep=True); check("바꿔치기해도 그대로", sql("select concat_ws('/', kind, counts_sales, bundle_id, price) from packages where id='xl'"), "rental/f/xc/0")
+ok("기간제·대여권 따로 판매", "trA", S("xp", "gp"), S("xq", "gq"), S("xr", "gl"), keep=True); no("다른 회원의 회원권에는 못 묶음", "trA", S("xz", "gl", "null", ", bundle_id", ",'zzz'"), "bad_product")
+check("기간제 계약서에는 횟수 기준이 없음", sql("select (d ? 'terms')::text || (d->'product'->>'kind') || coalesce(d->'product'->>'total', '-') from contract_doc('xp') d"), "falseperiod-")
+sl = lambda: int(sql(f"select pay_calc('{A}', '{U['trA']}', to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM'), true)->>'sales'")); check("매출 인정인 것만 판매 금액 (횟수제 + 기간제)", sl(), 200000)
+ok("상품의 매출 인정을 나중에 바꿈", "adminA", "update products set counts_sales = not counts_sales", keep=True); check("이미 판 것은 그대로", sl(), 200000)
+no("판매한 상품은 종류를 못 바꿈", "adminA", "update products set kind='period' where id='gc' returning id", "sold_kind")
+bk = lambda i, at, p="null": f"insert into schedules(id, member_id, starts_at, package_id) values ('{i}','m1',{at},{p}) returning package_id"
+check("수업은 횟수제 먼저", ok("수업", "trA", bk("y1", t1)), "xc"); check("기간제를 골라 잡기", ok("수업", "trA", bk("y1", t1, "'xp'")), "xp"); no("수업 예약을 끈 기간제는 못 고름", "trA", bk("y1", t1, "'xq'"), "bad_package"); no("대여권은 못 고름", "trA", bk("y1", t1, "'xl'"), "bad_package")
+ok("회원권 지우기", "trA", "delete from packages where id='xc'", keep=True); check("포함된 대여권도 지워지고 따로 판 것은 남음", sql("select string_agg(id, ' ' order by id) from packages"), "xp xq xr"); check("횟수제가 없으면 기간제에서", ok("수업", "trA", bk("y1", t1)), "xp")
+sql("delete from packages where id='xp'"); check("쓸 것이 없으면 안 붙음 (대여권·예약 끈 기간제)", ok("수업", "trA", bk("y1", t1)), ""); check("schema.sql을 다시 실행해도 그대로", run("supabase/schema.sql") + sql("select count(*) from product_categories where kind='rental' and name='락커'"), sql("select count(*) from centers"))
+sql("delete from packages; delete from products; insert into products select * from keep_g; insert into packages select * from keep_p; drop table keep_p, keep_g; delete from contract_forms; delete from notifications where kind='contract'")
 
 print("\n모두 통과" if not bad else f"\n실패 {bad}개"); sys.exit(bool(bad))

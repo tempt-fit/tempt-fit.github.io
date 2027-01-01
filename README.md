@@ -21,6 +21,9 @@
 - 항목을 더할 때: `schema.sql`의 `perm_keys`와 `app.jsx`의 `PERM_TABS`에 같은 이름으로 넣고, 서버 규칙(17번 구역 또는 해당 함수)과 화면의 `may()`를 같이 고칩니다. 두 목록이 같은지는 `e2e-perm.js`가 봅니다.
 - 분석·소진률과 회원의 '담당 강사 프로필 보기'는 다른 화면에도 쓰는 자료라 메뉴와 화면만 숨기고, 나머지는 서버에서도 막습니다.
 
+### 상품 종류
+`products.kind`: `count`(회원권 횟수제) / `period`(회원권 기간제) / `rental`(대여권). 회원권의 `rentals`에 대여권을 연결하면 판매할 때 대여권이 0원으로 함께 들어가고(`packages.bundle_id`), 회원권을 지우면 같이 지워집니다. 종류·수업 예약(`bookable`)·매출 인정(`counts_sales`)은 팔 때의 값이 `packages`에 남습니다. 급여의 판매 금액은 `counts_sales`가 켜진 것만 셉니다. 시험: `e2e-product.js`
+
 ### 계약서 서명
 양식은 `contract_forms`(센터마다 하나), 서명한 계약서는 `contracts`(서명 때 내용을 굳혀 둠, 앱에서는 읽기만). 서명은 회원 본인만 `sign_contract()`로 합니다. 직원이 상품에 적는 메모는 `package_notes`로 옮겨 회원에게 보내지 않습니다. 계약 내용에서 `==글==`은 회원에게 강조색으로 보입니다. 취소·변경 횟수와 홀딩 일수는 `contract_forms.rules`의 기준에 상품 횟수를 대입해 서버(`contract_terms`)가 계약서에 넣습니다(옮긴 수강권은 `packages.first_total` 기준. 이 값과 `sold_on`은 옮겨 온 수강권에만 있고 앱에서 못 바꿈). 시험: `e2e-contract.js`
 
